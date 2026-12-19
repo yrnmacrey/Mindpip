@@ -1,0 +1,454 @@
+{
+  "entities": {
+    "SystemStatus": {
+      "title": "SystemStatus",
+      "description": "Global platform operational state controlled strictly by the developer/admin.",
+      "type": "object",
+      "properties": {
+        "mode": { "type": "string", "enum": ["live", "maintenance", "readonly"] },
+        "maintenanceTitle": { "type": "string", "maxLength": 140 },
+        "maintenanceMessage": { "type": "string", "maxLength": 1200 },
+        "estimatedReturn": { "type": "string", "maxLength": 120 },
+        "announcement": { "type": "string", "maxLength": 400 },
+        "announcementActive": { "type": "boolean" },
+        "currentVersion": { "type": "string", "maxLength": 40 },
+        "allowNewSignups": { "type": "boolean" },
+        "updatedByEmail": { "type": "string", "maxLength": 200 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["mode", "maintenanceTitle", "maintenanceMessage", "currentVersion", "allowNewSignups", "updatedAt"]
+    },
+    "ChangelogItem": {
+      "title": "ChangelogItem",
+      "description": "Release note entry authored by developer/admin.",
+      "type": "object",
+      "properties": {
+        "version": { "type": "string", "maxLength": 40 },
+        "title": { "type": "string", "maxLength": 160 },
+        "notes": { "type": "string", "maxLength": 3000 },
+        "releaseType": { "type": "string", "enum": ["feature", "fix", "maintenance", "security"] },
+        "createdBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["version", "title", "notes", "releaseType", "createdBy", "createdAt"]
+    },
+    "SystemLog": {
+      "title": "SystemLog",
+      "description": "Immutable admin action audit trail for maintenance mode and system changes.",
+      "type": "object",
+      "properties": {
+        "action": { "type": "string", "maxLength": 120 },
+        "detail": { "type": "string", "maxLength": 1000 },
+        "actorUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorEmail": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["action", "detail", "actorUid", "actorEmail", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Isolated private user profile document.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 200 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "createdAt", "updatedAt"]
+    },
+    "UserPreferences": {
+      "title": "UserPreferences",
+      "description": "User workspace preferences, defaults, consent settings, and risk guardrails.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "theme": { "type": "string", "enum": ["dark", "light"] },
+        "defaultAccountType": { "type": "string", "enum": ["Live", "Demo"] },
+        "timezone": { "type": "string", "maxLength": 80 },
+        "currency": { "type": "string", "maxLength": 10 },
+        "aiReviewConsentDefault": { "type": "boolean" },
+        "aiAudioConsentDefault": { "type": "boolean" },
+        "sundayPrepTime": { "type": "string", "maxLength": 10 },
+        "saturdayEvalTime": { "type": "string", "maxLength": 10 },
+        "maxRiskPerTradePct": { "type": "number" },
+        "maxDailyLossPct": { "type": "number" },
+        "maxConsecutiveLosses": { "type": "number" },
+        "maxTradesPerDay": { "type": "number" },
+        "starterSeeded": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "theme", "defaultAccountType", "timezone", "updatedAt"]
+    },
+    "Notebook": {
+      "title": "Notebook",
+      "description": "Top-level OneNote-inspired journal notebook.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 400 },
+        "category": { "type": "string", "enum": ["trading", "psychology", "strategies", "learning", "general"] },
+        "defaultAccountType": { "type": "string", "enum": ["Live", "Demo"] },
+        "sortOrder": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "category", "defaultAccountType", "createdAt", "updatedAt"]
+    },
+    "Section": {
+      "title": "Section",
+      "description": "Section grouping pages inside a notebook.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "notebookId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 120 },
+        "groupBy": { "type": "string", "maxLength": 40 },
+        "sortOrder": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "notebookId", "title", "createdAt", "updatedAt"]
+    },
+    "JournalEntry": {
+      "title": "JournalEntry",
+      "description": "Connected flagship journal page containing trade context, checklist snapshot, reflections, and metadata.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "notebookId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sectionId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "parentPageId": { "type": "string", "maxLength": 128 },
+        "entryType": { "type": "string", "enum": ["trade", "reflection", "voice", "note"] },
+        "title": { "type": "string", "maxLength": 200 },
+        "date": { "type": "string", "maxLength": 20 },
+        "time": { "type": "string", "maxLength": 16 },
+        "instrument": { "type": "string", "maxLength": 32 },
+        "direction": { "type": "string", "enum": ["Long", "Short", "N/A"] },
+        "accountType": { "type": "string", "enum": ["Live", "Demo"] },
+        "strategyName": { "type": "string", "maxLength": 100 },
+        "sessionId": { "type": "string", "maxLength": 128 },
+        "tags": { "type": "array" },
+        "outcome": { "type": "string", "enum": ["Win", "Loss", "Breakeven", "Open", "No Trade", "N/A"] },
+        "realisedPnL": { "type": "number" },
+        "feesSwaps": { "type": "number" },
+        "unrealisedPnL": { "type": "number" },
+        "riskPercent": { "type": "number" },
+        "plannedRR": { "type": "number" },
+        "achievedR": { "type": "number" },
+        "executionQuality": { "type": "string", "enum": ["A", "B", "C", "D", "Unrated"] },
+        "ruleAdherence": { "type": "string", "enum": ["Followed", "Minor Deviation", "Rule Break", "Unrated"] },
+        "confidence": { "type": "number" },
+        "beforeTrade": { "type": "object" },
+        "duringTrade": { "type": "object" },
+        "afterTrade": { "type": "object" },
+        "reflection": { "type": "string", "maxLength": 20000 },
+        "checklistSnapshot": { "type": "object" },
+        "voiceNotesMeta": { "type": "array" },
+        "attachmentsMeta": { "type": "array" },
+        "coverColor": { "type": "string", "maxLength": 32 },
+        "isArchived": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "notebookId", "sectionId", "entryType", "title", "date", "accountType", "createdAt", "updatedAt"]
+    },
+    "ChecklistTemplate": {
+      "title": "ChecklistTemplate",
+      "description": "User-defined trade checklist template linked to strategy or instrument.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 400 },
+        "strategyName": { "type": "string", "maxLength": 100 },
+        "instrument": { "type": "string", "maxLength": 32 },
+        "items": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "items", "createdAt", "updatedAt"]
+    },
+    "PageTemplate": {
+      "title": "PageTemplate",
+      "description": "Reusable journal page template.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 120 },
+        "entryType": { "type": "string", "enum": ["trade", "reflection", "voice", "note"] },
+        "strategyName": { "type": "string", "maxLength": 100 },
+        "defaultBias": { "type": "string", "maxLength": 300 },
+        "defaultRationale": { "type": "string", "maxLength": 2000 },
+        "defaultReflectionPrompt": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "entryType", "createdAt", "updatedAt"]
+    },
+    "PsychCheckIn": {
+      "title": "PsychCheckIn",
+      "description": "Structured psychology check-in across trading phases.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "phase": { "type": "string", "enum": ["before_trading", "before_entry", "during_trade", "after_trade"] },
+        "date": { "type": "string", "maxLength": 20 },
+        "time": { "type": "string", "maxLength": 16 },
+        "entryId": { "type": "string", "maxLength": 128 },
+        "mood": { "type": "string", "maxLength": 60 },
+        "stress": { "type": "number" },
+        "sleepHours": { "type": "number" },
+        "confidence": { "type": "number" },
+        "readiness": { "type": "number" },
+        "lossAcceptance": { "type": "number" },
+        "emotionLabel": { "type": "string", "maxLength": 60 },
+        "emotionIntensity": { "type": "number" },
+        "trigger": { "type": "string", "maxLength": 400 },
+        "urge": { "type": "string", "maxLength": 400 },
+        "actionTaken": { "type": "string", "maxLength": 600 },
+        "reflection": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "phase", "date", "emotionIntensity", "createdAt", "updatedAt"]
+    },
+    "AiReview": {
+      "title": "AiReview",
+      "description": "Evidence-led AI Coach analysis stored separately from original journal content.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "entryId": { "type": "string", "maxLength": 128 },
+        "scope": { "type": "string", "enum": ["entry", "multi_entry", "pattern_audit"] },
+        "consentGranted": { "type": "boolean" },
+        "includeTranscript": { "type": "boolean" },
+        "processVerdict": { "type": "string", "maxLength": 100 },
+        "summary": { "type": "string", "maxLength": 4000 },
+        "strengths": { "type": "array" },
+        "challenges": { "type": "array" },
+        "patternsDetected": { "type": "array" },
+        "correctiveExercises": { "type": "array" },
+        "evidenceRefs": { "type": "array" },
+        "model": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "scope", "consentGranted", "summary", "model", "createdAt"]
+    },
+    "GrowthSnapshot": {
+      "title": "GrowthSnapshot",
+      "description": "Historical snapshot of the weighted Growth Index psychology progress model.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "maxLength": 20 },
+        "methodologyVersion": { "type": "string", "maxLength": 20 },
+        "compositeScore": { "type": "number" },
+        "dimensions": { "type": "object" },
+        "evidenceCount": { "type": "number" },
+        "confidenceLabel": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "date", "methodologyVersion", "dimensions", "evidenceCount", "createdAt"]
+    },
+    "TradeSession": {
+      "title": "TradeSession",
+      "description": "Trading session grouping preparation, linked trades, and review.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 120 },
+        "marketSession": { "type": "string", "enum": ["Asian", "London", "New York", "London-NY Overlap", "Custom"] },
+        "date": { "type": "string", "maxLength": 20 },
+        "accountType": { "type": "string", "enum": ["Live", "Demo"] },
+        "prepNotes": { "type": "string", "maxLength": 3000 },
+        "reviewNotes": { "type": "string", "maxLength": 3000 },
+        "status": { "type": "string", "enum": ["Planned", "Active", "Closed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "marketSession", "date", "accountType", "status", "createdAt", "updatedAt"]
+    },
+    "WeeklyPlan": {
+      "title": "WeeklyPlan",
+      "description": "Sunday preparation plan (09:00 EAT) preserving original snapshot plus Saturday evaluation (03:00 EAT).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "weekStart": { "type": "string", "maxLength": 20 },
+        "weekLabel": { "type": "string", "maxLength": 80 },
+        "originalSundayPlan": { "type": "object" },
+        "midWeekUpdates": { "type": "array" },
+        "saturdayEvaluation": { "type": "object" },
+        "isSundayLocked": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "weekStart", "weekLabel", "originalSundayPlan", "createdAt", "updatedAt"]
+    },
+    "StrategyDoc": {
+      "title": "StrategyDoc",
+      "description": "Trading strategy rules and playbook documentation.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 120 },
+        "summary": { "type": "string", "maxLength": 600 },
+        "entryCriteria": { "type": "string", "maxLength": 4000 },
+        "invalidationRules": { "type": "string", "maxLength": 2000 },
+        "riskRules": { "type": "string", "maxLength": 2000 },
+        "preferredSessions": { "type": "string", "maxLength": 200 },
+        "preferredInstruments": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "summary", "createdAt", "updatedAt"]
+    },
+    "CalendarDay": {
+      "title": "CalendarDay",
+      "description": "Daily status record distinguishing deliberate no-trade, no valid setup, and did not trade.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "date": { "type": "string", "maxLength": 20 },
+        "status": { "type": "string", "enum": ["traded", "deliberate_no_trade", "no_valid_setup", "did_not_trade"] },
+        "note": { "type": "string", "maxLength": 1500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "date", "status", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable per-user audit record for material trade or account classification changes.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "entityType": { "type": "string", "maxLength": 60 },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "action": { "type": "string", "maxLength": 80 },
+        "fieldChanged": { "type": "string", "maxLength": 80 },
+        "previousValue": { "type": "string", "maxLength": 400 },
+        "newValue": { "type": "string", "maxLength": 400 },
+        "reason": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "entityType", "entityId", "action", "createdAt"]
+    },
+    "MediaMeta": {
+      "title": "MediaMeta",
+      "description": "Cloud backup metadata for a screenshot or voice note binary stored as chunked Firestore documents.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "mimeType": { "type": "string", "maxLength": 80 },
+        "sizeBytes": { "type": "number" },
+        "chunkCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "mimeType", "sizeBytes", "chunkCount", "createdAt", "updatedAt"]
+    },
+    "MediaChunk": {
+      "title": "MediaChunk",
+      "description": "Single base64 chunk (under 500KB) of a cloud-backed screenshot or voice recording.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "index": { "type": "number" },
+        "data": { "type": "string", "maxLength": 500000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "index", "data", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/systemConfig/{configId}": {
+      "schema": { "$ref": "#/entities/SystemStatus" },
+      "description": "Global platform operational config (status, maintenance screen, announcement). Public read of non-PII status; admin-only write."
+    },
+    "/changelog/{itemId}": {
+      "schema": { "$ref": "#/entities/ChangelogItem" },
+      "description": "Public version history and release notes; admin-only write."
+    },
+    "/systemLogs/{logId}": {
+      "schema": { "$ref": "#/entities/SystemLog" },
+      "description": "Immutable admin audit log for maintenance/system actions; admin-only read/create."
+    },
+    "/admins/{adminUid}": {
+      "schema": "string",
+      "description": "Explicit admin UID registry; admin-only write."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Isolated private user PII document; owner or admin only."
+    },
+    "/users/{userId}/settings/{docId}": {
+      "schema": { "$ref": "#/entities/UserPreferences" },
+      "description": "User workspace preferences, consent defaults, and risk guardrails."
+    },
+    "/users/{userId}/notebooks/{notebookId}": {
+      "schema": { "$ref": "#/entities/Notebook" },
+      "description": "OneNote-style top-level notebooks owned by the user."
+    },
+    "/users/{userId}/sections/{sectionId}": {
+      "schema": { "$ref": "#/entities/Section" },
+      "description": "Notebook sections owned by the user."
+    },
+    "/users/{userId}/entries/{entryId}": {
+      "schema": { "$ref": "#/entities/JournalEntry" },
+      "description": "Connected journal entries and trades owned by the user."
+    },
+    "/users/{userId}/checklists/{checklistId}": {
+      "schema": { "$ref": "#/entities/ChecklistTemplate" },
+      "description": "Reusable checklist templates owned by the user."
+    },
+    "/users/{userId}/pageTemplates/{templateId}": {
+      "schema": { "$ref": "#/entities/PageTemplate" },
+      "description": "Reusable journal page templates owned by the user."
+    },
+    "/users/{userId}/checkIns/{checkInId}": {
+      "schema": { "$ref": "#/entities/PsychCheckIn" },
+      "description": "Psychology check-ins owned by the user."
+    },
+    "/users/{userId}/aiReviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/AiReview" },
+      "description": "Separate AI Coach review records owned by the user."
+    },
+    "/users/{userId}/growthSnapshots/{snapshotId}": {
+      "schema": { "$ref": "#/entities/GrowthSnapshot" },
+      "description": "Growth Index score snapshots owned by the user."
+    },
+    "/users/{userId}/sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/TradeSession" },
+      "description": "Trade sessions owned by the user."
+    },
+    "/users/{userId}/weeklyPlans/{planId}": {
+      "schema": { "$ref": "#/entities/WeeklyPlan" },
+      "description": "Sunday preparation and Saturday evaluation plans owned by the user."
+    },
+    "/users/{userId}/strategies/{strategyId}": {
+      "schema": { "$ref": "#/entities/StrategyDoc" },
+      "description": "Strategy playbook documents owned by the user."
+    },
+    "/users/{userId}/calendarDays/{dayId}": {
+      "schema": { "$ref": "#/entities/CalendarDay" },
+      "description": "Daily non-trade status and notes owned by the user."
+    },
+    "/users/{userId}/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable historical audit trail owned by the user."
+    },
+    "/users/{userId}/media/{mediaKey}": {
+      "schema": { "$ref": "#/entities/MediaMeta" },
+      "description": "Cloud backup metadata for chart screenshots and voice recordings owned by the user."
+    },
+    "/users/{userId}/media/{mediaKey}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/MediaChunk" },
+      "description": "Base64 chunks belonging to a user's cloud-backed media asset."
+    }
+  }
+}

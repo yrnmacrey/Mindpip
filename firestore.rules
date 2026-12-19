@@ -1,0 +1,608 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ─── Primitive Helpers ─────────────────────────────────────────────────
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'macreygichiri08@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function optStr(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function optNum(data, field) {
+      return !(field in data) || data[field] == null || data[field] is number;
+    }
+
+    function optBool(data, field) {
+      return !(field in data) || data[field] is bool;
+    }
+
+    function optMap(data, field, maxKeys) {
+      return !(field in data) || (data[field] is map && data[field].size() <= maxKeys);
+    }
+
+    function optList(data, field, maxLen) {
+      return !(field in data) || (data[field] is list && data[field].size() <= maxLen);
+    }
+
+    // ─── Entity Validation Blueprints ──────────────────────────────────────
+    function isValidSystemStatus(data) {
+      return data.keys().hasAll(['mode', 'maintenanceTitle', 'maintenanceMessage', 'currentVersion', 'allowNewSignups', 'updatedAt'])
+        && data.keys().hasOnly([
+          'mode', 'maintenanceTitle', 'maintenanceMessage', 'estimatedReturn',
+          'announcement', 'announcementActive', 'currentVersion', 'allowNewSignups',
+          'updatedByEmail', 'updatedAt'
+        ])
+        && data.mode in ['live', 'maintenance', 'readonly']
+        && data.maintenanceTitle is string && data.maintenanceTitle.size() <= 140
+        && data.maintenanceMessage is string && data.maintenanceMessage.size() <= 1200
+        && optStr(data, 'estimatedReturn', 120)
+        && optStr(data, 'announcement', 400)
+        && optBool(data, 'announcementActive')
+        && data.currentVersion is string && data.currentVersion.size() <= 40
+        && data.allowNewSignups is bool
+        && optStr(data, 'updatedByEmail', 200)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChangelogItem(data) {
+      return data.keys().hasAll(['version', 'title', 'notes', 'releaseType', 'createdBy', 'createdAt'])
+        && data.keys().hasOnly(['version', 'title', 'notes', 'releaseType', 'createdBy', 'createdAt'])
+        && data.version is string && data.version.size() >= 1 && data.version.size() <= 40
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.notes is string && data.notes.size() <= 3000
+        && data.releaseType in ['feature', 'fix', 'maintenance', 'security']
+        && data.createdBy is string && data.createdBy == request.auth.uid && isValidId(data.createdBy)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSystemLog(data) {
+      return data.keys().hasAll(['action', 'detail', 'actorUid', 'actorEmail', 'createdAt'])
+        && data.keys().hasOnly(['action', 'detail', 'actorUid', 'actorEmail', 'createdAt'])
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 120
+        && data.detail is string && data.detail.size() <= 1000
+        && data.actorUid is string && data.actorUid == request.auth.uid && isValidId(data.actorUid)
+        && data.actorEmail is string && data.actorEmail.size() <= 200
+        && data.createdAt is timestamp;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'photoURL', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.email is string && data.email.size() <= 200
+        && data.displayName is string && data.displayName.size() <= 120
+        && optStr(data, 'photoURL', 500)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPreferences(data, userId) {
+      return data.keys().hasAll(['ownerId', 'theme', 'defaultAccountType', 'timezone', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'theme', 'defaultAccountType', 'timezone', 'currency',
+          'aiReviewConsentDefault', 'aiAudioConsentDefault',
+          'sundayPrepTime', 'saturdayEvalTime',
+          'maxRiskPerTradePct', 'maxDailyLossPct', 'maxConsecutiveLosses', 'maxTradesPerDay',
+          'starterSeeded', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.theme in ['dark', 'light']
+        && data.defaultAccountType in ['Live', 'Demo']
+        && data.timezone is string && data.timezone.size() <= 80
+        && optStr(data, 'currency', 10)
+        && optBool(data, 'aiReviewConsentDefault')
+        && optBool(data, 'aiAudioConsentDefault')
+        && optStr(data, 'sundayPrepTime', 10)
+        && optStr(data, 'saturdayEvalTime', 10)
+        && optNum(data, 'maxRiskPerTradePct')
+        && optNum(data, 'maxDailyLossPct')
+        && optNum(data, 'maxConsecutiveLosses')
+        && optNum(data, 'maxTradesPerDay')
+        && optBool(data, 'starterSeeded')
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotebook(data, userId) {
+      return data.keys().hasAll(['ownerId', 'title', 'category', 'defaultAccountType', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'title', 'description', 'category', 'defaultAccountType', 'sortOrder', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && optStr(data, 'description', 400)
+        && data.category in ['trading', 'psychology', 'strategies', 'learning', 'general']
+        && data.defaultAccountType in ['Live', 'Demo']
+        && optNum(data, 'sortOrder')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSection(data, userId) {
+      return data.keys().hasAll(['ownerId', 'notebookId', 'title', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'notebookId', 'title', 'groupBy', 'sortOrder', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.notebookId is string && isValidId(data.notebookId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && optStr(data, 'groupBy', 40)
+        && optNum(data, 'sortOrder')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidJournalEntry(data, userId) {
+      return data.keys().hasAll(['ownerId', 'notebookId', 'sectionId', 'entryType', 'title', 'date', 'accountType', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'notebookId', 'sectionId', 'parentPageId', 'entryType',
+          'title', 'date', 'time', 'instrument', 'direction', 'accountType',
+          'strategyName', 'sessionId', 'tags', 'outcome', 'realisedPnL',
+          'feesSwaps', 'unrealisedPnL', 'riskPercent', 'plannedRR', 'achievedR',
+          'executionQuality', 'ruleAdherence', 'confidence',
+          'beforeTrade', 'duringTrade', 'afterTrade', 'reflection',
+          'checklistSnapshot', 'voiceNotesMeta', 'attachmentsMeta',
+          'coverColor', 'isArchived', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.notebookId is string && isValidId(data.notebookId)
+        && data.sectionId is string && isValidId(data.sectionId)
+        && optStr(data, 'parentPageId', 128)
+        && data.entryType in ['trade', 'reflection', 'voice', 'note']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.date is string && data.date.size() <= 20
+        && optStr(data, 'time', 16)
+        && optStr(data, 'instrument', 32)
+        && (!('direction' in data) || data.direction in ['Long', 'Short', 'N/A'])
+        && data.accountType in ['Live', 'Demo']
+        && optStr(data, 'strategyName', 100)
+        && optStr(data, 'sessionId', 128)
+        && optList(data, 'tags', 20)
+        && (!('tags' in data) || data.tags.size() == 0 || data.tags[0] is string)
+        && (!('outcome' in data) || data.outcome in ['Win', 'Loss', 'Breakeven', 'Open', 'No Trade', 'N/A'])
+        && optNum(data, 'realisedPnL')
+        && optNum(data, 'feesSwaps')
+        && optNum(data, 'unrealisedPnL')
+        && optNum(data, 'riskPercent')
+        && optNum(data, 'plannedRR')
+        && optNum(data, 'achievedR')
+        && (!('executionQuality' in data) || data.executionQuality in ['A', 'B', 'C', 'D', 'Unrated'])
+        && (!('ruleAdherence' in data) || data.ruleAdherence in ['Followed', 'Minor Deviation', 'Rule Break', 'Unrated'])
+        && optNum(data, 'confidence')
+        && optMap(data, 'beforeTrade', 20)
+        && optMap(data, 'duringTrade', 20)
+        && optMap(data, 'afterTrade', 20)
+        && optStr(data, 'reflection', 20000)
+        && optMap(data, 'checklistSnapshot', 10)
+        && optList(data, 'voiceNotesMeta', 20)
+        && optList(data, 'attachmentsMeta', 20)
+        && optStr(data, 'coverColor', 32)
+        && optBool(data, 'isArchived')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChecklist(data, userId) {
+      return data.keys().hasAll(['ownerId', 'name', 'items', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'description', 'strategyName', 'instrument', 'items', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && optStr(data, 'description', 400)
+        && optStr(data, 'strategyName', 100)
+        && optStr(data, 'instrument', 32)
+        && data.items is list && data.items.size() <= 50
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPageTemplate(data, userId) {
+      return data.keys().hasAll(['ownerId', 'name', 'entryType', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'entryType', 'strategyName', 'defaultBias', 'defaultRationale', 'defaultReflectionPrompt', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.entryType in ['trade', 'reflection', 'voice', 'note']
+        && optStr(data, 'strategyName', 100)
+        && optStr(data, 'defaultBias', 300)
+        && optStr(data, 'defaultRationale', 2000)
+        && optStr(data, 'defaultReflectionPrompt', 1000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPsychCheckIn(data, userId) {
+      return data.keys().hasAll(['ownerId', 'phase', 'date', 'emotionIntensity', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'phase', 'date', 'time', 'entryId', 'mood', 'stress',
+          'sleepHours', 'confidence', 'readiness', 'lossAcceptance',
+          'emotionLabel', 'emotionIntensity', 'trigger', 'urge',
+          'actionTaken', 'reflection', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.phase in ['before_trading', 'before_entry', 'during_trade', 'after_trade']
+        && data.date is string && data.date.size() <= 20
+        && optStr(data, 'time', 16)
+        && optStr(data, 'entryId', 128)
+        && optStr(data, 'mood', 60)
+        && optNum(data, 'stress')
+        && optNum(data, 'sleepHours')
+        && optNum(data, 'confidence')
+        && optNum(data, 'readiness')
+        && optNum(data, 'lossAcceptance')
+        && optStr(data, 'emotionLabel', 60)
+        && data.emotionIntensity is number && data.emotionIntensity >= 1 && data.emotionIntensity <= 10
+        && optStr(data, 'trigger', 400)
+        && optStr(data, 'urge', 400)
+        && optStr(data, 'actionTaken', 600)
+        && optStr(data, 'reflection', 2000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAiReview(data, userId) {
+      return data.keys().hasAll(['ownerId', 'scope', 'consentGranted', 'summary', 'model', 'createdAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'entryId', 'scope', 'consentGranted', 'includeTranscript',
+          'processVerdict', 'summary', 'strengths', 'challenges',
+          'patternsDetected', 'correctiveExercises', 'evidenceRefs', 'model', 'createdAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && optStr(data, 'entryId', 128)
+        && data.scope in ['entry', 'multi_entry', 'pattern_audit']
+        && data.consentGranted is bool && data.consentGranted == true
+        && optBool(data, 'includeTranscript')
+        && optStr(data, 'processVerdict', 100)
+        && data.summary is string && data.summary.size() <= 4000
+        && optList(data, 'strengths', 20)
+        && optList(data, 'challenges', 20)
+        && optList(data, 'patternsDetected', 20)
+        && optList(data, 'correctiveExercises', 20)
+        && optList(data, 'evidenceRefs', 30)
+        && data.model is string && data.model.size() <= 64
+        && data.createdAt is timestamp;
+    }
+
+    function isValidGrowthSnapshot(data, userId) {
+      return data.keys().hasAll(['ownerId', 'date', 'methodologyVersion', 'dimensions', 'evidenceCount', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'date', 'methodologyVersion', 'compositeScore', 'dimensions', 'evidenceCount', 'confidenceLabel', 'createdAt'])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.date is string && data.date.size() <= 20
+        && data.methodologyVersion is string && data.methodologyVersion.size() <= 20
+        && optNum(data, 'compositeScore')
+        && data.dimensions is map && data.dimensions.size() <= 10
+        && data.evidenceCount is number
+        && optStr(data, 'confidenceLabel', 40)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSession(data, userId) {
+      return data.keys().hasAll(['ownerId', 'name', 'marketSession', 'date', 'accountType', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'marketSession', 'date', 'accountType', 'prepNotes', 'reviewNotes', 'status', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.marketSession in ['Asian', 'London', 'New York', 'London-NY Overlap', 'Custom']
+        && data.date is string && data.date.size() <= 20
+        && data.accountType in ['Live', 'Demo']
+        && optStr(data, 'prepNotes', 3000)
+        && optStr(data, 'reviewNotes', 3000)
+        && data.status in ['Planned', 'Active', 'Closed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWeeklyPlan(data, userId) {
+      return data.keys().hasAll(['ownerId', 'weekStart', 'weekLabel', 'originalSundayPlan', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'weekStart', 'weekLabel', 'originalSundayPlan', 'midWeekUpdates', 'saturdayEvaluation', 'isSundayLocked', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.weekStart is string && data.weekStart.size() <= 20
+        && data.weekLabel is string && data.weekLabel.size() <= 80
+        && data.originalSundayPlan is map && data.originalSundayPlan.size() <= 20
+        && optList(data, 'midWeekUpdates', 40)
+        && optMap(data, 'saturdayEvaluation', 20)
+        && optBool(data, 'isSundayLocked')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStrategy(data, userId) {
+      return data.keys().hasAll(['ownerId', 'name', 'summary', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'summary', 'entryCriteria', 'invalidationRules', 'riskRules', 'preferredSessions', 'preferredInstruments', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.summary is string && data.summary.size() <= 600
+        && optStr(data, 'entryCriteria', 4000)
+        && optStr(data, 'invalidationRules', 2000)
+        && optStr(data, 'riskRules', 2000)
+        && optStr(data, 'preferredSessions', 200)
+        && optStr(data, 'preferredInstruments', 200)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCalendarDay(data, userId) {
+      return data.keys().hasAll(['ownerId', 'date', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'date', 'status', 'note', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.date is string && data.date.size() <= 20
+        && data.status in ['traded', 'deliberate_no_trade', 'no_valid_setup', 'did_not_trade']
+        && optStr(data, 'note', 1500)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data, userId) {
+      return data.keys().hasAll(['ownerId', 'entityType', 'entityId', 'action', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'entityType', 'entityId', 'action', 'fieldChanged', 'previousValue', 'newValue', 'reason', 'createdAt'])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.entityType is string && data.entityType.size() <= 60
+        && data.entityId is string && data.entityId.size() <= 128
+        && data.action is string && data.action.size() <= 80
+        && optStr(data, 'fieldChanged', 80)
+        && optStr(data, 'previousValue', 400)
+        && optStr(data, 'newValue', 400)
+        && optStr(data, 'reason', 600)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMediaMeta(data, userId) {
+      return data.keys().hasAll(['ownerId', 'mimeType', 'sizeBytes', 'chunkCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'mimeType', 'sizeBytes', 'chunkCount', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 80
+        && data.sizeBytes is number && data.sizeBytes >= 0 && data.sizeBytes <= 15000000
+        && data.chunkCount is number && data.chunkCount >= 1 && data.chunkCount <= 40
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMediaChunk(data, userId) {
+      return data.keys().hasAll(['ownerId', 'index', 'data', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'index', 'data', 'createdAt'])
+        && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
+        && data.index is number && data.index >= 0 && data.index < 40
+        && data.data is string && data.data.size() >= 1 && data.data.size() <= 500000
+        && data.createdAt is timestamp;
+    }
+
+    // ─── Global Platform & Developer Admin Paths ───────────────────────────
+    match /systemConfig/{configId} {
+      // Non-PII operational state readable so maintenance screen renders for all visitors
+      allow get: if isValidId(configId);
+      allow list: if false;
+      allow create: if isAdmin() && isValidId(configId) && isValidSystemStatus(incoming()) && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(configId) && isValidSystemStatus(incoming()) && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'mode', 'maintenanceTitle', 'maintenanceMessage', 'estimatedReturn',
+          'announcement', 'announcementActive', 'currentVersion', 'allowNewSignups',
+          'updatedByEmail', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /changelog/{itemId} {
+      allow get: if isValidId(itemId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isAdmin() && isValidId(itemId) && isValidChangelogItem(incoming()) && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(itemId);
+    }
+
+    match /systemLogs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(logId) && isValidSystemLog(incoming()) && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update, delete: if isAdmin() && isValidId(adminUid);
+    }
+
+    // ─── Per-User Isolated Workspace Data ──────────────────────────────────
+    match /users/{userId}/private/{docId} {
+      allow get: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+      allow list: if false;
+      allow create: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(docId) && isValidUserProfile(incoming(), userId) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(docId) && isValidUserProfile(incoming(), userId) && incoming().uid == existing().uid && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'photoURL', 'updatedAt']);
+      allow delete: if isOwner(userId) || isAdmin();
+    }
+
+    match /users/{userId}/settings/{docId} {
+      allow get: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+      allow list: if false;
+      allow create: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(docId) && isValidPreferences(incoming(), userId) && incoming().updatedAt == request.time;
+      allow update: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(docId) && isValidPreferences(incoming(), userId) && incoming().ownerId == existing().ownerId && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'theme', 'defaultAccountType', 'timezone', 'currency',
+          'aiReviewConsentDefault', 'aiAudioConsentDefault',
+          'sundayPrepTime', 'saturdayEvalTime',
+          'maxRiskPerTradePct', 'maxDailyLossPct', 'maxConsecutiveLosses', 'maxTradesPerDay',
+          'starterSeeded', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /users/{userId}/notebooks/{notebookId} {
+      allow get: if isValidId(userId) && isValidId(notebookId) && (isOwner(userId) || isAdmin());
+      allow list: if isOwner(userId) || isAdmin();
+      allow create: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(notebookId) && isValidNotebook(incoming(), userId) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(notebookId) && isValidNotebook(incoming(), userId) && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'category', 'defaultAccountType', 'sortOrder', 'updatedAt']);
+      allow delete: if isValidId(userId) && isValidId(notebookId) && (isOwner(userId) || isAdmin());
+    }
+
+    match /users/{userId}/sections/{sectionId} {
+      allow get: if isValidId(userId) && isValidId(sectionId) && (isOwner(userId) || isAdmin());
+      allow list: if isOwner(userId) || isAdmin();
+      allow create: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(sectionId) && isValidSection(incoming(), userId) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(sectionId) && isValidSection(incoming(), userId) && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['notebookId', 'title', 'groupBy', 'sortOrder', 'updatedAt']);
+      allow delete: if isValidId(userId) && isValidId(sectionId) && (isOwner(userId) || isAdmin());
+    }
+
+    match /users/{userId}/entries/{entryId} {
+      allow get: if isValidId(userId) && isValidId(entryId) && (isOwner(userId) || isAdmin());
+      allow list: if isOwner(userId) || isAdmin();
+      allow create: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(entryId) && isValidJournalEntry(incoming(), userId) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(entryId) && isValidJournalEntry(incoming(), userId) && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'notebookId', 'sectionId', 'parentPageId', 'entryType',
+          'title', 'date', 'time', 'instrument', 'direction', 'accountType',
+          'strategyName', 'sessionId', 'tags', 'outcome', 'realisedPnL',
+          'feesSwaps', 'unrealisedPnL', 'riskPercent', 'plannedRR', 'achievedR',
+          'executionQuality', 'ruleAdherence', 'confidence',
+          'beforeTrade', 'duringTrade', 'afterTrade', 'reflection',
+          'checklistSnapshot', 'voiceNotesMeta', 'attachmentsMeta',
+          'coverColor', 'isArchived', 'updatedAt'
+        ]);
+      allow delete: if isValidId(userId) && isValidId(entryId) && (isOwner(userId) || isAdmin());
+    }
+
+    match /users/{userId}/checklists/{checklistId} {
+      allow get: if isValidId(userId) && isValidId(checklistId) && (isOwner(userId) || isAdmin());
+      allow list: if isOwner(userId) || isAdmin();
+      allow create: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(checklistId) && isValidChecklist(incoming(), userId) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(checklistId) && isValidChecklist(incoming(), userId) && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'strategyName', 'instrument', 'items', 'updatedAt']);
+      allow delete: if isValidId(userId) && isValidId(checklistId) && (isOwner(userId) || isAdmin());
+    }
+
+    match /users/{userId}/pageTemplates/{templateId} {
+      allow get: if isValidId(userId) && isValidId(templateId) && (isOwner(userId) || isAdmin());
+      allow list: if isOwner(userId) || isAdmin();
+      allow create: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(templateId) && isValidPageTemplate(incoming(), userId) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(templateId) && isValidPageTemplate(incoming(), userId) && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'entryType', 'strategyName', 'defaultBias', 'defaultRationale', 'defaultReflectionPrompt', 'updatedAt']);
+      allow delete: if isValidId(userId) && isValidId(templateId) && (isOwner(userId) || isAdmin());
+    }
+
+    match /users/{userId}/checkIns/{checkInId} {
+      allow get: if isValidId(userId) && isValidId(checkInId) && (isOwner(userId) || isAdmin());
+      allow list: if isOwner(userId) || isAdmin();
+      allow create: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(checkInId) && isValidPsychCheckIn(incoming(), userId) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(checkInId) && isValidPsychCheckIn(incoming(), userId) && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'phase', 'date', 'time', 'entryId', 'mood', 'stress', 'sleepHours',
+          'confidence', 'readiness', 'lossAcceptance', 'emotionLabel',
+          'emotionIntensity', 'trigger', 'urge', 'actionTaken', 'reflection', 'updatedAt'
+        ]);
+      allow delete: if isValidId(userId) && isValidId(checkInId) && (isOwner(userId) || isAdmin());
+    }
+
+    match /users/{userId}/aiReviews/{reviewId} {
+      allow get: if isValidId(userId) && isValidId(reviewId) && (isOwner(userId) || isAdmin());
+      allow list: if isOwner(userId) || isAdmin();
+      allow create: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(reviewId) && isValidAiReview(incoming(), userId) && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(userId) && isValidId(reviewId) && (isOwner(userId) || isAdmin());
+    }
+
+    match /users/{userId}/growthSnapshots/{snapshotId} {
+      allow get: if isValidId(userId) && isValidId(snapshotId) && (isOwner(userId) || isAdmin());
+      allow list: if isOwner(userId) || isAdmin();
+      allow create: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(snapshotId) && isValidGrowthSnapshot(incoming(), userId) && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(userId) && isValidId(snapshotId) && (isOwner(userId) || isAdmin());
+    }
+
+    match /users/{userId}/sessions/{sessionId} {
+      allow get: if isValidId(userId) && isValidId(sessionId) && (isOwner(userId) || isAdmin());
+      allow list: if isOwner(userId) || isAdmin();
+      allow create: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(sessionId) && isValidSession(incoming(), userId) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(sessionId) && isValidSession(incoming(), userId) && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'marketSession', 'date', 'accountType', 'prepNotes', 'reviewNotes', 'status', 'updatedAt']);
+      allow delete: if isValidId(userId) && isValidId(sessionId) && (isOwner(userId) || isAdmin());
+    }
+
+    match /users/{userId}/weeklyPlans/{planId} {
+      allow get: if isValidId(userId) && isValidId(planId) && (isOwner(userId) || isAdmin());
+      allow list: if isOwner(userId) || isAdmin();
+      allow create: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(planId) && isValidWeeklyPlan(incoming(), userId) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(planId) && isValidWeeklyPlan(incoming(), userId) && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['weekLabel', 'originalSundayPlan', 'midWeekUpdates', 'saturdayEvaluation', 'isSundayLocked', 'updatedAt']) &&
+        (!('isSundayLocked' in existing()) || existing().isSundayLocked == false || incoming().originalSundayPlan == existing().originalSundayPlan || isAdmin());
+      allow delete: if isValidId(userId) && isValidId(planId) && (isOwner(userId) || isAdmin());
+    }
+
+    match /users/{userId}/strategies/{strategyId} {
+      allow get: if isValidId(userId) && isValidId(strategyId) && (isOwner(userId) || isAdmin());
+      allow list: if isOwner(userId) || isAdmin();
+      allow create: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(strategyId) && isValidStrategy(incoming(), userId) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(strategyId) && isValidStrategy(incoming(), userId) && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'summary', 'entryCriteria', 'invalidationRules', 'riskRules', 'preferredSessions', 'preferredInstruments', 'updatedAt']);
+      allow delete: if isValidId(userId) && isValidId(strategyId) && (isOwner(userId) || isAdmin());
+    }
+
+    match /users/{userId}/calendarDays/{dayId} {
+      allow get: if isValidId(userId) && isValidId(dayId) && (isOwner(userId) || isAdmin());
+      allow list: if isOwner(userId) || isAdmin();
+      allow create: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(dayId) && isValidCalendarDay(incoming(), userId) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(dayId) && isValidCalendarDay(incoming(), userId) && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['date', 'status', 'note', 'updatedAt']);
+      allow delete: if isValidId(userId) && isValidId(dayId) && (isOwner(userId) || isAdmin());
+    }
+
+    match /users/{userId}/auditLogs/{logId} {
+      allow get: if isValidId(userId) && isValidId(logId) && (isOwner(userId) || isAdmin());
+      allow list: if isOwner(userId) || isAdmin();
+      allow create: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(logId) && isValidAuditLog(incoming(), userId) && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /users/{userId}/media/{mediaKey} {
+      allow get: if isValidId(userId) && isValidId(mediaKey) && (isOwner(userId) || isAdmin());
+      allow list: if isOwner(userId) || isAdmin();
+      allow create: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(mediaKey) && isValidMediaMeta(incoming(), userId) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(mediaKey) && isValidMediaMeta(incoming(), userId) && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['mimeType', 'sizeBytes', 'chunkCount', 'updatedAt']);
+      allow delete: if isValidId(userId) && isValidId(mediaKey) && (isOwner(userId) || isAdmin());
+
+      match /chunks/{chunkId} {
+        allow get: if isValidId(userId) && isValidId(mediaKey) && isValidId(chunkId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(mediaKey) && isValidId(chunkId) &&
+          exists(/databases/$(database)/documents/users/$(userId)/media/$(mediaKey)) &&
+          get(/databases/$(database)/documents/users/$(userId)/media/$(mediaKey)).data.ownerId == userId &&
+          isValidMediaChunk(incoming(), userId) && incoming().createdAt == request.time;
+        allow update: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(mediaKey) && isValidId(chunkId) &&
+          exists(/databases/$(database)/documents/users/$(userId)/media/$(mediaKey)) &&
+          get(/databases/$(database)/documents/users/$(userId)/media/$(mediaKey)).data.ownerId == userId &&
+          isValidMediaChunk(incoming(), userId) && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['index', 'data']);
+        allow delete: if isValidId(userId) && isValidId(mediaKey) && isValidId(chunkId) && (isOwner(userId) || isAdmin());
+      }
+    }
+  }
+}

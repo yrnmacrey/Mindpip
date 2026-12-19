@@ -1,0 +1,1515 @@
+import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
+import {
+  onAuthStateChanged,
+  signInWithPopup,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  updateProfile,
+  signOut as firebaseSignOut,
+  type User,
+} from 'firebase/auth';
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  onSnapshot,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  writeBatch,
+  query,
+  limit,
+  serverTimestamp,
+  orderBy,
+} from 'firebase/firestore';
+import {
+  auth,
+  db,
+  googleProvider,
+  handleFirestoreError,
+  makeId,
+  OperationType,
+  testConnection,
+} from '../lib/firebase';
+import { clampStr, todayISO } from '../lib/format';
+import {
+  DEVELOPER_EMAIL,
+  type AccountFilter,
+  type AiReview,
+  type AuditLog,
+  type CalendarDay,
+  type ChangelogItem,
+  type ChecklistTemplate,
+  type GrowthSnapshot,
+  type JournalEntry,
+  type Notebook,
+  type PageTemplate,
+  type PsychCheckIn,
+  type Section,
+  type StrategyDoc,
+  type SystemLog,
+  type SystemStatus,
+  type ThemeMode,
+  type TradeSession,
+  type UserPreferences,
+  type WeeklyPlan,
+} from '../types/mindpip';
+
+const DEFAULT_SYSTEM_STATUS: SystemStatus = {
+  mode: 'live',
+  maintenanceTitle: 'MINDPIP is temporarily offline for updates',
+  maintenanceMessage:
+    'We are performing scheduled updates and integrity checks. All journal entries, checklists, and psychology records remain safely stored.',
+  estimatedReturn: '',
+  announcement: '',
+  announcementActive: false,
+  currentVersion: '1.0.0',
+  allowNewSignups: true,
+};
+
+const DEFAULT_PREFS: Omit<UserPreferences, 'ownerId'> = {
+  theme: 'dark',
+  defaultAccountType: 'Demo',
+  timezone: 'Africa/Nairobi',
+  currency: 'USD',
+  aiReviewConsentDefault: false,
+  aiAudioConsentDefault: false,
+  sundayPrepTime: '09:00',
+  saturdayEvalTime: '03:00',
+  maxRiskPerTradePct: 1,
+  maxDailyLossPct: 2,
+  maxConsecutiveLosses: 2,
+  maxTradesPerDay: 3,
+  starterSeeded: false,
+};
+
+interface AppContextValue {
+  user: User | null;
+  authReady: boolean;
+  authLoading: boolean;
+  authError: string | null;
+  isDeveloper: boolean;
+  dbConnected: boolean;
+  theme: ThemeMode;
+  toggleTheme: () => void;
+  setTheme: (t: ThemeMode) => void;
+  systemStatus: SystemStatus;
+  changelog: ChangelogItem[];
+  systemLogs: SystemLog[];
+  dataLoading: boolean;
+  syncState: 'idle' | 'saving' | 'saved' | 'error';
+  lastError: string | null;
+  accountFilter: AccountFilter;
+  setAccountFilter: (f: AccountFilter) => void;
+  preferences: UserPreferences | null;
+  notebooks: Notebook[];
+  sections: Section[];
+  entries: JournalEntry[];
+  checklists: ChecklistTemplate[];
+  pageTemplates: PageTemplate[];
+  checkIns: PsychCheckIn[];
+  aiReviews: AiReview[];
+  growthSnapshots: GrowthSnapshot[];
+  sessions: TradeSession[];
+  weeklyPlans: WeeklyPlan[];
+  strategies: StrategyDoc[];
+  calendarDays: CalendarDay[];
+  auditLogs: AuditLog[];
+  signIn: () => Promise<void>;
+  signInWithEmail: (email: string, password: string) => Promise<void>;
+  signUpWithEmail: (email: string, password: string, displayName: string) => Promise<void>;
+  resetPassword: (email: string) => Promise<boolean>;
+  resendVerificationEmail: () => Promise<boolean>;
+  refreshAuthUser: () => Promise<boolean>;
+  clearAuthError: () => void;
+  signOut: () => Promise<void>;
+  refreshData: () => Promise<void>;
+  savePreferences: (patch: Partial<UserPreferences>) => Promise<void>;
+  createNotebook: (data: Omit<Notebook, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>) => Promise<string>;
+  updateNotebook: (id: string, patch: Partial<Notebook>) => Promise<void>;
+  deleteNotebook: (id: string) => Promise<void>;
+  createSection: (data: Omit<Section, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>) => Promise<string>;
+  deleteSection: (id: string) => Promise<void>;
+  createEntry: (data: Partial<JournalEntry> & Pick<JournalEntry, 'notebookId' | 'sectionId' | 'entryType' | 'title' | 'date' | 'accountType'>) => Promise<string>;
+  updateEntry: (id: string, patch: Partial<JournalEntry>, audit?: { fieldChanged: string; previousValue: string; newValue: string; reason: string }) => Promise<void>;
+  deleteEntry: (id: string) => Promise<void>;
+  saveChecklist: (item: Partial<ChecklistTemplate> & { name: string; items: ChecklistTemplate['items'] }) => Promise<string>;
+  deleteChecklist: (id: string) => Promise<void>;
+  savePageTemplate: (tpl: Partial<PageTemplate> & { name: string; entryType: PageTemplate['entryType'] }) => Promise<string>;
+  deletePageTemplate: (id: string) => Promise<void>;
+  saveCheckIn: (c: Partial<PsychCheckIn> & { phase: PsychCheckIn['phase']; date: string; emotionIntensity: number }) => Promise<string>;
+  deleteCheckIn: (id: string) => Promise<void>;
+  saveAiReview: (r: Omit<AiReview, 'id' | 'ownerId' | 'createdAt'>) => Promise<string>;
+  deleteAiReview: (id: string) => Promise<void>;
+  saveGrowthSnapshot: (s: Omit<GrowthSnapshot, 'id' | 'ownerId' | 'createdAt'>) => Promise<string>;
+  saveSession: (s: Partial<TradeSession> & { name: string; marketSession: TradeSession['marketSession']; date: string; accountType: TradeSession['accountType']; status: TradeSession['status'] }) => Promise<string>;
+  deleteSession: (id: string) => Promise<void>;
+  saveWeeklyPlan: (w: Partial<WeeklyPlan> & { weekStart: string; weekLabel: string; originalSundayPlan: WeeklyPlan['originalSundayPlan'] }) => Promise<string>;
+  saveStrategy: (s: Partial<StrategyDoc> & { name: string; summary: string }) => Promise<string>;
+  deleteStrategy: (id: string) => Promise<void>;
+  saveCalendarDay: (d: { date: string; status: CalendarDay['status']; note?: string }) => Promise<void>;
+  loadStarterWorkspace: () => Promise<void>;
+  updateSystemStatus: (patch: Partial<SystemStatus>, logDetail: string) => Promise<void>;
+  addChangelogItem: (item: Omit<ChangelogItem, 'id' | 'createdBy' | 'createdAt'>) => Promise<void>;
+  deleteChangelogItem: (id: string) => Promise<void>;
+  exportFullBackup: () => Record<string, unknown>;
+  importFullBackup: (payload: Record<string, unknown>) => Promise<number>;
+}
+
+const AppContext = createContext<AppContextValue | null>(null);
+
+function readInitialTheme(): ThemeMode {
+  try {
+    const saved = localStorage.getItem('mindpip_theme');
+    return saved === 'light' ? 'light' : 'dark';
+  } catch {
+    return 'dark';
+  }
+}
+
+export function AppProvider({ children }: { children: React.ReactNode }) {
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [isDeveloper, setIsDeveloper] = useState(false);
+  const [dbConnected, setDbConnected] = useState(true);
+  const [theme, setThemeState] = useState<ThemeMode>(readInitialTheme);
+  const [systemStatus, setSystemStatus] = useState<SystemStatus>(DEFAULT_SYSTEM_STATUS);
+  const [changelog, setChangelog] = useState<ChangelogItem[]>([]);
+  const [systemLogs, setSystemLogs] = useState<SystemLog[]>([]);
+  const [dataLoading, setDataLoading] = useState(false);
+  const [syncState, setSyncState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [lastError, setLastError] = useState<string | null>(null);
+  const [accountFilter, setAccountFilter] = useState<AccountFilter>('Live');
+
+  const [preferences, setPreferences] = useState<UserPreferences | null>(null);
+  const [notebooks, setNotebooks] = useState<Notebook[]>([]);
+  const [sections, setSections] = useState<Section[]>([]);
+  const [entries, setEntries] = useState<JournalEntry[]>([]);
+  const [checklists, setChecklists] = useState<ChecklistTemplate[]>([]);
+  const [pageTemplates, setPageTemplates] = useState<PageTemplate[]>([]);
+  const [checkIns, setCheckIns] = useState<PsychCheckIn[]>([]);
+  const [aiReviews, setAiReviews] = useState<AiReview[]>([]);
+  const [growthSnapshots, setGrowthSnapshots] = useState<GrowthSnapshot[]>([]);
+  const [sessions, setSessions] = useState<TradeSession[]>([]);
+  const [weeklyPlans, setWeeklyPlans] = useState<WeeklyPlan[]>([]);
+  const [strategies, setStrategies] = useState<StrategyDoc[]>([]);
+  const [calendarDays, setCalendarDays] = useState<CalendarDay[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
+
+  // Apply theme class to <html>
+  useEffect(() => {
+    const root = document.documentElement;
+    if (theme === 'dark') root.classList.add('dark');
+    else root.classList.remove('dark');
+    try {
+      localStorage.setItem('mindpip_theme', theme);
+    } catch {
+      // ignore storage errors
+    }
+  }, [theme]);
+
+  // Startup connection check
+  useEffect(() => {
+    testConnection().then(setDbConnected);
+  }, []);
+
+  // Listen to non-PII global systemConfig/status in real time so maintenance mode engages immediately
+  useEffect(() => {
+    const statusRef = doc(db, 'systemConfig', 'status');
+    const unsub = onSnapshot(
+      statusRef,
+      (snap) => {
+        if (snap.exists()) {
+          setSystemStatus({ ...DEFAULT_SYSTEM_STATUS, ...(snap.data() as SystemStatus) });
+        } else {
+          setSystemStatus(DEFAULT_SYSTEM_STATUS);
+        }
+      },
+      (err) => {
+        console.warn('systemConfig/status listener:', err.message);
+      }
+    );
+    return unsub;
+  }, []);
+
+  // Auth listener
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (u) => {
+      setUser(u);
+      if (u && u.emailVerified) {
+        const emailMatch = (u.email || '').toLowerCase() === DEVELOPER_EMAIL.toLowerCase();
+        if (emailMatch) {
+          setIsDeveloper(true);
+        } else {
+          try {
+            const adminSnap = await getDoc(doc(db, 'admins', u.uid));
+            setIsDeveloper(adminSnap.exists());
+          } catch {
+            setIsDeveloper(false);
+          }
+        }
+      } else {
+        setIsDeveloper(false);
+      }
+      setAuthReady(true);
+    });
+    return unsub;
+  }, []);
+
+  const markSaving = () => {
+    setSyncState('saving');
+    setLastError(null);
+  };
+  const markSaved = () => {
+    setSyncState('saved');
+    window.setTimeout(() => {
+      setSyncState((prev) => (prev === 'saved' ? 'idle' : prev));
+    }, 1800);
+  };
+  const markError = (msg: string) => {
+    setSyncState('error');
+    setLastError(msg);
+  };
+
+  const ensureUserProfile = useCallback(async (u: User) => {
+    const profilePath = `users/${u.uid}/private/profile`;
+    const ref = doc(db, 'users', u.uid, 'private', 'profile');
+    try {
+      const snap = await getDoc(ref);
+      if (!snap.exists()) {
+        await setDoc(ref, {
+          uid: u.uid,
+          email: clampStr(u.email || '', 200),
+          displayName: clampStr(u.displayName || 'Trader', 120),
+          photoURL: clampStr(u.photoURL || '', 500),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+    } catch (e) {
+      handleFirestoreError(e, OperationType.WRITE, profilePath);
+    }
+
+    const prefPath = `users/${u.uid}/settings/preferences`;
+    const prefRef = doc(db, 'users', u.uid, 'settings', 'preferences');
+    try {
+      const prefSnap = await getDoc(prefRef);
+      if (prefSnap.exists()) {
+        const data = prefSnap.data() as UserPreferences;
+        setPreferences(data);
+        if (data.theme === 'dark' || data.theme === 'light') {
+          setThemeState(data.theme);
+        }
+      } else {
+        const initial: UserPreferences = {
+          ...DEFAULT_PREFS,
+          ownerId: u.uid,
+          theme: readInitialTheme(),
+        };
+        await setDoc(prefRef, { ...initial, updatedAt: serverTimestamp() });
+        setPreferences(initial);
+      }
+    } catch (e) {
+      handleFirestoreError(e, OperationType.WRITE, prefPath);
+    }
+  }, []);
+
+  const refreshData = useCallback(async () => {
+    const u = auth.currentUser;
+    if (!u) return;
+    setDataLoading(true);
+    try {
+      const uid = u.uid;
+      const loadCol = async <T extends { id: string }>(name: string, maxDocs = 200): Promise<T[]> => {
+        const path = `users/${uid}/${name}`;
+        try {
+          const snap = await getDocs(query(collection(db, 'users', uid, name), limit(maxDocs)));
+          return snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<T, 'id'>) } as T));
+        } catch (err) {
+          handleFirestoreError(err, OperationType.LIST, path);
+        }
+      };
+
+      const [
+        nb, sec, ent, chk, pt, ci, air, gs, ses, wp, strat, cal, al, clSnap,
+      ] = await Promise.all([
+        loadCol<Notebook>('notebooks', 100),
+        loadCol<Section>('sections', 200),
+        loadCol<JournalEntry>('entries', 300),
+        loadCol<ChecklistTemplate>('checklists', 100),
+        loadCol<PageTemplate>('pageTemplates', 100),
+        loadCol<PsychCheckIn>('checkIns', 250),
+        loadCol<AiReview>('aiReviews', 120),
+        loadCol<GrowthSnapshot>('growthSnapshots', 100),
+        loadCol<TradeSession>('sessions', 120),
+        loadCol<WeeklyPlan>('weeklyPlans', 100),
+        loadCol<StrategyDoc>('strategies', 100),
+        loadCol<CalendarDay>('calendarDays', 366),
+        loadCol<AuditLog>('auditLogs', 200),
+        getDocs(query(collection(db, 'changelog'), orderBy('createdAt', 'desc'), limit(50))).catch(() => null),
+      ]);
+
+      setNotebooks(nb.sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)));
+      setSections(sec.sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)));
+      setEntries(ent.sort((a, b) => (b.date || '').localeCompare(a.date || '')));
+      setChecklists(chk);
+      setPageTemplates(pt);
+      setCheckIns(ci.sort((a, b) => (b.date || '').localeCompare(a.date || '')));
+      setAiReviews(air);
+      setGrowthSnapshots(gs.sort((a, b) => (b.date || '').localeCompare(a.date || '')));
+      setSessions(ses.sort((a, b) => (b.date || '').localeCompare(a.date || '')));
+      setWeeklyPlans(wp.sort((a, b) => (b.weekStart || '').localeCompare(a.weekStart || '')));
+      setStrategies(strat);
+      setCalendarDays(cal);
+      setAuditLogs(al);
+
+      if (clSnap) {
+        setChangelog(clSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ChangelogItem, 'id'>) })));
+      }
+
+      if (isDeveloper) {
+        try {
+          const slSnap = await getDocs(query(collection(db, 'systemLogs'), orderBy('createdAt', 'desc'), limit(80)));
+          setSystemLogs(slSnap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<SystemLog, 'id'>) })));
+        } catch {
+          // ignore if rules deny
+        }
+      }
+    } catch (e) {
+      markError(e instanceof Error ? e.message : 'Could not load journal data.');
+    } finally {
+      setDataLoading(false);
+    }
+  }, [isDeveloper]);
+
+  useEffect(() => {
+    if (!authReady) return;
+    if (!user || !user.emailVerified) {
+      setNotebooks([]);
+      setSections([]);
+      setEntries([]);
+      setChecklists([]);
+      setPageTemplates([]);
+      setCheckIns([]);
+      setAiReviews([]);
+      setGrowthSnapshots([]);
+      setSessions([]);
+      setWeeklyPlans([]);
+      setStrategies([]);
+      setCalendarDays([]);
+      setAuditLogs([]);
+      setPreferences(null);
+      return;
+    }
+    ensureUserProfile(user)
+      .then(() => refreshData())
+      .catch((err) => markError(err instanceof Error ? err.message : String(err)));
+  }, [authReady, user, ensureUserProfile, refreshData]);
+
+  const mapAuthError = (err: unknown): string => {
+    const code = typeof err === 'object' && err !== null && 'code' in err ? String((err as { code: unknown }).code) : '';
+    switch (code) {
+      case 'auth/operation-not-allowed':
+        return 'Email/password sign-in is not yet enabled in Firebase Console (Authentication → Sign-in method → Email/Password).';
+      case 'auth/invalid-credential':
+      case 'auth/wrong-password':
+      case 'auth/user-not-found':
+        return 'Incorrect email or password. Please check your details and try again.';
+      case 'auth/email-already-in-use':
+        return 'An account with this email already exists. Try signing in instead.';
+      case 'auth/weak-password':
+        return 'Password is too weak. Please use at least 6 characters.';
+      case 'auth/invalid-email':
+        return 'Please enter a valid email address.';
+      case 'auth/too-many-requests':
+        return 'Too many attempts. Please wait a moment and try again.';
+      case 'auth/popup-closed-by-user':
+        return 'Google sign-in window was closed before finishing.';
+      default:
+        return err instanceof Error ? err.message : 'Sign-in failed. Please try again.';
+    }
+  };
+
+  const clearAuthError = useCallback(() => setAuthError(null), []);
+
+  const signIn = useCallback(async () => {
+    setAuthLoading(true);
+    setAuthError(null);
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (err) {
+      setAuthError(mapAuthError(err));
+    } finally {
+      setAuthLoading(false);
+    }
+  }, []);
+
+  const signInWithEmail = useCallback(async (email: string, password: string) => {
+    setAuthLoading(true);
+    setAuthError(null);
+    try {
+      await signInWithEmailAndPassword(auth, email.trim(), password);
+    } catch (err) {
+      setAuthError(mapAuthError(err));
+    } finally {
+      setAuthLoading(false);
+    }
+  }, []);
+
+  const signUpWithEmail = useCallback(async (email: string, password: string, displayName: string) => {
+    if (!systemStatus.allowNewSignups) {
+      setAuthError('New account sign-ups are temporarily paused by the administrator.');
+      return;
+    }
+    setAuthLoading(true);
+    setAuthError(null);
+    try {
+      const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+      if (displayName.trim()) {
+        await updateProfile(cred.user, { displayName: clampStr(displayName.trim(), 120) }).catch(() => {});
+      }
+      await sendEmailVerification(cred.user).catch(() => {});
+    } catch (err) {
+      setAuthError(mapAuthError(err));
+    } finally {
+      setAuthLoading(false);
+    }
+  }, [systemStatus.allowNewSignups]);
+
+  const resetPassword = useCallback(async (email: string): Promise<boolean> => {
+    setAuthLoading(true);
+    setAuthError(null);
+    try {
+      await sendPasswordResetEmail(auth, email.trim());
+      return true;
+    } catch (err) {
+      setAuthError(mapAuthError(err));
+      return false;
+    } finally {
+      setAuthLoading(false);
+    }
+  }, []);
+
+  const resendVerificationEmail = useCallback(async (): Promise<boolean> => {
+    const u = auth.currentUser;
+    if (!u) return false;
+    setAuthError(null);
+    try {
+      await sendEmailVerification(u);
+      return true;
+    } catch (err) {
+      setAuthError(mapAuthError(err));
+      return false;
+    }
+  }, []);
+
+  const refreshAuthUser = useCallback(async (): Promise<boolean> => {
+    const u = auth.currentUser;
+    if (!u) return false;
+    await u.reload();
+    if (auth.currentUser) {
+      // Force fresh ID token so Firestore rules see email_verified: true
+      await auth.currentUser.getIdToken(true);
+      setUser({ ...auth.currentUser } as User);
+      const verified = auth.currentUser.emailVerified;
+      if (verified) {
+        const emailMatch = (auth.currentUser.email || '').toLowerCase() === DEVELOPER_EMAIL.toLowerCase();
+        setIsDeveloper(emailMatch);
+        await ensureUserProfile(auth.currentUser);
+        await refreshData();
+      }
+      return verified;
+    }
+    return false;
+  }, [ensureUserProfile, refreshData]);
+
+  const signOut = useCallback(async () => {
+    setAuthError(null);
+    await firebaseSignOut(auth);
+  }, []);
+
+  const writeBlockedByReadOnly = useCallback((): boolean => {
+    if (systemStatus.mode === 'readonly' && !isDeveloper) {
+      markError('The platform is temporarily in read-only update mode. Changes are paused.');
+      return true;
+    }
+    return false;
+  }, [systemStatus.mode, isDeveloper]);
+
+  const savePreferences = useCallback(async (patch: Partial<UserPreferences>) => {
+    const uid = auth.currentUser?.uid;
+    if (!uid || writeBlockedByReadOnly()) return;
+    markSaving();
+    const path = `users/${uid}/settings/preferences`;
+    const merged: UserPreferences = {
+      ...DEFAULT_PREFS,
+      ...(preferences || {}),
+      ...patch,
+      ownerId: uid,
+    };
+    try {
+      await setDoc(doc(db, 'users', uid, 'settings', 'preferences'), {
+        ...merged,
+        updatedAt: serverTimestamp(),
+      });
+      setPreferences(merged);
+      markSaved();
+    } catch (err) {
+      markError('Failed to save preferences.');
+      handleFirestoreError(err, OperationType.UPDATE, path);
+    }
+  }, [preferences, writeBlockedByReadOnly]);
+
+  const setTheme = useCallback((t: ThemeMode) => {
+    setThemeState(t);
+    if (auth.currentUser) {
+      savePreferences({ theme: t }).catch(() => {});
+    }
+  }, [savePreferences]);
+
+  const toggleTheme = useCallback(() => {
+    setTheme(theme === 'dark' ? 'light' : 'dark');
+  }, [theme, setTheme]);
+
+  const logAudit = useCallback(async (
+    entityType: string,
+    entityId: string,
+    action: string,
+    fieldChanged?: string,
+    previousValue?: string,
+    newValue?: string,
+    reason?: string
+  ) => {
+    const uid = auth.currentUser?.uid;
+    if (!uid) return;
+    const id = makeId('aud');
+    const path = `users/${uid}/auditLogs/${id}`;
+    const payload = {
+      ownerId: uid,
+      entityType: clampStr(entityType, 60),
+      entityId: clampStr(entityId, 128),
+      action: clampStr(action, 80),
+      fieldChanged: clampStr(fieldChanged, 80),
+      previousValue: clampStr(previousValue, 400),
+      newValue: clampStr(newValue, 400),
+      reason: clampStr(reason, 600),
+      createdAt: serverTimestamp(),
+    };
+    try {
+      await setDoc(doc(db, 'users', uid, 'auditLogs', id), payload);
+      setAuditLogs((prev) => [{ id, ...payload, createdAt: new Date().toISOString() }, ...prev]);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, path);
+    }
+  }, []);
+
+  // ─── Notebooks ────────────────────────────────────────────────────────────
+  const createNotebook = useCallback(async (data: Omit<Notebook, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>) => {
+    const uid = auth.currentUser?.uid;
+    if (!uid || writeBlockedByReadOnly()) return '';
+    markSaving();
+    const id = makeId('nb');
+    const path = `users/${uid}/notebooks/${id}`;
+    const payload = {
+      ownerId: uid,
+      title: clampStr(data.title.trim() || 'Untitled Notebook', 120),
+      description: clampStr(data.description || '', 400),
+      category: data.category,
+      defaultAccountType: data.defaultAccountType,
+      sortOrder: data.sortOrder ?? notebooks.length,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    try {
+      await setDoc(doc(db, 'users', uid, 'notebooks', id), payload);
+      setNotebooks((prev) => [...prev, { id, ...payload, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }]);
+      markSaved();
+      return id;
+    } catch (err) {
+      markError('Could not create notebook.');
+      handleFirestoreError(err, OperationType.CREATE, path);
+    }
+  }, [notebooks.length, writeBlockedByReadOnly]);
+
+  const updateNotebook = useCallback(async (id: string, patch: Partial<Notebook>) => {
+    const uid = auth.currentUser?.uid;
+    if (!uid || writeBlockedByReadOnly()) return;
+    markSaving();
+    const path = `users/${uid}/notebooks/${id}`;
+    const update: Record<string, unknown> = { updatedAt: serverTimestamp() };
+    if (patch.title !== undefined) update.title = clampStr(patch.title, 120);
+    if (patch.description !== undefined) update.description = clampStr(patch.description, 400);
+    if (patch.category !== undefined) update.category = patch.category;
+    if (patch.defaultAccountType !== undefined) update.defaultAccountType = patch.defaultAccountType;
+    if (patch.sortOrder !== undefined) update.sortOrder = patch.sortOrder;
+    try {
+      await updateDoc(doc(db, 'users', uid, 'notebooks', id), update);
+      setNotebooks((prev) => prev.map((n) => (n.id === id ? { ...n, ...patch } : n)));
+      markSaved();
+    } catch (err) {
+      markError('Could not update notebook.');
+      handleFirestoreError(err, OperationType.UPDATE, path);
+    }
+  }, [writeBlockedByReadOnly]);
+
+  const deleteNotebook = useCallback(async (id: string) => {
+    const uid = auth.currentUser?.uid;
+    if (!uid || writeBlockedByReadOnly()) return;
+    markSaving();
+    try {
+      await deleteDoc(doc(db, 'users', uid, 'notebooks', id));
+      setNotebooks((prev) => prev.filter((n) => n.id !== id));
+      markSaved();
+    } catch (err) {
+      markError('Could not delete notebook.');
+      handleFirestoreError(err, OperationType.DELETE, `users/${uid}/notebooks/${id}`);
+    }
+  }, [writeBlockedByReadOnly]);
+
+  // ─── Sections ─────────────────────────────────────────────────────────────
+  const createSection = useCallback(async (data: Omit<Section, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>) => {
+    const uid = auth.currentUser?.uid;
+    if (!uid || writeBlockedByReadOnly()) return '';
+    markSaving();
+    const id = makeId('sec');
+    const payload = {
+      ownerId: uid,
+      notebookId: data.notebookId,
+      title: clampStr(data.title.trim() || 'New Section', 120),
+      groupBy: clampStr(data.groupBy || 'month', 40),
+      sortOrder: data.sortOrder ?? sections.length,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    try {
+      await setDoc(doc(db, 'users', uid, 'sections', id), payload);
+      setSections((prev) => [...prev, { id, ...payload }]);
+      markSaved();
+      return id;
+    } catch (err) {
+      markError('Could not create section.');
+      handleFirestoreError(err, OperationType.CREATE, `users/${uid}/sections/${id}`);
+    }
+  }, [sections.length, writeBlockedByReadOnly]);
+
+  const deleteSection = useCallback(async (id: string) => {
+    const uid = auth.currentUser?.uid;
+    if (!uid || writeBlockedByReadOnly()) return;
+    markSaving();
+    try {
+      await deleteDoc(doc(db, 'users', uid, 'sections', id));
+      setSections((prev) => prev.filter((s) => s.id !== id));
+      markSaved();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `users/${uid}/sections/${id}`);
+    }
+  }, [writeBlockedByReadOnly]);
+
+  // ─── Journal Entries ──────────────────────────────────────────────────────
+  const createEntry = useCallback(async (
+    data: Partial<JournalEntry> & Pick<JournalEntry, 'notebookId' | 'sectionId' | 'entryType' | 'title' | 'date' | 'accountType'>
+  ) => {
+    const uid = auth.currentUser?.uid;
+    if (!uid || writeBlockedByReadOnly()) return '';
+    markSaving();
+    const id = makeId('ent');
+    const cleanData: Record<string, unknown> = {
+      ownerId: uid,
+      notebookId: data.notebookId,
+      sectionId: data.sectionId,
+      entryType: data.entryType,
+      title: clampStr(data.title.trim() || 'Untitled Entry', 200),
+      date: clampStr(data.date || todayISO(), 20),
+      time: clampStr(data.time || '', 16),
+      instrument: clampStr(data.instrument || '', 32),
+      direction: data.direction || 'N/A',
+      accountType: data.accountType,
+      strategyName: clampStr(data.strategyName || '', 100),
+      sessionId: clampStr(data.sessionId || '', 128),
+      tags: (data.tags || []).slice(0, 20).map((t) => clampStr(t, 40)),
+      outcome: data.outcome || (data.entryType === 'trade' ? 'Open' : 'N/A'),
+      realisedPnL: data.realisedPnL ?? null,
+      feesSwaps: data.feesSwaps ?? 0,
+      unrealisedPnL: data.unrealisedPnL ?? null,
+      riskPercent: data.riskPercent ?? null,
+      plannedRR: data.plannedRR ?? null,
+      achievedR: data.achievedR ?? null,
+      executionQuality: data.executionQuality || 'Unrated',
+      ruleAdherence: data.ruleAdherence || 'Unrated',
+      confidence: data.confidence ?? null,
+      beforeTrade: data.beforeTrade || {},
+      duringTrade: data.duringTrade || {},
+      afterTrade: data.afterTrade || {},
+      reflection: clampStr(data.reflection || '', 20000),
+      voiceNotesMeta: (data.voiceNotesMeta || []).slice(0, 20),
+      attachmentsMeta: (data.attachmentsMeta || []).slice(0, 20),
+      isArchived: false,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    if (data.coverColor) cleanData.coverColor = clampStr(data.coverColor, 32);
+    if (data.parentPageId) cleanData.parentPageId = clampStr(data.parentPageId, 128);
+    if (data.checklistSnapshot) cleanData.checklistSnapshot = data.checklistSnapshot;
+
+    try {
+      await setDoc(doc(db, 'users', uid, 'entries', id), cleanData);
+      setEntries((prev) => [{ id, ...(cleanData as unknown as Omit<JournalEntry, 'id'>), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }, ...prev]);
+      markSaved();
+      return id;
+    } catch (err) {
+      markError('Could not create journal entry.');
+      handleFirestoreError(err, OperationType.CREATE, `users/${uid}/entries/${id}`);
+    }
+  }, [writeBlockedByReadOnly]);
+
+  const updateEntry = useCallback(async (
+    id: string,
+    patch: Partial<JournalEntry>,
+    audit?: { fieldChanged: string; previousValue: string; newValue: string; reason: string }
+  ) => {
+    const uid = auth.currentUser?.uid;
+    if (!uid || writeBlockedByReadOnly()) return;
+    markSaving();
+    const update: Record<string, unknown> = { updatedAt: serverTimestamp() };
+    const allowedKeys: (keyof JournalEntry)[] = [
+      'notebookId', 'sectionId', 'parentPageId', 'entryType',
+      'title', 'date', 'time', 'instrument', 'direction', 'accountType',
+      'strategyName', 'sessionId', 'tags', 'outcome', 'realisedPnL',
+      'feesSwaps', 'unrealisedPnL', 'riskPercent', 'plannedRR', 'achievedR',
+      'executionQuality', 'ruleAdherence', 'confidence',
+      'beforeTrade', 'duringTrade', 'afterTrade', 'reflection',
+      'checklistSnapshot', 'voiceNotesMeta', 'attachmentsMeta', 'coverColor', 'isArchived',
+    ];
+    for (const k of allowedKeys) {
+      if (k in patch && patch[k] !== undefined) {
+        if (k === 'title') update[k] = clampStr(String(patch[k]).trim() || 'Untitled Entry', 200);
+        else if (k === 'reflection') update[k] = clampStr(String(patch[k]), 20000);
+        else if (k === 'instrument') update[k] = clampStr(String(patch[k]), 32);
+        else if (k === 'strategyName') update[k] = clampStr(String(patch[k]), 100);
+        else if (k === 'coverColor') update[k] = clampStr(String(patch[k]), 32);
+        else if (k === 'tags' && Array.isArray(patch[k])) update[k] = (patch[k] as string[]).slice(0, 20);
+        else if (k === 'voiceNotesMeta' && Array.isArray(patch[k])) update[k] = (patch[k] as unknown[]).slice(0, 20);
+        else if (k === 'attachmentsMeta' && Array.isArray(patch[k])) update[k] = (patch[k] as unknown[]).slice(0, 20);
+        else update[k] = patch[k];
+      }
+    }
+    try {
+      await updateDoc(doc(db, 'users', uid, 'entries', id), update);
+      setEntries((prev) => prev.map((e) => (e.id === id ? { ...e, ...patch, updatedAt: new Date().toISOString() } : e)));
+      if (audit) {
+        await logAudit('entry', id, 'field_update', audit.fieldChanged, audit.previousValue, audit.newValue, audit.reason);
+      }
+      markSaved();
+    } catch (err) {
+      markError('Failed to save changes.');
+      handleFirestoreError(err, OperationType.UPDATE, `users/${uid}/entries/${id}`);
+    }
+  }, [writeBlockedByReadOnly, logAudit]);
+
+  const deleteEntry = useCallback(async (id: string) => {
+    const uid = auth.currentUser?.uid;
+    if (!uid || writeBlockedByReadOnly()) return;
+    markSaving();
+    try {
+      await deleteDoc(doc(db, 'users', uid, 'entries', id));
+      setEntries((prev) => prev.filter((e) => e.id !== id));
+      await logAudit('entry', id, 'delete', undefined, undefined, undefined, 'Deleted by user');
+      markSaved();
+    } catch (err) {
+      markError('Could not delete entry.');
+      handleFirestoreError(err, OperationType.DELETE, `users/${uid}/entries/${id}`);
+    }
+  }, [writeBlockedByReadOnly, logAudit]);
+
+  // ─── Checklists ───────────────────────────────────────────────────────────
+  const saveChecklist = useCallback(async (item: Partial<ChecklistTemplate> & { name: string; items: ChecklistTemplate['items'] }) => {
+    const uid = auth.currentUser?.uid;
+    if (!uid || writeBlockedByReadOnly()) return '';
+    markSaving();
+    const isUpdate = Boolean(item.id);
+    const id = item.id || makeId('chk');
+    const path = `users/${uid}/checklists/${id}`;
+    try {
+      if (isUpdate) {
+        const upd = {
+          name: clampStr(item.name, 120),
+          description: clampStr(item.description || '', 400),
+          strategyName: clampStr(item.strategyName || '', 100),
+          instrument: clampStr(item.instrument || '', 32),
+          items: item.items.slice(0, 50),
+          updatedAt: serverTimestamp(),
+        };
+        await updateDoc(doc(db, 'users', uid, 'checklists', id), upd);
+        setChecklists((prev) => prev.map((c) => (c.id === id ? { ...c, ...upd, id } : c)));
+      } else {
+        const payload = {
+          ownerId: uid,
+          name: clampStr(item.name, 120),
+          description: clampStr(item.description || '', 400),
+          strategyName: clampStr(item.strategyName || '', 100),
+          instrument: clampStr(item.instrument || '', 32),
+          items: item.items.slice(0, 50),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        };
+        await setDoc(doc(db, 'users', uid, 'checklists', id), payload);
+        setChecklists((prev) => [...prev, { id, ...payload }]);
+      }
+      markSaved();
+      return id;
+    } catch (err) {
+      markError('Could not save checklist.');
+      handleFirestoreError(err, isUpdate ? OperationType.UPDATE : OperationType.CREATE, path);
+    }
+  }, [writeBlockedByReadOnly]);
+
+  const deleteChecklist = useCallback(async (id: string) => {
+    const uid = auth.currentUser?.uid;
+    if (!uid || writeBlockedByReadOnly()) return;
+    markSaving();
+    try {
+      await deleteDoc(doc(db, 'users', uid, 'checklists', id));
+      setChecklists((prev) => prev.filter((c) => c.id !== id));
+      markSaved();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `users/${uid}/checklists/${id}`);
+    }
+  }, [writeBlockedByReadOnly]);
+
+  // ─── Page Templates ───────────────────────────────────────────────────────
+  const savePageTemplate = useCallback(async (tpl: Partial<PageTemplate> & { name: string; entryType: PageTemplate['entryType'] }) => {
+    const uid = auth.currentUser?.uid;
+    if (!uid || writeBlockedByReadOnly()) return '';
+    markSaving();
+    const isUpdate = Boolean(tpl.id);
+    const id = tpl.id || makeId('pt');
+    const fields = {
+      name: clampStr(tpl.name, 120),
+      entryType: tpl.entryType,
+      strategyName: clampStr(tpl.strategyName || '', 100),
+      defaultBias: clampStr(tpl.defaultBias || '', 300),
+      defaultRationale: clampStr(tpl.defaultRationale || '', 2000),
+      defaultReflectionPrompt: clampStr(tpl.defaultReflectionPrompt || '', 1000),
+    };
+    try {
+      if (isUpdate) {
+        await updateDoc(doc(db, 'users', uid, 'pageTemplates', id), { ...fields, updatedAt: serverTimestamp() });
+        setPageTemplates((prev) => prev.map((p) => (p.id === id ? { ...p, ...fields } : p)));
+      } else {
+        await setDoc(doc(db, 'users', uid, 'pageTemplates', id), {
+          ownerId: uid,
+          ...fields,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        setPageTemplates((prev) => [...prev, { id, ownerId: uid, ...fields }]);
+      }
+      markSaved();
+      return id;
+    } catch (err) {
+      handleFirestoreError(err, isUpdate ? OperationType.UPDATE : OperationType.CREATE, `users/${uid}/pageTemplates/${id}`);
+    }
+  }, [writeBlockedByReadOnly]);
+
+  const deletePageTemplate = useCallback(async (id: string) => {
+    const uid = auth.currentUser?.uid;
+    if (!uid || writeBlockedByReadOnly()) return;
+    try {
+      await deleteDoc(doc(db, 'users', uid, 'pageTemplates', id));
+      setPageTemplates((prev) => prev.filter((p) => p.id !== id));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `users/${uid}/pageTemplates/${id}`);
+    }
+  }, [writeBlockedByReadOnly]);
+
+  // ─── Psychology Check-ins ─────────────────────────────────────────────────
+  const saveCheckIn = useCallback(async (c: Partial<PsychCheckIn> & { phase: PsychCheckIn['phase']; date: string; emotionIntensity: number }) => {
+    const uid = auth.currentUser?.uid;
+    if (!uid || writeBlockedByReadOnly()) return '';
+    markSaving();
+    const isUpdate = Boolean(c.id);
+    const id = c.id || makeId('ci');
+    const fields = {
+      phase: c.phase,
+      date: clampStr(c.date, 20),
+      time: clampStr(c.time || '', 16),
+      entryId: clampStr(c.entryId || '', 128),
+      mood: clampStr(c.mood || '', 60),
+      stress: c.stress ?? null,
+      sleepHours: c.sleepHours ?? null,
+      confidence: c.confidence ?? null,
+      readiness: c.readiness ?? null,
+      lossAcceptance: c.lossAcceptance ?? null,
+      emotionLabel: clampStr(c.emotionLabel || '', 60),
+      emotionIntensity: Math.max(1, Math.min(10, Number(c.emotionIntensity) || 5)),
+      trigger: clampStr(c.trigger || '', 400),
+      urge: clampStr(c.urge || '', 400),
+      actionTaken: clampStr(c.actionTaken || '', 600),
+      reflection: clampStr(c.reflection || '', 2000),
+    };
+    try {
+      if (isUpdate) {
+        await updateDoc(doc(db, 'users', uid, 'checkIns', id), { ...fields, updatedAt: serverTimestamp() });
+        setCheckIns((prev) => prev.map((x) => (x.id === id ? { ...x, ...fields } : x)));
+      } else {
+        await setDoc(doc(db, 'users', uid, 'checkIns', id), {
+          ownerId: uid,
+          ...fields,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        setCheckIns((prev) => [{ id, ownerId: uid, ...fields }, ...prev]);
+      }
+      markSaved();
+      return id;
+    } catch (err) {
+      markError('Could not save check-in.');
+      handleFirestoreError(err, isUpdate ? OperationType.UPDATE : OperationType.CREATE, `users/${uid}/checkIns/${id}`);
+    }
+  }, [writeBlockedByReadOnly]);
+
+  const deleteCheckIn = useCallback(async (id: string) => {
+    const uid = auth.currentUser?.uid;
+    if (!uid || writeBlockedByReadOnly()) return;
+    try {
+      await deleteDoc(doc(db, 'users', uid, 'checkIns', id));
+      setCheckIns((prev) => prev.filter((x) => x.id !== id));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `users/${uid}/checkIns/${id}`);
+    }
+  }, [writeBlockedByReadOnly]);
+
+  // ─── AI Reviews (immutable separate record) ───────────────────────────────
+  const saveAiReview = useCallback(async (r: Omit<AiReview, 'id' | 'ownerId' | 'createdAt'>) => {
+    const uid = auth.currentUser?.uid;
+    if (!uid || writeBlockedByReadOnly()) return '';
+    markSaving();
+    const id = makeId('air');
+    const payload = {
+      ownerId: uid,
+      entryId: clampStr(r.entryId || '', 128),
+      scope: r.scope,
+      consentGranted: true,
+      includeTranscript: Boolean(r.includeTranscript),
+      processVerdict: clampStr(r.processVerdict || '', 100),
+      summary: clampStr(r.summary, 4000),
+      strengths: (r.strengths || []).slice(0, 20),
+      challenges: (r.challenges || []).slice(0, 20),
+      patternsDetected: (r.patternsDetected || []).slice(0, 20),
+      correctiveExercises: (r.correctiveExercises || []).slice(0, 20),
+      evidenceRefs: (r.evidenceRefs || []).slice(0, 30),
+      model: clampStr(r.model, 64),
+      createdAt: serverTimestamp(),
+    };
+    try {
+      await setDoc(doc(db, 'users', uid, 'aiReviews', id), payload);
+      setAiReviews((prev) => [{ id, ...payload, createdAt: new Date().toISOString() }, ...prev]);
+      markSaved();
+      return id;
+    } catch (err) {
+      markError('Could not save AI Coach review.');
+      handleFirestoreError(err, OperationType.CREATE, `users/${uid}/aiReviews/${id}`);
+    }
+  }, [writeBlockedByReadOnly]);
+
+  const deleteAiReview = useCallback(async (id: string) => {
+    const uid = auth.currentUser?.uid;
+    if (!uid || writeBlockedByReadOnly()) return;
+    try {
+      await deleteDoc(doc(db, 'users', uid, 'aiReviews', id));
+      setAiReviews((prev) => prev.filter((x) => x.id !== id));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `users/${uid}/aiReviews/${id}`);
+    }
+  }, [writeBlockedByReadOnly]);
+
+  // ─── Growth Snapshots ─────────────────────────────────────────────────────
+  const saveGrowthSnapshot = useCallback(async (s: Omit<GrowthSnapshot, 'id' | 'ownerId' | 'createdAt'>) => {
+    const uid = auth.currentUser?.uid;
+    if (!uid || writeBlockedByReadOnly()) return '';
+    markSaving();
+    const id = makeId('gs');
+    const payload = {
+      ownerId: uid,
+      date: clampStr(s.date, 20),
+      methodologyVersion: clampStr(s.methodologyVersion, 20),
+      compositeScore: s.compositeScore ?? null,
+      dimensions: s.dimensions,
+      evidenceCount: s.evidenceCount,
+      confidenceLabel: clampStr(s.confidenceLabel || 'Unavailable', 40),
+      createdAt: serverTimestamp(),
+    };
+    try {
+      await setDoc(doc(db, 'users', uid, 'growthSnapshots', id), payload);
+      setGrowthSnapshots((prev) => [{ id, ...payload, createdAt: new Date().toISOString() }, ...prev]);
+      markSaved();
+      return id;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `users/${uid}/growthSnapshots/${id}`);
+    }
+  }, [writeBlockedByReadOnly]);
+
+  // ─── Sessions ─────────────────────────────────────────────────────────────
+  const saveSession = useCallback(async (s: Partial<TradeSession> & { name: string; marketSession: TradeSession['marketSession']; date: string; accountType: TradeSession['accountType']; status: TradeSession['status'] }) => {
+    const uid = auth.currentUser?.uid;
+    if (!uid || writeBlockedByReadOnly()) return '';
+    markSaving();
+    const isUpdate = Boolean(s.id);
+    const id = s.id || makeId('ses');
+    const fields = {
+      name: clampStr(s.name, 120),
+      marketSession: s.marketSession,
+      date: clampStr(s.date, 20),
+      accountType: s.accountType,
+      prepNotes: clampStr(s.prepNotes || '', 3000),
+      reviewNotes: clampStr(s.reviewNotes || '', 3000),
+      status: s.status,
+    };
+    try {
+      if (isUpdate) {
+        await updateDoc(doc(db, 'users', uid, 'sessions', id), { ...fields, updatedAt: serverTimestamp() });
+        setSessions((prev) => prev.map((x) => (x.id === id ? { ...x, ...fields } : x)));
+      } else {
+        await setDoc(doc(db, 'users', uid, 'sessions', id), {
+          ownerId: uid,
+          ...fields,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        setSessions((prev) => [{ id, ownerId: uid, ...fields }, ...prev]);
+      }
+      markSaved();
+      return id;
+    } catch (err) {
+      handleFirestoreError(err, isUpdate ? OperationType.UPDATE : OperationType.CREATE, `users/${uid}/sessions/${id}`);
+    }
+  }, [writeBlockedByReadOnly]);
+
+  const deleteSession = useCallback(async (id: string) => {
+    const uid = auth.currentUser?.uid;
+    if (!uid || writeBlockedByReadOnly()) return;
+    try {
+      await deleteDoc(doc(db, 'users', uid, 'sessions', id));
+      setSessions((prev) => prev.filter((x) => x.id !== id));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `users/${uid}/sessions/${id}`);
+    }
+  }, [writeBlockedByReadOnly]);
+
+  // ─── Weekly Plans ─────────────────────────────────────────────────────────
+  const saveWeeklyPlan = useCallback(async (w: Partial<WeeklyPlan> & { weekStart: string; weekLabel: string; originalSundayPlan: WeeklyPlan['originalSundayPlan'] }) => {
+    const uid = auth.currentUser?.uid;
+    if (!uid || writeBlockedByReadOnly()) return '';
+    markSaving();
+    const isUpdate = Boolean(w.id);
+    const id = w.id || makeId('wp');
+    try {
+      if (isUpdate) {
+        const upd = {
+          weekLabel: clampStr(w.weekLabel, 80),
+          originalSundayPlan: w.originalSundayPlan,
+          midWeekUpdates: (w.midWeekUpdates || []).slice(0, 40),
+          saturdayEvaluation: w.saturdayEvaluation || {},
+          isSundayLocked: Boolean(w.isSundayLocked),
+          updatedAt: serverTimestamp(),
+        };
+        await updateDoc(doc(db, 'users', uid, 'weeklyPlans', id), upd);
+        setWeeklyPlans((prev) => prev.map((x) => (x.id === id ? { ...x, ...upd } : x)));
+      } else {
+        const payload = {
+          ownerId: uid,
+          weekStart: clampStr(w.weekStart, 20),
+          weekLabel: clampStr(w.weekLabel, 80),
+          originalSundayPlan: w.originalSundayPlan,
+          midWeekUpdates: (w.midWeekUpdates || []).slice(0, 40),
+          saturdayEvaluation: w.saturdayEvaluation || {},
+          isSundayLocked: Boolean(w.isSundayLocked),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        };
+        await setDoc(doc(db, 'users', uid, 'weeklyPlans', id), payload);
+        setWeeklyPlans((prev) => [{ id, ...payload }, ...prev]);
+      }
+      markSaved();
+      return id;
+    } catch (err) {
+      markError('Could not save weekly plan.');
+      handleFirestoreError(err, isUpdate ? OperationType.UPDATE : OperationType.CREATE, `users/${uid}/weeklyPlans/${id}`);
+    }
+  }, [writeBlockedByReadOnly]);
+
+  // ─── Strategies ───────────────────────────────────────────────────────────
+  const saveStrategy = useCallback(async (s: Partial<StrategyDoc> & { name: string; summary: string }) => {
+    const uid = auth.currentUser?.uid;
+    if (!uid || writeBlockedByReadOnly()) return '';
+    markSaving();
+    const isUpdate = Boolean(s.id);
+    const id = s.id || makeId('str');
+    const fields = {
+      name: clampStr(s.name, 120),
+      summary: clampStr(s.summary, 600),
+      entryCriteria: clampStr(s.entryCriteria || '', 4000),
+      invalidationRules: clampStr(s.invalidationRules || '', 2000),
+      riskRules: clampStr(s.riskRules || '', 2000),
+      preferredSessions: clampStr(s.preferredSessions || '', 200),
+      preferredInstruments: clampStr(s.preferredInstruments || '', 200),
+    };
+    try {
+      if (isUpdate) {
+        await updateDoc(doc(db, 'users', uid, 'strategies', id), { ...fields, updatedAt: serverTimestamp() });
+        setStrategies((prev) => prev.map((x) => (x.id === id ? { ...x, ...fields } : x)));
+      } else {
+        await setDoc(doc(db, 'users', uid, 'strategies', id), {
+          ownerId: uid,
+          ...fields,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        setStrategies((prev) => [...prev, { id, ownerId: uid, ...fields }]);
+      }
+      markSaved();
+      return id;
+    } catch (err) {
+      handleFirestoreError(err, isUpdate ? OperationType.UPDATE : OperationType.CREATE, `users/${uid}/strategies/${id}`);
+    }
+  }, [writeBlockedByReadOnly]);
+
+  const deleteStrategy = useCallback(async (id: string) => {
+    const uid = auth.currentUser?.uid;
+    if (!uid || writeBlockedByReadOnly()) return;
+    try {
+      await deleteDoc(doc(db, 'users', uid, 'strategies', id));
+      setStrategies((prev) => prev.filter((x) => x.id !== id));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `users/${uid}/strategies/${id}`);
+    }
+  }, [writeBlockedByReadOnly]);
+
+  // ─── Calendar Days ────────────────────────────────────────────────────────
+  const saveCalendarDay = useCallback(async (d: { date: string; status: CalendarDay['status']; note?: string }) => {
+    const uid = auth.currentUser?.uid;
+    if (!uid || writeBlockedByReadOnly()) return;
+    markSaving();
+    const id = `day_${d.date.replace(/[^0-9]/g, '')}`;
+    const existing = calendarDays.find((c) => c.id === id || c.date === d.date);
+    try {
+      if (existing) {
+        await updateDoc(doc(db, 'users', uid, 'calendarDays', existing.id), {
+          date: d.date,
+          status: d.status,
+          note: clampStr(d.note || '', 1500),
+          updatedAt: serverTimestamp(),
+        });
+        setCalendarDays((prev) => prev.map((x) => (x.id === existing.id ? { ...x, ...d } : x)));
+      } else {
+        await setDoc(doc(db, 'users', uid, 'calendarDays', id), {
+          ownerId: uid,
+          date: d.date,
+          status: d.status,
+          note: clampStr(d.note || '', 1500),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        setCalendarDays((prev) => [...prev, { id, ownerId: uid, date: d.date, status: d.status, note: d.note }]);
+      }
+      markSaved();
+    } catch (err) {
+      handleFirestoreError(err, existing ? OperationType.UPDATE : OperationType.CREATE, `users/${uid}/calendarDays/${id}`);
+    }
+  }, [calendarDays, writeBlockedByReadOnly]);
+
+  // ─── Explicit one-click Starter Workspace (<= 10 docs) ────────────────────
+  const loadStarterWorkspace = useCallback(async () => {
+    const uid = auth.currentUser?.uid;
+    if (!uid || writeBlockedByReadOnly()) return;
+    markSaving();
+    const batch = writeBatch(db);
+    const nbTrade = 'nb_trading_journal';
+    const nbPsych = 'nb_psychology';
+    const nbStrat = 'nb_strategies';
+    const secMonth = 'sec_dec_2026';
+    const secWeekly = 'sec_weekly_refl';
+    const chkId = 'chk_london_core';
+    const strId = 'str_breakout';
+    const entId1 = 'ent_starter_1';
+    const today = todayISO();
+    const monthLabel = new Date().toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+
+    batch.set(doc(db, 'users', uid, 'notebooks', nbTrade), {
+      ownerId: uid, title: 'Trading Journal', description: 'Primary record for Live and Demo executions.',
+      category: 'trading', defaultAccountType: 'Demo', sortOrder: 0, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'users', uid, 'notebooks', nbPsych), {
+      ownerId: uid, title: 'Psychology', description: 'Weekly reflections, triggers, and mindset audits.',
+      category: 'psychology', defaultAccountType: 'Demo', sortOrder: 1, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'users', uid, 'notebooks', nbStrat), {
+      ownerId: uid, title: 'Strategies & Learning', description: 'Playbook rules, case studies, and reference notes.',
+      category: 'strategies', defaultAccountType: 'Demo', sortOrder: 2, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'users', uid, 'sections', secMonth), {
+      ownerId: uid, notebookId: nbTrade, title: monthLabel, groupBy: 'month', sortOrder: 0, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'users', uid, 'sections', secWeekly), {
+      ownerId: uid, notebookId: nbPsych, title: 'Weekly Reflections', groupBy: 'custom', sortOrder: 0, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'users', uid, 'checklists', chkId), {
+      ownerId: uid, name: 'Core Execution Checklist', description: 'Pre-entry confirmation and risk guardrails.',
+      strategyName: 'Structure Breakout', instrument: 'XAUUSD',
+      items: [
+        { id: 'c1', label: 'Higher-timeframe bias aligned with setup direction', mandatory: true, order: 0 },
+        { id: 'c2', label: 'Clear invalidation level and stop-loss defined before entry', mandatory: true, order: 1 },
+        { id: 'c3', label: 'Risk per trade within guardrail limit', mandatory: true, order: 2 },
+        { id: 'c4', label: 'No revenge trading or chasing after a recent loss', mandatory: true, order: 3 },
+        { id: 'c5', label: 'Session news calendar checked', mandatory: false, order: 4 },
+      ],
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'users', uid, 'strategies', strId), {
+      ownerId: uid, name: 'Structure Breakout', summary: 'Wait for HTF range break, retest, and rejection close inside active session.',
+      entryCriteria: '1. Identify clean London or NY liquidity range.\n2. Wait for decisive break and close.\n3. Enter on pullback confirmation with invalidation beyond pivot.',
+      invalidationRules: 'Close back inside prior range structure.',
+      riskRules: 'Max 1% risk per trade; never widen stop-loss.',
+      preferredSessions: 'London, New York', preferredInstruments: 'XAUUSD, EURUSD, GBPUSD',
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'users', uid, 'entries', entId1), {
+      ownerId: uid, notebookId: nbTrade, sectionId: secMonth, entryType: 'trade',
+      title: 'Welcome Page — How to use MINDPIP', date: today, time: '09:00',
+      instrument: 'XAUUSD', direction: 'Long', accountType: 'Demo', strategyName: 'Structure Breakout',
+      tags: ['starter', 'guide'], outcome: 'No Trade', realisedPnL: 0, feesSwaps: 0,
+      riskPercent: 0, executionQuality: 'Unrated', ruleAdherence: 'Unrated', confidence: 7,
+      beforeTrade: {
+        marketBias: 'Replace this starter note with your real market analysis and invalidation before taking any trade.',
+        setupRationale: 'Checklists, voice notes, screenshots, and AI reviews all live inside this single connected record.',
+      },
+      duringTrade: {}, afterTrade: {},
+      reflection: 'Core principle: measure the quality of your decisions and behaviour separately from the financial outcome.',
+      checklistSnapshot: {
+        templateId: chkId, templateName: 'Core Execution Checklist', capturedAt: new Date().toISOString(),
+        items: [
+          { id: 'c1', label: 'Higher-timeframe bias aligned with setup direction', mandatory: true, checked: false },
+          { id: 'c2', label: 'Clear invalidation level and stop-loss defined before entry', mandatory: true, checked: false },
+          { id: 'c3', label: 'Risk per trade within guardrail limit', mandatory: true, checked: false },
+          { id: 'c4', label: 'No revenge trading or chasing after a recent loss', mandatory: true, checked: false },
+        ],
+      },
+      voiceNotesMeta: [], attachmentsMeta: [], isArchived: false,
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'users', uid, 'settings', 'preferences'), {
+      ...DEFAULT_PREFS, ...(preferences || {}), ownerId: uid, starterSeeded: true, updatedAt: serverTimestamp(),
+    });
+
+    try {
+      await batch.commit();
+      await refreshData();
+      markSaved();
+    } catch (err) {
+      markError('Could not load starter workspace.');
+      handleFirestoreError(err, OperationType.WRITE, `users/${uid}/batch_seed`);
+    }
+  }, [preferences, refreshData, writeBlockedByReadOnly]);
+
+  // ─── Developer / Admin Controls ───────────────────────────────────────────
+  const updateSystemStatus = useCallback(async (patch: Partial<SystemStatus>, logDetail: string) => {
+    const u = auth.currentUser;
+    if (!u || !isDeveloper) return;
+    markSaving();
+    const merged: SystemStatus = {
+      ...systemStatus,
+      ...patch,
+      updatedByEmail: clampStr(u.email || '', 200),
+    };
+    try {
+      await setDoc(doc(db, 'systemConfig', 'status'), {
+        ...merged,
+        updatedAt: serverTimestamp(),
+      });
+      const logId = makeId('slog');
+      await setDoc(doc(db, 'systemLogs', logId), {
+        action: `system_mode:${merged.mode}`,
+        detail: clampStr(logDetail, 1000),
+        actorUid: u.uid,
+        actorEmail: clampStr(u.email || '', 200),
+        createdAt: serverTimestamp(),
+      });
+      setSystemLogs((prev) => [
+        { id: logId, action: `system_mode:${merged.mode}`, detail: logDetail, actorUid: u.uid, actorEmail: u.email || '', createdAt: new Date().toISOString() },
+        ...prev,
+      ]);
+      markSaved();
+    } catch (err) {
+      markError('Could not update system status.');
+      handleFirestoreError(err, OperationType.WRITE, 'systemConfig/status');
+    }
+  }, [isDeveloper, systemStatus]);
+
+  const addChangelogItem = useCallback(async (item: Omit<ChangelogItem, 'id' | 'createdBy' | 'createdAt'>) => {
+    const u = auth.currentUser;
+    if (!u || !isDeveloper) return;
+    markSaving();
+    const id = makeId('chg');
+    const payload = {
+      version: clampStr(item.version, 40),
+      title: clampStr(item.title, 160),
+      notes: clampStr(item.notes, 3000),
+      releaseType: item.releaseType,
+      createdBy: u.uid,
+      createdAt: serverTimestamp(),
+    };
+    try {
+      await setDoc(doc(db, 'changelog', id), payload);
+      setChangelog((prev) => [{ id, ...payload, createdAt: new Date().toISOString() }, ...prev]);
+      markSaved();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `changelog/${id}`);
+    }
+  }, [isDeveloper]);
+
+  const deleteChangelogItem = useCallback(async (id: string) => {
+    if (!isDeveloper) return;
+    try {
+      await deleteDoc(doc(db, 'changelog', id));
+      setChangelog((prev) => prev.filter((c) => c.id !== id));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `changelog/${id}`);
+    }
+  }, [isDeveloper]);
+
+  // ─── Full JSON Vault Export & Restore (Data Safety Guarantee) ────────────
+  const exportFullBackup = useCallback(() => ({
+    format: 'mindpip-backup-v1',
+    exportedAt: new Date().toISOString(),
+    version: systemStatus.currentVersion,
+    preferences,
+    notebooks,
+    sections,
+    entries,
+    checklists,
+    pageTemplates,
+    checkIns,
+    aiReviews,
+    growthSnapshots,
+    sessions,
+    weeklyPlans,
+    strategies,
+    calendarDays,
+    auditLogs,
+  }), [
+    systemStatus.currentVersion, preferences, notebooks, sections, entries, checklists,
+    pageTemplates, checkIns, aiReviews, growthSnapshots, sessions, weeklyPlans,
+    strategies, calendarDays, auditLogs,
+  ]);
+
+  const importFullBackup = useCallback(async (payload: Record<string, unknown>): Promise<number> => {
+    const uid = auth.currentUser?.uid;
+    if (!uid || writeBlockedByReadOnly()) return 0;
+    if (payload.format !== 'mindpip-backup-v1') {
+      throw new Error('Invalid backup format. Expected a MINDPIP JSON backup file.');
+    }
+    markSaving();
+    const restoreList = async (colName: string, arr: unknown) => {
+      if (!Array.isArray(arr)) return 0;
+      let count = 0;
+      for (const raw of arr.slice(0, 150)) {
+        if (!raw || typeof raw !== 'object') continue;
+        const item = raw as Record<string, unknown>;
+        const id = typeof item.id === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(item.id)
+          ? item.id
+          : makeId(colName.slice(0, 3));
+        const { id: _ignored, ...rest } = item;
+        void _ignored;
+        const clean: Record<string, unknown> = { ...rest, ownerId: uid };
+        if (colName !== 'auditLogs' && colName !== 'aiReviews' && colName !== 'growthSnapshots') {
+          clean.updatedAt = serverTimestamp();
+        }
+        clean.createdAt = serverTimestamp();
+        await setDoc(doc(db, 'users', uid, colName, id), clean);
+        count++;
+      }
+      return count;
+    };
+
+    try {
+      let total = 0;
+      total += await restoreList('notebooks', payload.notebooks);
+      total += await restoreList('sections', payload.sections);
+      total += await restoreList('checklists', payload.checklists);
+      total += await restoreList('strategies', payload.strategies);
+      total += await restoreList('entries', payload.entries);
+      total += await restoreList('checkIns', payload.checkIns);
+      total += await restoreList('sessions', payload.sessions);
+      total += await restoreList('weeklyPlans', payload.weeklyPlans);
+      total += await restoreList('calendarDays', payload.calendarDays);
+      await refreshData();
+      markSaved();
+      return total;
+    } catch (err) {
+      markError('Backup restore encountered an error.');
+      throw err;
+    }
+  }, [refreshData, writeBlockedByReadOnly]);
+
+  const value = useMemo<AppContextValue>(() => ({
+    user, authReady, authLoading, authError, isDeveloper, dbConnected,
+    theme, toggleTheme, setTheme,
+    systemStatus, changelog, systemLogs, dataLoading, syncState, lastError,
+    accountFilter, setAccountFilter,
+    preferences, notebooks, sections, entries, checklists, pageTemplates,
+    checkIns, aiReviews, growthSnapshots, sessions, weeklyPlans, strategies,
+    calendarDays, auditLogs,
+    signIn, signInWithEmail, signUpWithEmail, resetPassword, resendVerificationEmail, refreshAuthUser, clearAuthError, signOut, refreshData, savePreferences,
+    createNotebook, updateNotebook, deleteNotebook,
+    createSection, deleteSection,
+    createEntry, updateEntry, deleteEntry,
+    saveChecklist, deleteChecklist,
+    savePageTemplate, deletePageTemplate,
+    saveCheckIn, deleteCheckIn,
+    saveAiReview, deleteAiReview,
+    saveGrowthSnapshot,
+    saveSession, deleteSession,
+    saveWeeklyPlan,
+    saveStrategy, deleteStrategy,
+    saveCalendarDay,
+    loadStarterWorkspace,
+    updateSystemStatus, addChangelogItem, deleteChangelogItem,
+    exportFullBackup, importFullBackup,
+  }), [
+    user, authReady, authLoading, authError, isDeveloper, dbConnected,
+    theme, toggleTheme, setTheme,
+    systemStatus, changelog, systemLogs, dataLoading, syncState, lastError,
+    accountFilter, preferences, notebooks, sections, entries, checklists,
+    pageTemplates, checkIns, aiReviews, growthSnapshots, sessions, weeklyPlans,
+    strategies, calendarDays, auditLogs,
+    signIn, signInWithEmail, signUpWithEmail, resetPassword, resendVerificationEmail, refreshAuthUser, clearAuthError, signOut, refreshData, savePreferences,
+    createNotebook, updateNotebook, deleteNotebook,
+    createSection, deleteSection,
+    createEntry, updateEntry, deleteEntry,
+    saveChecklist, deleteChecklist,
+    savePageTemplate, deletePageTemplate,
+    saveCheckIn, deleteCheckIn,
+    saveAiReview, deleteAiReview,
+    saveGrowthSnapshot,
+    saveSession, deleteSession,
+    saveWeeklyPlan,
+    saveStrategy, deleteStrategy,
+    saveCalendarDay,
+    loadStarterWorkspace,
+    updateSystemStatus, addChangelogItem, deleteChangelogItem,
+    exportFullBackup, importFullBackup,
+  ]);
+
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+}
+
+export function useApp() {
+  const ctx = useContext(AppContext);
+  if (!ctx) throw new Error('useApp must be used within AppProvider');
+  return ctx;
+}

@@ -1,0 +1,403 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Cohesive, sleek radius scale across every surface, control, and input */
+@theme {
+  --radius: 0.625rem;
+  --radius-sm: 0.5rem;
+  --radius-md: 0.875rem;
+  --radius-lg: 1.25rem;
+  --radius-xl: 1.5rem;
+  --radius-2xl: 1.75rem;
+}
+
+@layer base {
+  :root {
+    --mp-bg: #f0f3fa;
+    --mp-surface: #ffffff;
+    --mp-surface-2: #e6eaf2;
+    --mp-border: rgba(19, 23, 34, 0.11);
+    --mp-border-subtle: rgba(19, 23, 34, 0.065);
+    --mp-text: #131722;
+    --mp-text-muted: #5d606b;
+    --mp-text-faint: #787b86;
+    --mp-green: #089981;
+    --mp-green-soft: rgba(8, 153, 129, 0.11);
+    --mp-green-border: rgba(8, 153, 129, 0.3);
+    --mp-red: #e0293a;
+    --mp-red-soft: rgba(224, 41, 58, 0.1);
+    --mp-grid-line: rgba(19, 23, 34, 0.045);
+    --mp-shadow: 0 1px 2px rgba(19, 23, 34, 0.05), 0 8px 24px -14px rgba(19, 23, 34, 0.1);
+    --mp-shadow-sm: 0 1px 2px rgba(19, 23, 34, 0.04);
+    --font-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-body: 'Manrope', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+  }
+
+  .dark {
+    --mp-bg: #0e1118;
+    --mp-surface: #151924;
+    --mp-surface-2: #1e2330;
+    --mp-border: rgba(178, 181, 190, 0.12);
+    --mp-border-subtle: rgba(178, 181, 190, 0.075);
+    --mp-text: #d1d4dc;
+    --mp-text-muted: #9598a1;
+    --mp-text-faint: #6c7282;
+    --mp-green: #089981;
+    --mp-green-soft: rgba(8, 153, 129, 0.15);
+    --mp-green-border: rgba(8, 153, 129, 0.36);
+    --mp-red: #f23645;
+    --mp-red-soft: rgba(242, 54, 69, 0.14);
+    --mp-grid-line: rgba(178, 181, 190, 0.045);
+    --mp-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 12px 32px -16px rgba(0, 0, 0, 0.7);
+    --mp-shadow-sm: 0 1px 0 rgba(255, 255, 255, 0.025) inset, 0 4px 12px -4px rgba(0, 0, 0, 0.5);
+  }
+
+  html,
+  body {
+    background-color: var(--mp-bg);
+    color: var(--mp-text);
+    font-family: var(--font-body);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  ::selection {
+    background-color: var(--mp-green-soft);
+    color: var(--mp-text);
+  }
+
+  .dark body {
+    letter-spacing: 0.004em;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+    letter-spacing: -0.015em;
+    text-wrap: balance;
+  }
+
+  .font-mono,
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  input,
+  select,
+  textarea {
+    transition: border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
+  }
+
+  input:focus,
+  select:focus,
+  textarea:focus {
+    outline: none;
+    border-color: var(--mp-green);
+    box-shadow: 0 0 0 3px var(--mp-green-soft);
+  }
+
+  button {
+    transition: background-color 150ms ease, color 150ms ease, opacity 150ms ease, transform 120ms ease, border-color 150ms ease;
+  }
+
+  button:active:not(:disabled) {
+    transform: scale(0.985);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--mp-green);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@keyframes mp-splash-rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes mp-splash-fade {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.mp-splash-logo {
+  animation: mp-splash-rise 680ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.mp-splash-slogan {
+  animation: mp-splash-fade 640ms cubic-bezier(0.16, 1, 0.3, 1) 180ms both;
+}
+
+.mp-splash-hint {
+  animation: mp-splash-fade 520ms cubic-bezier(0.16, 1, 0.3, 1) 460ms both;
+}
+
+/* ── App-wide cohesive motion language (compositor-only, 60fps) ── */
+@keyframes mp-view-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes mp-panel-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes mp-stagger-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes mp-check-pop {
+  0% {
+    transform: scale(0.72);
+  }
+  55% {
+    transform: scale(1.18);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes mp-drawer-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes mp-backdrop-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* ── 3D Hardcover Book Opening Animation ── */
+@keyframes mp-book-stage-in {
+  0% {
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes mp-book-assembly {
+  0% {
+    transform: scale(0.88) translateY(18px);
+  }
+  26% {
+    transform: scale(1) translateY(0);
+  }
+  72% {
+    transform: scale(1.06) translateY(-4px);
+  }
+  100% {
+    transform: scale(1.22) translateY(-8px);
+  }
+}
+
+@keyframes mp-book-cover-open {
+  0%, 16% {
+    transform: rotateY(0deg);
+  }
+  74%, 100% {
+    transform: rotateY(-142deg);
+  }
+}
+
+@keyframes mp-book-page-reveal {
+  0%, 18% {
+    opacity: 0.45;
+    transform: translateX(-6px);
+  }
+  70%, 100% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.mp-view-enter {
+  animation: mp-view-enter 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.mp-panel-enter {
+  animation: mp-panel-enter 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.mp-stagger {
+  animation: mp-stagger-in 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation-delay: calc(min(var(--mp-i, 0), 8) * 42ms);
+}
+
+.mp-check-pop {
+  animation: mp-check-pop 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.mp-drawer-enter {
+  animation: mp-drawer-slide 280ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.mp-backdrop-enter {
+  animation: mp-backdrop-fade 220ms ease-out both;
+}
+
+.mp-book-card {
+  transition: transform 260ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 260ms cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform;
+}
+
+.mp-book-card:hover {
+  transform: translateY(-7px) rotateZ(-0.45deg);
+  box-shadow: 0 20px 38px -14px rgba(0, 0, 0, 0.38);
+}
+
+.mp-book-card:active {
+  transform: translateY(-2px) scale(0.985);
+}
+
+.mp-book-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(115deg, transparent 30%, rgba(255, 255, 255, 0.11) 48%, transparent 62%);
+  transform: translateX(-115%);
+  transition: transform 560ms cubic-bezier(0.16, 1, 0.3, 1);
+  pointer-events: none;
+}
+
+.mp-book-card:hover::after {
+  transform: translateX(115%);
+}
+
+.mp-book-overlay {
+  animation: mp-book-stage-in 920ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.mp-book-perspective {
+  perspective: 1600px;
+}
+
+.mp-book-assembly {
+  position: relative;
+  transform-style: preserve-3d;
+  animation: mp-book-assembly 920ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.mp-book-front {
+  transform-origin: left center;
+  transform-style: preserve-3d;
+  backface-visibility: hidden;
+  animation: mp-book-cover-open 860ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.mp-book-inner-page {
+  animation: mp-book-page-reveal 860ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Semantic surface tokens — softer borders + subtle tonal lift */
+.mp-bg { background-color: var(--mp-bg); }
+.mp-surface { background-color: var(--mp-surface); }
+.mp-surface-2 { background-color: var(--mp-surface-2); }
+.mp-border { border-color: var(--mp-border); }
+.mp-border-subtle { border-color: var(--mp-border-subtle); }
+.mp-shadow { box-shadow: var(--mp-shadow); }
+.mp-shadow-sm { box-shadow: var(--mp-shadow-sm); }
+.mp-text { color: var(--mp-text); }
+.mp-muted { color: var(--mp-text-muted); }
+.mp-faint { color: var(--mp-text-faint); }
+.mp-green { color: var(--mp-green); }
+.mp-green-bg { background-color: var(--mp-green-soft); color: var(--mp-green); }
+.mp-green-border { border-color: var(--mp-green-border); }
+.mp-red { color: var(--mp-red); }
+.mp-red-bg { background-color: var(--mp-red-soft); color: var(--mp-red); }
+
+/* Delicate TradingView-inspired chart grid backdrop */
+.mp-chart-bg {
+  background-image:
+    linear-gradient(to right, var(--mp-grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--mp-grid-line) 1px, transparent 1px);
+  background-size: 40px 40px;
+}
+
+/* Elevate cards softly without harsh boxy outlines */
+.mp-surface.border {
+  box-shadow: var(--mp-shadow-sm);
+}
+
+.mp-surface.rounded-lg.border,
+.mp-surface.rounded-md.border {
+  box-shadow: var(--mp-shadow);
+}
+
+/* Calm tonal inputs — remove boxy wireframe feel inside forms */
+input:not([type="checkbox"]):not([type="range"]),
+select,
+textarea {
+  background-clip: padding-box;
+}
+
+/* Restrained scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--mp-border);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--mp-text-faint);
+}

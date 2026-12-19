@@ -1,0 +1,462 @@
+import { useCallback, useState } from 'react';
+import {
+  BookOpen,
+  LayoutDashboard,
+  CalendarDays,
+  Brain,
+  MessageSquare,
+  BarChart3,
+  CheckSquare,
+  Clock,
+  CalendarClock,
+  ShieldAlert,
+  Library,
+  FileDown,
+  Settings,
+  Terminal,
+  Sun,
+  Moon,
+  LogOut,
+  Menu,
+  X,
+} from 'lucide-react';
+import { AppProvider, useApp } from './contexts/AppContext';
+import type { NavSection } from './types/mindpip';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { MindpipWordmark } from './components/MindpipWordmark';
+import { SplashIntro } from './components/SplashIntro';
+import { MaintenanceScreen } from './components/MaintenanceScreen';
+import { AuthGate } from './components/AuthGate';
+import { DeskStatusBar } from './components/DeskStatusBar';
+import { JournalWorkspace } from './components/JournalWorkspace';
+import { OverviewView } from './components/OverviewView';
+import { CalendarView } from './components/CalendarView';
+import { PsychologyView } from './components/PsychologyView';
+import { AiCoachView } from './components/AiCoachView';
+import { AnalyticsView } from './components/AnalyticsView';
+import { ChecklistsView } from './components/ChecklistsView';
+import { GuardrailsView, SessionsView, StrategiesView, WeeklyPrepView } from './components/PlanningView';
+import { ReportsView, SettingsView } from './components/ReportsSettingsView';
+import { DeveloperConsole } from './components/DeveloperConsole';
+
+interface NavItem {
+  id: NavSection;
+  label: string;
+  icon: typeof BookOpen;
+  group: 'core' | 'tools' | 'system';
+  devOnly?: boolean;
+}
+
+const NAV_ITEMS: NavItem[] = [
+  { id: 'journal', label: 'Journal', icon: BookOpen, group: 'core' },
+  { id: 'overview', label: 'Overview', icon: LayoutDashboard, group: 'core' },
+  { id: 'calendar', label: 'Calendar', icon: CalendarDays, group: 'core' },
+  { id: 'psychology', label: 'Psychology', icon: Brain, group: 'core' },
+  { id: 'coach', label: 'AI Coach', icon: MessageSquare, group: 'core' },
+  { id: 'analytics', label: 'Analytics', icon: BarChart3, group: 'core' },
+  { id: 'checklists', label: 'Checklists', icon: CheckSquare, group: 'tools' },
+  { id: 'sessions', label: 'Sessions', icon: Clock, group: 'tools' },
+  { id: 'weekly', label: 'Weekly Prep', icon: CalendarClock, group: 'tools' },
+  { id: 'guardrails', label: 'Guardrails', icon: ShieldAlert, group: 'tools' },
+  { id: 'strategies', label: 'Strategies', icon: Library, group: 'tools' },
+  { id: 'reports', label: 'Reports', icon: FileDown, group: 'system' },
+  { id: 'settings', label: 'Settings', icon: Settings, group: 'system' },
+  { id: 'developer', label: 'Developer', icon: Terminal, group: 'system', devOnly: true },
+];
+
+function WorkspaceShell() {
+  const {
+    user,
+    authReady,
+    authLoading,
+    authError,
+    isDeveloper,
+    theme,
+    toggleTheme,
+    systemStatus,
+    dataLoading,
+    lastError,
+    signIn,
+    signInWithEmail,
+    signUpWithEmail,
+    resetPassword,
+    resendVerificationEmail,
+    refreshAuthUser,
+    clearAuthError,
+    signOut,
+  } = useApp();
+
+  // Journal is the flagship default destination
+  const [activeNav, setActiveNav] = useState<NavSection>('journal');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [deepLinkEntryId, setDeepLinkEntryId] = useState<string | null>(null);
+  const [verifyMessage, setVerifyMessage] = useState<string | null>(null);
+
+  if (!authReady) {
+    return (
+      <div className="min-h-screen mp-bg mp-text flex items-center justify-center">
+        <div className="space-y-3 text-center">
+          <MindpipWordmark size="md" />
+          <p className="text-xs font-mono mp-faint">Loading workspace…</p>
+        </div>
+      </div>
+    );
+  }
+
+  // Real-time maintenance takedown gate — developer always retains full access
+  if (systemStatus.mode === 'maintenance' && !isDeveloper) {
+    return (
+      <MaintenanceScreen
+        status={systemStatus}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        onAdminSignIn={signIn}
+        isSignedIn={Boolean(user)}
+        onSignOut={signOut}
+        userEmail={user?.email}
+      />
+    );
+  }
+
+  if (!user) {
+    return (
+      <AuthGate
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        onSignInGoogle={signIn}
+        onSignInEmail={signInWithEmail}
+        onSignUpEmail={signUpWithEmail}
+        onResetPassword={resetPassword}
+        onClearError={clearAuthError}
+        loading={authLoading}
+        error={authError}
+        signupsDisabled={!systemStatus.allowNewSignups}
+      />
+    );
+  }
+
+  // Require email verification before granting Firestore workspace access
+  if (!user.emailVerified) {
+    return (
+      <div className="min-h-screen mp-bg mp-text flex flex-col">
+        <header className="flex items-center justify-between px-6 py-4 border-b mp-border-subtle">
+          <MindpipWordmark size="sm" />
+          <button
+            type="button"
+            onClick={toggleTheme}
+            className="inline-flex items-center gap-2 px-3.5 py-1.5 text-xs font-medium rounded-full border mp-border mp-surface mp-shadow-sm cursor-pointer"
+          >
+            {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+            <span>{theme === 'dark' ? 'Light' : 'Dark'}</span>
+          </button>
+        </header>
+        <main className="flex-1 flex items-center justify-center p-6">
+          <div className="max-w-md w-full mp-surface border mp-border rounded-2xl p-9 space-y-5 mp-shadow">
+            <div className="space-y-2">
+              <p className="text-xs font-mono uppercase tracking-wider mp-muted">You're one trade away</p>
+              <h1 className="text-xl font-semibold">Verify your email to open your journal</h1>
+              <p className="text-sm mp-muted leading-relaxed">
+                We sent a verification link to <span className="font-mono mp-text">{user.email}</span>. Click it to protect your trading records, then press continue below.
+              </p>
+            </div>
+            {authError && <div className="p-3.5 text-xs rounded-xl mp-red-bg">{authError}</div>}
+            {verifyMessage && <div className="p-3.5 text-xs rounded-xl mp-green-bg">{verifyMessage}</div>}
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                onClick={async () => {
+                  const ok = await refreshAuthUser();
+                  setVerifyMessage(ok ? 'Verified! Opening your workspace…' : 'Email is not verified yet. Please click the link in your inbox first.');
+                }}
+                className="w-full py-2.5 px-4 text-sm font-semibold rounded-xl mp-shadow-sm cursor-pointer"
+                style={{ backgroundColor: 'var(--mp-green)', color: '#fff' }}
+              >
+                I've verified my email — continue
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const ok = await resendVerificationEmail();
+                  if (ok) setVerifyMessage('Verification email sent again. Check your inbox and spam folder.');
+                }}
+                className="w-full py-2.5 px-4 text-xs font-medium rounded-xl mp-surface-2 hover:opacity-85 cursor-pointer"
+              >
+                Resend verification email
+              </button>
+              <button
+                type="button"
+                onClick={signOut}
+                className="w-full py-1.5 text-xs mp-muted hover:mp-text underline cursor-pointer"
+              >
+                Sign out
+              </button>
+            </div>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  const openEntry = (id: string) => {
+    setDeepLinkEntryId(id);
+    setActiveNav('journal');
+    setMobileMenuOpen(false);
+  };
+
+  const navigate = (nav: NavSection) => {
+    setActiveNav(nav);
+    setMobileMenuOpen(false);
+  };
+
+  const visibleNav = NAV_ITEMS.filter((item) => !item.devOnly || isDeveloper);
+
+  const renderNavGroup = (group: NavItem['group'], heading?: string) => (
+    <div className="space-y-0.5">
+      {heading && (
+        <p className="px-3 pt-4 pb-1 text-[10px] font-semibold uppercase tracking-wider mp-faint">
+          {heading}
+        </p>
+      )}
+      {visibleNav
+        .filter((i) => i.group === group)
+        .map((item) => {
+          const Icon = item.icon;
+          const active = activeNav === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => navigate(item.id)}
+              className={`w-full flex items-center gap-2.5 px-3 py-2 text-xs rounded-xl border transition-all whitespace-nowrap cursor-pointer ${
+                active
+                  ? 'mp-green-bg mp-green-border font-semibold mp-shadow-sm'
+                  : 'border-transparent mp-muted hover:mp-text hover:mp-surface-2/60'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5 shrink-0" />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+    </div>
+  );
+
+  const renderContent = () => {
+    switch (activeNav) {
+      case 'journal':
+        return (
+          <JournalWorkspace
+            initialEntryId={deepLinkEntryId}
+            onEntryOpened={() => setDeepLinkEntryId(null)}
+          />
+        );
+      case 'overview':
+        return <OverviewView onNavigate={navigate} onOpenEntry={openEntry} />;
+      case 'calendar':
+        return <CalendarView onOpenEntry={openEntry} />;
+      case 'psychology':
+        return <PsychologyView />;
+      case 'coach':
+        return <AiCoachView />;
+      case 'analytics':
+        return <AnalyticsView />;
+      case 'checklists':
+        return <ChecklistsView />;
+      case 'sessions':
+        return <SessionsView />;
+      case 'weekly':
+        return <WeeklyPrepView />;
+      case 'guardrails':
+        return <GuardrailsView />;
+      case 'strategies':
+        return <StrategiesView />;
+      case 'reports':
+        return <ReportsView />;
+      case 'settings':
+        return <SettingsView />;
+      case 'developer':
+        return <DeveloperConsole />;
+      default:
+        return <JournalWorkspace />;
+    }
+  };
+
+  return (
+    <div className="h-screen w-full flex flex-col overflow-hidden mp-bg mp-text">
+      {/* Compact Global Banners */}
+      {systemStatus.mode === 'maintenance' && isDeveloper && (
+        <div className="px-4 py-1.5 text-[11px] font-mono mp-red-bg border-b mp-border flex items-center justify-between gap-4 shrink-0">
+          <span>Maintenance mode is ACTIVE — only developers can view the app right now.</span>
+          <button type="button" onClick={() => navigate('developer')} className="underline cursor-pointer">
+            Manage
+          </button>
+        </div>
+      )}
+      {systemStatus.mode === 'readonly' && (
+        <div className="px-4 py-1.5 text-[11px] font-mono mp-surface-2 border-b mp-border mp-muted text-center shrink-0">
+          Read-only update mode is active. Browsing works normally while edits are paused.
+        </div>
+      )}
+      {systemStatus.announcementActive && systemStatus.announcement && (
+        <div className="px-4 py-1.5 text-xs mp-surface-2 border-b mp-border mp-text text-center shrink-0">
+          {systemStatus.announcement}
+        </div>
+      )}
+      {lastError && (
+        <div className="px-4 py-1.5 text-xs mp-red-bg border-b mp-border text-center shrink-0">
+          {lastError}
+        </div>
+      )}
+
+      {/* Main Layout */}
+      <div className="flex-1 flex min-h-0 overflow-hidden">
+        {/* Desktop compact left rail */}
+        <aside className="hidden md:flex w-52 shrink-0 border-r mp-border-subtle mp-surface flex-col justify-between min-h-0">
+          <div className="flex flex-col min-h-0">
+            <div className="px-4 py-4 border-b mp-border-subtle flex items-center">
+              <button
+                type="button"
+                onClick={() => navigate('journal')}
+                className="cursor-pointer text-left"
+                aria-label="MINDPIP Home"
+              >
+                <MindpipWordmark size="sm" />
+              </button>
+            </div>
+            <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-1">
+              {renderNavGroup('core')}
+              {renderNavGroup('tools', 'Planning')}
+              {renderNavGroup('system', 'Workspace')}
+            </nav>
+          </div>
+
+          <div className="p-3 border-t mp-border-subtle space-y-1">
+            <div className="px-3 pb-1.5 space-y-0.5">
+              <p className="text-[10px] font-mono mp-green truncate">
+                Lock in season begins.
+              </p>
+              <p className="text-[10px] font-mono mp-faint truncate">
+                You're one trade away.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="w-full flex items-center gap-2.5 px-3 py-2 text-xs mp-muted hover:mp-text rounded-xl hover:mp-surface-2/60 cursor-pointer transition-colors"
+            >
+              {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+              <span>{theme === 'dark' ? 'Light theme' : 'Dark theme'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={signOut}
+              className="w-full flex items-center gap-2.5 px-3 py-2 text-xs mp-muted hover:mp-text rounded-xl hover:mp-surface-2/60 cursor-pointer transition-colors"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Sign out</span>
+            </button>
+          </div>
+        </aside>
+
+        {/* Mobile Drawer */}
+        {mobileMenuOpen && (
+          <div className="fixed inset-0 z-50 md:hidden flex">
+            <div className="mp-drawer-enter w-64 mp-surface border-r mp-border-subtle flex flex-col justify-between h-full mp-shadow">
+              <div className="flex flex-col min-h-0">
+                <div className="px-4 py-3.5 border-b mp-border-subtle flex items-center justify-between">
+                  <MindpipWordmark size="sm" />
+                  <button
+                    type="button"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="p-1.5 rounded-xl mp-muted hover:mp-surface-2 cursor-pointer"
+                    aria-label="Close navigation"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-1">
+                  {renderNavGroup('core')}
+                  {renderNavGroup('tools', 'Planning')}
+                  {renderNavGroup('system', 'Workspace')}
+                </nav>
+              </div>
+              <div className="p-3 border-t mp-border-subtle space-y-1">
+                <button
+                  type="button"
+                  onClick={toggleTheme}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 text-xs mp-muted rounded-xl hover:mp-surface-2/60 cursor-pointer"
+                >
+                  {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+                  <span>{theme === 'dark' ? 'Light theme' : 'Dark theme'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={signOut}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 text-xs mp-muted rounded-xl hover:mp-surface-2/60 cursor-pointer"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Sign out</span>
+                </button>
+              </div>
+            </div>
+            <div className="mp-backdrop-enter flex-1 bg-black/50" onClick={() => setMobileMenuOpen(false)} />
+          </div>
+        )}
+
+        {/* Content viewport */}
+        <div className="flex-1 flex flex-col min-w-0 min-h-0">
+          {/* Mobile-only compact header */}
+          <header className="md:hidden flex items-center justify-between px-4 py-2.5 border-b mp-border-subtle mp-surface shrink-0">
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(true)}
+                className="p-1.5 rounded-xl mp-muted hover:mp-surface-2 cursor-pointer"
+                aria-label="Open navigation"
+              >
+                <Menu className="w-4 h-4" />
+              </button>
+              <MindpipWordmark size="sm" />
+            </div>
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="p-2 rounded-full border mp-border mp-surface-2 mp-muted cursor-pointer"
+              aria-label="Toggle theme"
+            >
+              {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+            </button>
+          </header>
+
+          <DeskStatusBar />
+
+          <main className="flex-1 min-h-0 overflow-hidden">
+            {dataLoading && activeNav === 'journal' ? (
+              <div className="h-full flex items-center justify-center text-xs font-mono mp-faint mp-panel-enter">
+                Syncing your journal…
+              </div>
+            ) : (
+              <div key={activeNav} className="h-full mp-view-enter">
+                {renderContent()}
+              </div>
+            )}
+          </main>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function App() {
+  const [showSplash, setShowSplash] = useState(true);
+  const handleSplashDone = useCallback(() => setShowSplash(false), []);
+
+  return (
+    <ErrorBoundary>
+      <AppProvider>
+        <WorkspaceShell />
+        {showSplash && <SplashIntro onDone={handleSplashDone} />}
+      </AppProvider>
+    </ErrorBoundary>
+  );
+}
