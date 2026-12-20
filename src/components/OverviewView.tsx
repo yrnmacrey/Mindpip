@@ -98,9 +98,9 @@ export function OverviewView({ onNavigate, onOpenEntry }: OverviewViewProps) {
         {/* Header */}
         <div className="flex flex-wrap items-end justify-between gap-4 pb-6 border-b mp-border-subtle">
           <div className="space-y-1">
-            <h1 className="text-2xl font-semibold">Overview</h1>
+            <h1 className="text-2xl md:text-3xl font-semibold">Overview</h1>
             <p className="text-sm mp-muted">
-              A concise snapshot of process and activity. Your Journal remains the primary workspace.
+              A quiet snapshot of your rhythm and progress. Your Journal stays at the heart of everything.
             </p>
           </div>
           <div className="flex items-center gap-3">
@@ -164,7 +164,7 @@ export function OverviewView({ onNavigate, onOpenEntry }: OverviewViewProps) {
               {metrics.closedCount > 0 ? formatMoney(metrics.realised, currency) : '—'}
             </p>
             <p className="text-[11px] mp-faint">
-              {metrics.closedCount} closed trades · includes fees/swaps
+              {metrics.closedCount} closed trades
             </p>
           </div>
 
@@ -193,7 +193,7 @@ export function OverviewView({ onNavigate, onOpenEntry }: OverviewViewProps) {
               <TrendingUp className={`w-4 h-4 ${curvePositive ? 'mp-green' : 'mp-red'}`} />
               <div>
                 <h2 className="text-sm font-semibold">Cumulative realised net P&amp;L ({accountFilter})</h2>
-                <p className="text-[11px] mp-faint">Computed strictly from closed journal books, net of fees &amp; swaps.</p>
+                <p className="text-[11px] mp-faint">Computed strictly from closed journal books.</p>
               </div>
             </div>
             {equityCurve.length > 0 && (
@@ -287,15 +287,15 @@ export function OverviewView({ onNavigate, onOpenEntry }: OverviewViewProps) {
                   >
                     <div className="min-w-0">
                       <p className="text-sm font-medium truncate">{e.title}</p>
-                      <p className="text-xs font-mono mp-faint mt-0.5">
-                        {formatShortDate(e.date)} · {e.accountType.toUpperCase()}
+                      <p className="text-xs mp-faint mt-0.5">
+                        {formatShortDate(e.date)} · {e.accountType}
                         {e.instrument ? ` · ${e.instrument}` : ''}
                         {e.ruleAdherence && e.ruleAdherence !== 'Unrated' ? ` · ${e.ruleAdherence}` : ''}
                       </p>
                     </div>
                     {e.entryType === 'trade' && e.outcome && e.outcome !== 'N/A' && (
                       <span
-                        className={`text-xs font-mono shrink-0 ${
+                        className={`text-xs font-medium shrink-0 ${
                           e.outcome === 'Win' ? 'mp-green' : e.outcome === 'Loss' ? 'mp-red' : 'mp-muted'
                         }`}
                       >
@@ -348,7 +348,7 @@ export function OverviewView({ onNavigate, onOpenEntry }: OverviewViewProps) {
                   <MessageSquare className="w-4 h-4 mp-muted" />
                   <div>
                     <p className="text-xs font-semibold">AI Coach audit</p>
-                    <p className="text-[11px] mp-faint">Evidence-based accountability</p>
+                    <p className="text-[11px] mp-faint">Consent-gated pattern analysis</p>
                   </div>
                 </div>
                 <ArrowRight className="w-3.5 h-3.5 mp-faint" />

@@ -159,13 +159,13 @@ export function AuthGate({
       {/* Clean 3-zone Top Bar Contract */}
       <header className="sticky top-0 z-30 mp-surface/95 backdrop-blur-sm border-b mp-border-subtle">
         <div className="max-w-6xl mx-auto flex items-center justify-between gap-8 px-6 md:px-10 h-16">
-          <a href="#top" aria-label="MINDPIP Home" className="whitespace-nowrap shrink-0">
+          <a href="#top" aria-label="TradeMind Home" className="whitespace-nowrap shrink-0">
             <MindpipWordmark size="md" />
           </a>
 
           <nav className="hidden md:flex items-center gap-7 text-xs font-medium mp-muted">
             <a href="#why" className="hover:mp-text transition-colors whitespace-nowrap shrink-0">
-              Why MINDPIP
+              Why TradeMind
             </a>
             <a href="#method" className="hover:mp-text transition-colors whitespace-nowrap shrink-0">
               The Method
@@ -195,8 +195,8 @@ export function AuthGate({
           <div className="mp-view-enter grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-stretch">
             <div className="lg:col-span-7 flex flex-col justify-center space-y-6">
               <div className="space-y-4">
-                <p className="text-xs font-mono tracking-wide mp-green">
-                  Lock in season begins · You&apos;re one trade away · The trader is the edge
+                <p className="font-hand text-xl md:text-2xl mp-green">
+                  A quiet home for honest trading reflection
                 </p>
                 <h1
                   className="font-semibold tracking-tight leading-[1.07] mp-text"
@@ -205,7 +205,7 @@ export function AuthGate({
                   Change how you trade by changing how you remember every trade.
                 </h1>
                 <p className="text-[15px] md:text-base mp-muted max-w-xl leading-relaxed">
-                  Most traders spend years switching strategies when the real leak is discipline, emotion, and zero honest review. MINDPIP gives you one private trading desk to document setups before entry, audit every decision after close, and build consistency that actually compounds.
+                  Most traders spend years switching strategies when the real leak is discipline, emotion, and zero honest review. TradeMind gives you one private trading desk to document setups before entry, audit every decision after close, and build consistency that actually compounds.
                 </p>
               </div>
 
@@ -456,15 +456,15 @@ export function AuthGate({
               />
               <div className="absolute inset-x-0 bottom-0 p-6 md:p-10 flex flex-wrap items-end justify-between gap-4">
                 <div className="max-w-xl space-y-1.5">
-                  <p className="text-xs font-mono text-emerald-400">
-                    Synced to the cloud · Process first, P&amp;L second
+                  <p className="font-hand text-xl text-emerald-400">
+                    Saved gently across sessions · Process first, outcome second
                   </p>
-                  <p className="text-xl md:text-2xl font-semibold text-white leading-snug">
+                  <p className="font-book text-xl md:text-2xl font-medium text-white leading-snug">
                     One serious season of honest journaling changes a trader faster than ten new indicators.
                   </p>
                 </div>
-                <p className="text-xs font-mono text-slate-300 whitespace-nowrap">
-                  Live · Demo · Cloud Synced
+                <p className="text-xs text-slate-300 whitespace-nowrap">
+                  Live · Demo · Private Library
                 </p>
               </div>
             </div>
@@ -475,7 +475,7 @@ export function AuthGate({
         <section id="why" className="border-t mp-border-subtle mp-surface/50">
           <div className="max-w-6xl mx-auto px-6 md:px-10 py-16 md:py-20 space-y-10">
             <div className="max-w-2xl space-y-3">
-              <p className="text-xs font-mono mp-green">Why traders turn the corner here</p>
+              <p className="font-hand text-xl mp-green">Why traders feel at home here</p>
               <h2 className="text-2xl md:text-4xl font-semibold tracking-tight leading-tight">
                 Break the cycle that keeps blowing accounts.
               </h2>
@@ -490,15 +490,15 @@ export function AuthGate({
                   key={item.num}
                   className="py-6 grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-8 items-baseline"
                 >
-                  <span className="md:col-span-1 font-mono text-xs mp-green tabular-nums">
+                  <span className="md:col-span-1 font-book italic text-sm mp-green tabular-nums">
                     {item.num}
                   </span>
                   <div className="md:col-span-5 space-y-1">
-                    <p className="text-[11px] font-mono mp-red">Without a system</p>
+                    <p className="text-xs font-medium mp-red">Without a journal</p>
                     <p className="text-sm mp-muted leading-relaxed">{item.before}</p>
                   </div>
                   <div className="md:col-span-6 space-y-1">
-                    <p className="text-[11px] font-mono mp-green">Inside MINDPIP</p>
+                    <p className="text-xs font-medium mp-green">Inside TradeMind</p>
                     <p className="text-sm md:text-[15px] font-medium mp-text leading-relaxed">
                       {item.after}
                     </p>
@@ -540,7 +540,7 @@ export function AuthGate({
 
               <div className="lg:col-span-7 flex flex-col justify-center space-y-7">
                 <div className="space-y-3">
-                  <p className="text-xs font-mono mp-green">The 4-chapter trade book</p>
+                  <p className="font-hand text-xl mp-green">The 4-chapter trade book</p>
                   <h2 className="text-2xl md:text-4xl font-semibold tracking-tight leading-tight">
                     Every session becomes a dated hardcover book you actually want to open.
                   </h2>
@@ -552,7 +552,7 @@ export function AuthGate({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-6 pt-2">
                   {BOOK_CHAPTERS.map((ch) => (
                     <div key={ch.num} className="space-y-1.5">
-                      <p className="text-xs font-mono mp-green tabular-nums">{ch.num}</p>
+                      <p className="text-xs font-book italic mp-green tabular-nums">{ch.num}</p>
                       <h3 className="text-sm font-semibold mp-text">{ch.title}</h3>
                       <p className="text-xs mp-muted leading-relaxed">{ch.desc}</p>
                     </div>
@@ -568,9 +568,9 @@ export function AuthGate({
           <div className="max-w-6xl mx-auto px-6 md:px-10 py-16 md:py-20 space-y-10">
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div className="max-w-xl space-y-2.5">
-                <p className="text-xs font-mono mp-green">Built like a pro trading desk</p>
+                <p className="font-hand text-xl mp-green">Crafted like a quiet study desk</p>
                 <h2 className="text-2xl md:text-4xl font-semibold tracking-tight leading-tight">
-                  Everything a locked-in trader needs, nothing that distracts.
+                  Everything a mindful trader needs, nothing that distracts.
                 </h2>
               </div>
             </div>
@@ -599,10 +599,10 @@ export function AuthGate({
               <div className="mp-surface border mp-border rounded-2xl p-7 space-y-3">
                 <Mic className="w-5 h-5 mp-green" />
                 <h3 className="text-base font-semibold mp-text">
-                  Voice notes &amp; transcripts
+                  Voice notes &amp; transcription
                 </h3>
                 <p className="text-sm mp-muted leading-relaxed">
-                  Talk through a setup immediately after close with pause, resume, playback, and consent-gated AI transcription.
+                  Talk through a setup immediately after close with pause, resume, playback, downloads, and opt-in AI transcription synced safely to your cloud account.
                 </p>
               </div>
 
@@ -612,7 +612,7 @@ export function AuthGate({
                   Cumulative P&amp;L curve, Growth Index &amp; AI Coach
                 </h3>
                 <p className="text-sm mp-muted leading-relaxed max-w-2xl">
-                  Watch your real closed-trade equity curve evolve alongside a separate psychology Growth Index. When you want honest accountability, your AI Coach reviews your written evidence separately from your original entries.
+                  Watch your real closed-trade equity curve evolve alongside a separate psychology Growth Index, process-vs-outcome matrix, and consent-gated AI Coach that audits your discipline without overwriting your voice.
                 </p>
               </div>
             </div>
@@ -624,12 +624,12 @@ export function AuthGate({
           <div className="max-w-6xl mx-auto px-6 md:px-10 py-16 md:py-20">
             <div className="mp-surface border mp-border rounded-2xl p-8 md:p-10 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
               <div className="lg:col-span-7 space-y-3">
-                <p className="text-xs font-mono mp-green">Developer &amp; Creator</p>
+                <p className="font-hand text-xl mp-green">Made with care</p>
                 <h2 className="text-2xl md:text-3xl font-semibold tracking-tight mp-text">
                   Built directly by {DEVELOPER_NAME}
                 </h2>
                 <p className="text-sm mp-muted leading-relaxed max-w-xl">
-                  MINDPIP is designed for traders who are tired of winging it and ready to treat every session like a business. If you have questions, need help getting set up, or want to share feedback to make your workspace even sharper, reach out directly.
+                  TradeMind is designed for traders who are tired of winging it and ready to treat every session like a business. If you have questions, need help getting set up, or want to share feedback to make your workspace even sharper, reach out directly.
                 </p>
               </div>
 
@@ -687,12 +687,12 @@ export function AuthGate({
         {/* ── Section 6: Final CTA ── */}
         <section className="border-t mp-border-subtle mp-surface/50">
           <div className="max-w-4xl mx-auto px-6 md:px-10 py-16 md:py-20 text-center space-y-5">
-            <p className="text-xs font-mono mp-green">Lock in season begins.</p>
+            <p className="font-hand text-2xl mp-green">Take a seat, open your book.</p>
             <h2 className="text-3xl md:text-4xl font-semibold tracking-tight leading-tight">
               Your next chapter starts with one honest journal entry.
             </h2>
             <p className="text-sm md:text-[15px] mp-muted max-w-xl mx-auto leading-relaxed">
-              Create your private MINDPIP account in seconds, log your first trade book by date, and see your own edge clearly.
+              Create your private TradeMind account in seconds, log your first trade book by date, and see your own edge clearly.
             </p>
             <div className="pt-2">
               <button

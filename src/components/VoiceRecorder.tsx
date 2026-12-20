@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Mic, Pause, Play, Square, Trash2, Upload, Download, FileText, Edit3, Check } from 'lucide-react';
+import { Mic, Pause, Play, Square, Trash2, Upload, Download, Edit3, Check, FileText } from 'lucide-react';
 import type { RecordingMoment, VoiceNoteMeta } from '../types/mindpip';
 import { blobToBase64, deleteMediaBlob, getMediaBlob, saveMediaBlob } from '../lib/mediaVault';
 import { formatBytes, formatDuration } from '../lib/format';
@@ -24,6 +24,7 @@ export function VoiceRecorder({ entryId, voiceNotes, onChange, defaultAiConsent 
   const [editLabel, setEditLabel] = useState('');
   const [transcribingId, setTranscribingId] = useState<string | null>(null);
   const [consentMap, setConsentMap] = useState<Record<string, boolean>>({});
+  const [waveLevels, setWaveLevels] = useState<number[]>(() => Array(28).fill(0.14));
 
   const recorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -31,8 +32,63 @@ export function VoiceRecorder({ entryId, voiceNotes, onChange, defaultAiConsent 
   const timerRef = useRef<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const audioUrlsRef = useRef<Record<string, string>>({});
+  const elapsedRef = useRef(0);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const analyserRef = useRef<AnalyserNode | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const recStateRef = useRef<'idle' | 'recording' | 'paused'>('idle');
 
-  // Load persisted audio blobs from IndexedDB vault for playback
+  useEffect(() => {
+    recStateRef.current = recState;
+  }, [recState]);
+
+  const stopWaveform = () => {
+    if (rafRef.current) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    if (audioCtxRef.current) {
+      audioCtxRef.current.close().catch(() => {});
+      audioCtxRef.current = null;
+    }
+    analyserRef.current = null;
+    setWaveLevels(Array(28).fill(0.14));
+  };
+
+  const startWaveform = (stream: MediaStream) => {
+    try {
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const source = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 64;
+      analyser.smoothingTimeConstant = 0.72;
+      source.connect(analyser);
+      audioCtxRef.current = ctx;
+      analyserRef.current = analyser;
+      const data = new Uint8Array(analyser.frequencyBinCount);
+
+      const tick = () => {
+        if (recStateRef.current === 'recording' && analyserRef.current) {
+          analyserRef.current.getByteFrequencyData(data);
+          const bars: number[] = [];
+          for (let i = 0; i < 28; i++) {
+            const idx = Math.floor((i / 28) * Math.min(data.length, 28));
+            const norm = Math.max(0.12, Math.min(1, data[idx] / 210));
+            bars.push(norm);
+          }
+          setWaveLevels(bars);
+        }
+        rafRef.current = requestAnimationFrame(tick);
+      };
+      rafRef.current = requestAnimationFrame(tick);
+    } catch {
+      // gracefully keep calm flat bars if AudioContext is unavailable
+    }
+  };
+
+  // Load persisted audio blobs from IndexedDB / cloud vault for playback
   useEffect(() => {
     let active = true;
     (async () => {
@@ -61,10 +117,12 @@ export function VoiceRecorder({ entryId, voiceNotes, onChange, defaultAiConsent 
     };
   }, [voiceNotes]);
 
-  // Cleanup recorder & object URLs on unmount
+  // Cleanup recorder, waveform, and object URLs on unmount
   useEffect(() => {
     return () => {
       if (timerRef.current) window.clearInterval(timerRef.current);
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+      if (audioCtxRef.current) audioCtxRef.current.close().catch(() => {});
       if (streamRef.current) {
         streamRef.current.getTracks().forEach((t) => t.stop());
       }
@@ -100,6 +158,7 @@ export function VoiceRecorder({ entryId, voiceNotes, onChange, defaultAiConsent 
       };
       rec.onstop = async () => {
         stopTimer();
+        stopWaveform();
         stream.getTracks().forEach((t) => t.stop());
         streamRef.current = null;
         const baseMime = mimeType.split(';')[0];
@@ -134,6 +193,8 @@ export function VoiceRecorder({ entryId, voiceNotes, onChange, defaultAiConsent 
       setElapsed(0);
       rec.start(250);
       setRecState('recording');
+      recStateRef.current = 'recording';
+      startWaveform(stream);
       timerRef.current = window.setInterval(() => {
         elapsedRef.current += 1;
         setElapsed(elapsedRef.current);
@@ -142,8 +203,6 @@ export function VoiceRecorder({ entryId, voiceNotes, onChange, defaultAiConsent 
       setError('Microphone permission denied. Allow microphone access or upload an existing audio file.');
     }
   };
-
-  const elapsedRef = useRef(0);
 
   const pauseRecording = () => {
     const rec = recorderRef.current;
@@ -187,7 +246,6 @@ export function VoiceRecorder({ entryId, voiceNotes, onChange, defaultAiConsent 
       const url = URL.createObjectURL(file);
       audioUrlsRef.current[id] = url;
       setAudioUrls((prev) => ({ ...prev, [id]: url }));
-      // Attempt to read audio duration
       let durationSec = 0;
       try {
         const audio = document.createElement('audio');
@@ -259,9 +317,9 @@ export function VoiceRecorder({ entryId, voiceNotes, onChange, defaultAiConsent 
   };
 
   const handleTranscribe = async (vn: VoiceNoteMeta) => {
-    const consented = consentMap[vn.id] ?? defaultAiConsent;
-    if (!consented) {
-      setError('Confirm explicit transcription consent for this recording before sending it to the AI service.');
+    const allowed = consentMap[vn.id] ?? defaultAiConsent;
+    if (!allowed) {
+      setError('Check the consent box for this clip before running AI transcription.');
       return;
     }
     setError(null);
@@ -269,39 +327,36 @@ export function VoiceRecorder({ entryId, voiceNotes, onChange, defaultAiConsent 
     try {
       const blob = await getMediaBlob(vn.vaultKey);
       if (!blob) {
-        setError('Original audio file could not be downloaded from cloud backup.');
-        return;
+        throw new Error('Audio recording could not be retrieved from cloud storage.');
       }
-      const base64 = await blobToBase64(blob);
+      const audioBase64 = await blobToBase64(blob);
       const res = await fetch('/api/ai/transcribe', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           consentGranted: true,
-          audioBase64: base64,
-          mimeType: vn.mimeType || 'audio/webm',
+          audioBase64,
+          mimeType: vn.mimeType || blob.type || 'audio/webm',
         }),
       });
       const data = await res.json();
       if (!res.ok) {
-        setError(data?.error || 'Transcription failed.');
-        return;
+        throw new Error(data.error || 'Transcription failed.');
       }
-      // Original audio remains untouched; transcript is stored as a separate field.
       onChange(
-        voiceNotes.map((x) =>
-          x.id === vn.id
+        voiceNotes.map((item) =>
+          item.id === vn.id
             ? {
-                ...x,
-                transcript: String(data.transcript || '').slice(0, 6000),
+                ...item,
+                transcript: String(data.transcript || '').trim(),
                 transcriptModel: data.model || 'gemini-3.5-transcribe',
                 consentForAi: true,
               }
-            : x
+            : item
         )
       );
-    } catch {
-      setError('Network error while transcribing audio.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not transcribe voice note.');
     } finally {
       setTranscribingId(null);
     }
@@ -309,90 +364,118 @@ export function VoiceRecorder({ entryId, voiceNotes, onChange, defaultAiConsent 
 
   return (
     <div className="space-y-4">
+      {/* Controls */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center p-1 rounded-full mp-surface-2">
-            {MOMENTS.map((m) => (
+        <div className="inline-flex items-center p-1 rounded-xl mp-surface-2">
+          {MOMENTS.map((m) => (
+            <button
+              key={m}
+              type="button"
+              onClick={() => setMoment(m)}
+              disabled={recState !== 'idle'}
+              className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-all whitespace-nowrap cursor-pointer ${
+                moment === m ? 'mp-surface mp-text mp-shadow-sm' : 'mp-muted hover:mp-text'
+              }`}
+            >
+              {m}
+            </button>
+          ))}
+        </div>
+
+        {recState === 'idle' && (
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={startRecording}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl mp-shadow-sm hover:opacity-90 transition-opacity whitespace-nowrap cursor-pointer"
+              style={{ backgroundColor: 'var(--mp-green)', color: '#fff' }}
+            >
+              <Mic className="w-3.5 h-3.5" />
+              <span>Record voice note</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-xl mp-surface-2 hover:opacity-85 transition-opacity whitespace-nowrap cursor-pointer"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>Upload audio</span>
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="audio/*"
+              className="hidden"
+              onChange={(e) => handleUpload(e.target.files?.[0])}
+            />
+          </div>
+        )}
+      </div>
+
+      {/* Live Waveform Recording Stage */}
+      {recState !== 'idle' && (
+        <div className="mp-panel-enter p-4 rounded-2xl mp-surface border mp-border flex flex-wrap items-center justify-between gap-4 mp-shadow-sm">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
+            <span
+              className={`w-2.5 h-2.5 rounded-full shrink-0 ${recState === 'recording' ? 'animate-pulse' : 'opacity-50'}`}
+              style={{ backgroundColor: 'var(--mp-red)' }}
+            />
+            <div className="shrink-0">
+              <p className="text-xs font-mono font-semibold tabular-nums mp-text">
+                {recState === 'paused' ? 'Paused' : 'Recording'} · {formatDuration(elapsed)}
+              </p>
+              <p className="text-[11px] mp-faint">{moment}</p>
+            </div>
+            <div className="flex items-center gap-[3px] h-9 flex-1 min-w-[100px] max-w-[260px]" aria-hidden="true">
+              {waveLevels.map((lvl, idx) => (
+                <span
+                  key={idx}
+                  className="flex-1 rounded-full transition-transform duration-75"
+                  style={{
+                    height: '100%',
+                    transform: `scaleY(${recState === 'recording' ? lvl : 0.16})`,
+                    backgroundColor: recState === 'recording' ? 'var(--mp-green)' : 'var(--mp-text-faint)',
+                    opacity: recState === 'recording' ? 0.45 + lvl * 0.55 : 0.35,
+                  }}
+                />
+              ))}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {recState === 'recording' ? (
               <button
-                key={m}
                 type="button"
-                onClick={() => setMoment(m)}
-                disabled={recState !== 'idle'}
-                className={`px-3 py-1 text-xs font-medium rounded-full transition-all whitespace-nowrap cursor-pointer ${
-                  moment === m ? 'mp-surface mp-text mp-shadow-sm' : 'mp-muted hover:mp-text'
-                }`}
+                onClick={pauseRecording}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg mp-surface-2 hover:opacity-85 cursor-pointer"
+                aria-label="Pause recording"
               >
-                {m}
+                <Pause className="w-3.5 h-3.5" />
+                <span>Pause</span>
               </button>
-            ))}
+            ) : (
+              <button
+                type="button"
+                onClick={resumeRecording}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg mp-green-bg hover:opacity-85 cursor-pointer"
+                aria-label="Resume recording"
+              >
+                <Play className="w-3.5 h-3.5" />
+                <span>Resume</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={stopRecording}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg mp-red-bg hover:opacity-85 cursor-pointer"
+              aria-label="Stop and save recording"
+            >
+              <Square className="w-3 h-3" />
+              <span>Stop &amp; save</span>
+            </button>
           </div>
         </div>
-
-        <div className="flex items-center gap-2">
-          {recState === 'idle' && (
-            <>
-              <button
-                type="button"
-                onClick={startRecording}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-full border mp-border mp-surface mp-shadow-sm hover:opacity-85 transition-opacity whitespace-nowrap cursor-pointer"
-              >
-                <Mic className="w-3.5 h-3.5 mp-red" />
-                <span>Record</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-full mp-surface-2 hover:opacity-85 transition-opacity whitespace-nowrap cursor-pointer"
-              >
-                <Upload className="w-3.5 h-3.5" />
-                <span>Upload audio</span>
-              </button>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="audio/*"
-                className="hidden"
-                onChange={(e) => handleUpload(e.target.files?.[0])}
-              />
-            </>
-          )}
-
-          {recState !== 'idle' && (
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border mp-border mp-surface mp-shadow-sm">
-              <span className="font-mono text-xs tabular-nums mp-red">
-                {recState === 'paused' ? 'Paused' : 'Rec'} {formatDuration(elapsed)}
-              </span>
-              {recState === 'recording' ? (
-                <button
-                  type="button"
-                  onClick={pauseRecording}
-                  className="p-1 rounded-full hover:mp-surface-2 cursor-pointer"
-                  aria-label="Pause recording"
-                >
-                  <Pause className="w-3.5 h-3.5" />
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={resumeRecording}
-                  className="p-1 rounded-full hover:mp-surface-2 cursor-pointer"
-                  aria-label="Resume recording"
-                >
-                  <Play className="w-3.5 h-3.5 mp-green" />
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={stopRecording}
-                className="p-1 rounded-full hover:mp-surface-2 cursor-pointer"
-                aria-label="Stop and save recording"
-              >
-                <Square className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          )}
-        </div>
-      </div>
+      )}
 
       {error && (
         <div className="px-3.5 py-2.5 text-xs rounded-xl mp-red-bg">
@@ -402,15 +485,14 @@ export function VoiceRecorder({ entryId, voiceNotes, onChange, defaultAiConsent 
 
       {voiceNotes.length === 0 ? (
         <p className="text-xs mp-faint py-3 border-t mp-border-subtle">
-          No voice notes attached yet. Record your preparation, mid-trade urges, or immediate post-trade reflection. Original audio, metadata, and transcripts sync automatically to your cloud account.
+          No voice notes attached yet. Record your preparation, mid-trade urges, or immediate post-trade reflection. Original audio stays untouched and syncs to your cloud account.
         </p>
       ) : (
         <div className="divide-y mp-border-subtle border-t mp-border-subtle">
           {voiceNotes.map((vn) => {
             const url = audioUrls[vn.id];
-            const consented = consentMap[vn.id] ?? defaultAiConsent;
             return (
-              <div key={vn.id} className="py-3.5 space-y-2.5">
+              <div key={vn.id} className="py-4 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="min-w-0 flex-1">
                     {editingId === vn.id ? (
@@ -447,12 +529,12 @@ export function VoiceRecorder({ entryId, voiceNotes, onChange, defaultAiConsent 
                         </button>
                       </div>
                     )}
-                    <p className="text-[11px] mp-faint font-mono mt-0.5">
+                    <p className="text-[11px] mp-faint font-mono mt-0.5 tabular-nums">
                       {vn.moment} · {vn.durationSec > 0 ? formatDuration(vn.durationSec) : 'Audio'} · {formatBytes(vn.sizeBytes)} · {new Date(vn.recordedAt).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex items-center gap-1 shrink-0">
                     <button
                       type="button"
                       onClick={() => handleDownload(vn)}
@@ -475,31 +557,30 @@ export function VoiceRecorder({ entryId, voiceNotes, onChange, defaultAiConsent 
                 </div>
 
                 {url ? (
-                  <audio controls src={url} className="w-full h-9 rounded-full" preload="metadata" />
+                  <audio controls src={url} className="w-full h-9 rounded-lg" preload="metadata" />
                 ) : (
                   <p className="text-[11px] mp-faint italic">
                     Restoring audio from cloud backup…
                   </p>
                 )}
 
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  <label className="inline-flex items-center gap-2 text-[11px] mp-muted cursor-pointer select-none">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11px]">
+                  <label className="inline-flex items-center gap-1.5 mp-muted cursor-pointer select-none">
                     <input
                       type="checkbox"
-                      checked={consented}
+                      checked={consentMap[vn.id] ?? defaultAiConsent}
                       onChange={(e) => setConsentMap((prev) => ({ ...prev, [vn.id]: e.target.checked }))}
-                      className="rounded accent-emerald-600"
+                      className="accent-emerald-600"
                     />
-                    <span>I consent to transcribe this recording via AI</span>
+                    <span>Allow optional AI transcription</span>
                   </label>
-
                   <button
                     type="button"
-                    disabled={transcribingId === vn.id || !url}
+                    disabled={transcribingId === vn.id || !(consentMap[vn.id] ?? defaultAiConsent)}
                     onClick={() => handleTranscribe(vn)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1 text-[11px] font-medium rounded-full mp-surface-2 hover:opacity-85 disabled:opacity-40 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg mp-surface-2 hover:opacity-85 disabled:opacity-45 font-medium cursor-pointer"
                   >
-                    <FileText className="w-3 h-3" />
+                    <FileText className="w-3 h-3 mp-green" />
                     <span>{transcribingId === vn.id ? 'Transcribing…' : vn.transcript ? 'Re-transcribe' : 'Transcribe'}</span>
                   </button>
                 </div>
@@ -507,7 +588,7 @@ export function VoiceRecorder({ entryId, voiceNotes, onChange, defaultAiConsent 
                 {vn.transcript && (
                   <div className="p-3.5 rounded-xl mp-surface-2 space-y-1">
                     <p className="text-[11px] font-mono mp-faint">
-                      Transcript (separate record · original audio intact)
+                      Transcript {vn.transcriptModel ? `· ${vn.transcriptModel}` : ''} (original audio preserved)
                     </p>
                     <p className="text-xs leading-relaxed mp-text whitespace-pre-wrap">{vn.transcript}</p>
                   </div>

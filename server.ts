@@ -1,274 +1,330 @@
 import 'dotenv/config';
-import express, { type Request, type Response } from 'express';
-import path from 'path';
-import fs from 'fs';
-import { fileURLToPath } from 'url';
+import express from 'express';
+import type { NextFunction, Request, Response } from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { GoogleGenAI } from '@google/genai';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const PORT = Number(process.env.PORT) || 3000;
-const isProd = process.env.NODE_ENV === 'production';
+const PORT = Number(process.env.PORT || 3000);
+const isProduction = process.env.NODE_ENV === 'production';
 
-// Shared Gemini client for text & structured coaching
+// Shared server-side Gemini client for AI Coach text & JSON reviews
 const ai = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,
   httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
 });
 
-// Dedicated v1beta client for gemini-3.5-transcribe audio transcription
+// Dedicated v1beta client for pre-recorded audio transcription (SDK >= 3.0 defaults to v1)
 const audioAi = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,
   apiVersion: 'v1beta',
   httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
 });
 
-const COACH_SYSTEM_INSTRUCTION = `You are the MINDPIP AI Coach — a strict, supportive, specific, and evidence-based trading psychology and execution coach.
+const COACH_SYSTEM_INSTRUCTION = `You are the TradeMind Trading Psychology & Process Coach.
+Your philosophy: "The trader is the edge." You evaluate trading behavior strictly on process, discipline, emotional regulation, risk adherence, and patience—NEVER purely on whether a trade made or lost money.
+Always separate:
+- Financial outcome (Win/Loss/P&L) vs execution quality (A/B/C/D) and rule adherence (Followed/Minor Deviation/Rule Break).
+- Explicitly call out "profitable rule-breaks" (lucky wins that reinforce bad habits) and praise "disciplined losses" (losses where the plan and risk limits held).
+- Strictly respect account separation between Live and Demo trades.
+Be direct, objective, supportive, and grounded only in the journal evidence provided. Do not invent facts or prices not present in the input. Do not give financial advice or trade signals.`;
 
-Core principles you MUST follow:
-1. Process before outcome: Measure decision quality, discipline, and emotional regulation SEPARATELY from profit and loss.
-2. Congratulate profitable trades ONLY while still auditing process and rule adherence.
-3. Explicitly challenge profitable trades that broke the trader's own rules, without shaming.
-4. Recognise and affirm disciplined execution even when a trade ended in a valid loss.
-5. Ask sharp questions about skipped checklist confirmations and challenge unsupported rationalisations.
-6. Identify patterns such as FOMO, revenge trading, fear, overconfidence, premature exits, or hesitation ONLY when the provided journal evidence clearly supports the observation.
-7. Compare intended plan/actions with actual actions and cite specific dates, instruments, or titles provided in the evidence.
-8. Offer concrete, targeted corrective exercises rather than generic motivational advice.
-9. Never diagnose the trader medically/psychologically or speculate about hidden motives without evidence.
-10. Keep prose crisp, analytical, and respectful — like an exacting trading desk mentor.`;
+const REVIEW_RESPONSE_SCHEMA = {
+  type: 'object',
+  properties: {
+    processVerdict: {
+      type: 'string',
+      description:
+        'Short 2-4 word process verdict, e.g. Disciplined Execution, Disciplined Loss, Profitable Rule-Break, Impulsive Entry, Strong Patience.',
+    },
+    summary: {
+      type: 'string',
+      description: 'Focused 2-4 sentence behavioral and process summary based strictly on the provided evidence.',
+    },
+    strengths: {
+      type: 'array',
+      items: { type: 'string' },
+      description: 'Concrete discipline, risk, or emotional-regulation strengths observed.',
+    },
+    challenges: {
+      type: 'array',
+      items: { type: 'string' },
+      description: 'Specific process leaks, rule deviations, or emotional friction points observed.',
+    },
+    patternsDetected: {
+      type: 'array',
+      items: { type: 'string' },
+      description: 'Recurring behavioral or psychological patterns grounded in the logged entries.',
+    },
+    correctiveExercises: {
+      type: 'array',
+      items: { type: 'string' },
+      description: 'Practical, immediately actionable drills or rules to apply before the next session.',
+    },
+    evidenceRefs: {
+      type: 'array',
+      items: { type: 'string' },
+      description: 'Short citations to dates, pairs, or quotes from the provided entries/check-ins.',
+    },
+  },
+  required: [
+    'processVerdict',
+    'summary',
+    'strengths',
+    'challenges',
+    'patternsDetected',
+    'correctiveExercises',
+    'evidenceRefs',
+  ],
+};
 
-function formatGeminiError(err: unknown): { status: number; message: string } {
+function sanitizeApiError(err: unknown): { status: number; message: string } {
   const raw = err instanceof Error ? err.message : String(err);
-  if (raw.includes('PERMISSION_DENIED') || raw.includes('API_KEY_INVALID') || raw.includes('401') || raw.includes('403')) {
+  if (/API_KEY_INVALID|invalid api key|PERMISSION_DENIED|403/i.test(raw)) {
     return {
       status: 403,
-      message: 'The Gemini API key is invalid or unauthorized. Please check Settings > Secrets.',
+      message: 'The server Gemini API key is missing or invalid. Check GEMINI_API_KEY in your environment settings.',
     };
   }
-  if (raw.includes('RESOURCE_EXHAUSTED') || raw.includes('429')) {
+  if (/RESOURCE_EXHAUSTED|429|quota/i.test(raw)) {
     return {
       status: 429,
-      message: 'Gemini API quota exceeded. Please try again shortly or review your billing settings in Settings > Secrets.',
+      message: 'Gemini API quota reached. Please wait a moment and try again or check your billing tier.',
+    };
+  }
+  if (/NOT_FOUND|404/i.test(raw)) {
+    return {
+      status: 404,
+      message: 'Requested Gemini model endpoint was not found. Please verify SDK and model configuration.',
     };
   }
   return {
     status: 500,
-    message: raw || 'An unexpected error occurred while communicating with the AI service.',
+    message: raw.slice(0, 300) || 'AI request failed unexpectedly.',
   };
 }
 
-async function startServer() {
-  const app = express();
-  app.use(express.json({ limit: '20mb' }));
+function parseJsonReview(rawText: string | undefined): Record<string, unknown> {
+  const cleaned = (rawText || '')
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  if (!cleaned) {
+    throw new Error('The AI coach returned an empty response. Please try again.');
+  }
+  const parsed = JSON.parse(cleaned) as Record<string, unknown>;
+  const asStringList = (val: unknown): string[] =>
+    Array.isArray(val) ? val.map((item) => String(item).trim()).filter(Boolean).slice(0, 12) : [];
 
-  app.get('/api/health', (_req: Request, res: Response) => {
-    res.json({ status: 'ok', service: 'mindpip' });
-  });
+  return {
+    processVerdict: String(parsed.processVerdict || 'Process Review').trim().slice(0, 80),
+    summary: String(parsed.summary || '').trim().slice(0, 1800),
+    strengths: asStringList(parsed.strengths),
+    challenges: asStringList(parsed.challenges),
+    patternsDetected: asStringList(parsed.patternsDetected),
+    correctiveExercises: asStringList(parsed.correctiveExercises),
+    evidenceRefs: asStringList(parsed.evidenceRefs),
+  };
+}
 
-  // Evidence-led AI Coach review endpoint
-  app.post('/api/ai/coach', async (req: Request, res: Response) => {
-    try {
-      const {
-        consentGranted,
-        scope,
-        promptQuestion,
-        entries,
-        checkIns,
-        includeTranscript,
-      } = req.body ?? {};
+function ensureApiKey(res: Response): boolean {
+  if (!process.env.GEMINI_API_KEY) {
+    res.status(503).json({
+      error: 'GEMINI_API_KEY is not configured on the server. Add it in your server environment variables to enable AI features.',
+    });
+    return false;
+  }
+  return true;
+}
 
-      if (consentGranted !== true) {
-        res.status(400).json({ error: 'Explicit user consent is required before AI analysis.' });
-        return;
-      }
+const app = express();
+app.use(express.json({ limit: '25mb' }));
 
-      if (!process.env.GEMINI_API_KEY) {
-        res.status(503).json({
-          error: 'GEMINI_API_KEY is not configured on the server. Add it in Settings > Secrets.',
-        });
-        return;
-      }
+app.get('/api/health', (_req: Request, res: Response) => {
+  res.json({ ok: true, aiConfigured: Boolean(process.env.GEMINI_API_KEY) });
+});
 
-      const safeEntries = Array.isArray(entries) ? entries.slice(0, 25) : [];
-      const safeCheckIns = Array.isArray(checkIns) ? checkIns.slice(0, 30) : [];
+app.post('/api/ai/review-entry', async (req: Request, res: Response) => {
+  try {
+    if (!ensureApiKey(res)) return;
+    const body = (req.body || {}) as {
+      consentGranted?: boolean;
+      entry?: Record<string, unknown>;
+      checkIns?: unknown[];
+      includeTranscript?: boolean;
+      transcripts?: string[];
+    };
 
-      if (safeEntries.length === 0 && safeCheckIns.length === 0 && !promptQuestion) {
-        res.status(400).json({ error: 'Provide at least one journal entry, check-in, or question to review.' });
-        return;
-      }
+    if (!body.consentGranted) {
+      res.status(400).json({ error: 'Explicit trader consent is required before running an AI Coach review.' });
+      return;
+    }
+    if (!body.entry || typeof body.entry !== 'object') {
+      res.status(400).json({ error: 'Journal entry payload is required.' });
+      return;
+    }
 
-      const evidenceBundle = {
-        scope: scope || 'entry',
-        includeTranscript: Boolean(includeTranscript),
-        entries: safeEntries.map((e: Record<string, unknown>) => ({
-          id: e.id,
-          date: e.date,
-          title: e.title,
-          entryType: e.entryType,
-          instrument: e.instrument,
-          direction: e.direction,
-          accountType: e.accountType,
-          strategyName: e.strategyName,
-          outcome: e.outcome,
-          realisedPnL: e.realisedPnL,
-          feesSwaps: e.feesSwaps,
-          riskPercent: e.riskPercent,
-          plannedRR: e.plannedRR,
-          achievedR: e.achievedR,
-          executionQuality: e.executionQuality,
-          ruleAdherence: e.ruleAdherence,
-          confidence: e.confidence,
-          beforeTrade: e.beforeTrade,
-          duringTrade: e.duringTrade,
-          afterTrade: e.afterTrade,
-          reflection: typeof e.reflection === 'string' ? e.reflection.slice(0, 4000) : '',
-          checklistSnapshot: e.checklistSnapshot,
-          transcripts: includeTranscript && Array.isArray(e.voiceNotesMeta)
-            ? e.voiceNotesMeta
-                .filter((v: Record<string, unknown>) => typeof v?.transcript === 'string' && v.transcript.length > 0)
-                .map((v: Record<string, unknown>) => ({
-                  moment: v.moment,
-                  label: v.label,
-                  transcript: String(v.transcript).slice(0, 2000),
-                }))
-            : [],
-        })),
-        checkIns: safeCheckIns,
-        userQuestion: typeof promptQuestion === 'string' ? promptQuestion.slice(0, 1000) : undefined,
-      };
+    const promptPayload = {
+      scope: 'single_entry',
+      entry: body.entry,
+      linkedCheckIns: Array.isArray(body.checkIns) ? body.checkIns.slice(0, 20) : [],
+      voiceTranscripts:
+        body.includeTranscript && Array.isArray(body.transcripts)
+          ? body.transcripts.map((t) => String(t).slice(0, 4000)).slice(0, 8)
+          : [],
+    };
 
-      const interaction = await ai.interactions.create({
-        model: 'gemini-helium',
-        system_instruction: COACH_SYSTEM_INSTRUCTION,
-        input: `Analyse the following trader evidence strictly using MINDPIP's process-before-outcome framework. Cite dates, instruments, and entry titles in evidenceRefs. Never speculate beyond the recorded evidence.\n\n${JSON.stringify(evidenceBundle, null, 2)}`,
-        store: false,
-        response_format: {
+    const interaction = await ai.interactions.create({
+      model: 'gemini-helium',
+      system_instruction: COACH_SYSTEM_INSTRUCTION,
+      input: [
+        {
           type: 'text',
-          mime_type: 'application/json',
-          schema: {
-            type: 'object',
-            properties: {
-              processVerdict: {
-                type: 'string',
-                description: 'Short verdict separating process from outcome, e.g. "Disciplined Loss", "Rule-Breaking Win", "Solid Execution", "Mixed Execution", or "Insufficient Evidence".',
-              },
-              summary: {
-                type: 'string',
-                description: 'Concise, exacting 2-4 sentence evidence-led assessment referencing recorded actions.',
-              },
-              strengths: {
-                type: 'array',
-                items: { type: 'string' },
-                description: 'Specific process strengths backed by recorded evidence.',
-              },
-              challenges: {
-                type: 'array',
-                items: { type: 'string' },
-                description: 'Specific rule breaks, skipped confirmations, or unsupported rationalisations with sharp accountability questions.',
-              },
-              patternsDetected: {
-                type: 'array',
-                items: { type: 'string' },
-                description: 'Behavioural patterns directly evidenced in the entries (empty array if none evidenced).',
-              },
-              correctiveExercises: {
-                type: 'array',
-                items: { type: 'string' },
-                description: 'Concrete, actionable corrective drills tailored to the observed evidence.',
-              },
-              evidenceRefs: {
-                type: 'array',
-                items: { type: 'string' },
-                description: 'Exact references like "2026-12-19 · XAUUSD Long — London Breakout".',
-              },
-            },
-            required: [
-              'processVerdict',
-              'summary',
-              'strengths',
-              'challenges',
-              'patternsDetected',
-              'correctiveExercises',
-              'evidenceRefs',
-            ],
-          },
+          text: `Review this single trading journal book and return a grounded, process-first JSON critique.\n\n${JSON.stringify(
+            promptPayload,
+            null,
+            2
+          )}`,
         },
-      });
+      ],
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: REVIEW_RESPONSE_SCHEMA,
+      },
+      store: false,
+    });
 
-      const rawText = interaction.output_text?.trim();
-      if (!rawText) {
-        res.status(502).json({ error: 'The AI Coach returned an empty response.' });
-        return;
-      }
+    const parsed = parseJsonReview(interaction.output_text);
+    res.json({ ...parsed, model: 'gemini-helium' });
+  } catch (err) {
+    const info = sanitizeApiError(err);
+    res.status(info.status).json({ error: info.message });
+  }
+});
 
-      const parsed = JSON.parse(rawText);
-      res.json({
-        ...parsed,
-        model: 'gemini-helium',
-      });
-    } catch (err) {
-      const { status, message } = formatGeminiError(err);
-      res.status(status).json({ error: message });
+app.post('/api/ai/audit-patterns', async (req: Request, res: Response) => {
+  try {
+    if (!ensureApiKey(res)) return;
+    const body = (req.body || {}) as {
+      consentGranted?: boolean;
+      accountScope?: string;
+      entries?: unknown[];
+      checkIns?: unknown[];
+      weeklyPlans?: unknown[];
+    };
+
+    if (!body.consentGranted) {
+      res.status(400).json({ error: 'Explicit trader consent is required before running a pattern audit.' });
+      return;
     }
-  });
 
-  // Pre-recorded audio transcription endpoint (explicit consent required)
-  app.post('/api/ai/transcribe', async (req: Request, res: Response) => {
-    try {
-      const { consentGranted, audioBase64, mimeType } = req.body ?? {};
-
-      if (consentGranted !== true) {
-        res.status(400).json({ error: 'Explicit user consent is required before transcribing audio.' });
-        return;
-      }
-
-      if (!process.env.GEMINI_API_KEY) {
-        res.status(503).json({
-          error: 'GEMINI_API_KEY is not configured on the server. Add it in Settings > Secrets.',
-        });
-        return;
-      }
-
-      if (typeof audioBase64 !== 'string' || audioBase64.length < 16) {
-        res.status(400).json({ error: 'Missing or invalid audio payload.' });
-        return;
-      }
-
-      const allowedMime = typeof mimeType === 'string' && mimeType.startsWith('audio/')
-        ? mimeType
-        : 'audio/webm';
-
-      const interaction = await audioAi.interactions.create({
-        model: 'gemini-3.5-transcribe',
-        input: [
-          {
-            type: 'audio',
-            data: audioBase64,
-            mime_type: allowedMime,
-          },
-          {
-            type: 'text',
-            text: 'Transcribe this trading journal voice note accurately and concisely. Preserve the trader’s original wording and trading terms (such as XAUUSD, EURUSD, stop-loss, take-profit, entry, FOMO, RR). Do not add commentary.',
-          },
-        ],
-        store: false,
-      });
-
-      const transcript = interaction.output_text?.trim() ?? '';
-      if (!transcript) {
-        res.status(502).json({ error: 'No speech transcript could be extracted from this recording.' });
-        return;
-      }
-
-      res.json({ transcript, model: 'gemini-3.5-transcribe' });
-    } catch (err) {
-      const { status, message } = formatGeminiError(err);
-      res.status(status).json({ error: message });
+    const entries = Array.isArray(body.entries) ? body.entries.slice(0, 60) : [];
+    const checkIns = Array.isArray(body.checkIns) ? body.checkIns.slice(0, 60) : [];
+    if (entries.length === 0 && checkIns.length === 0) {
+      res.status(400).json({ error: 'Log at least one journal entry or psychology check-in before running an audit.' });
+      return;
     }
-  });
 
-  if (!isProd) {
+    const accountScope = ['Live', 'Demo', 'Combined'].includes(String(body.accountScope))
+      ? String(body.accountScope)
+      : 'Live';
+
+    const promptPayload = {
+      scope: 'pattern_audit',
+      accountScope,
+      entries,
+      checkIns,
+      weeklyPlans: Array.isArray(body.weeklyPlans) ? body.weeklyPlans.slice(0, 12) : [],
+    };
+
+    const interaction = await ai.interactions.create({
+      model: 'gemini-helium',
+      system_instruction: `${COACH_SYSTEM_INSTRUCTION}\n\nAccount scope for this audit: ${accountScope}. Flag any differences between Live and Demo behavior if Combined is requested.`,
+      input: [
+        {
+          type: 'text',
+          text: `Perform a multi-entry behavioral and psychological pattern audit across the trader's ${accountScope} records. Identify repeating leaks, strengths, emotional triggers, rule adherence trends, and concrete drills.\n\n${JSON.stringify(
+            promptPayload,
+            null,
+            2
+          )}`,
+        },
+      ],
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: REVIEW_RESPONSE_SCHEMA,
+      },
+      store: false,
+    });
+
+    const parsed = parseJsonReview(interaction.output_text);
+    res.json({ ...parsed, model: 'gemini-helium' });
+  } catch (err) {
+    const info = sanitizeApiError(err);
+    res.status(info.status).json({ error: info.message });
+  }
+});
+
+app.post('/api/ai/transcribe', async (req: Request, res: Response) => {
+  try {
+    if (!ensureApiKey(res)) return;
+    const body = (req.body || {}) as {
+      consentGranted?: boolean;
+      audioBase64?: string;
+      mimeType?: string;
+    };
+
+    if (!body.consentGranted) {
+      res.status(400).json({ error: 'Explicit consent is required before transcribing a voice note.' });
+      return;
+    }
+    if (!body.audioBase64 || typeof body.audioBase64 !== 'string') {
+      res.status(400).json({ error: 'Audio data is required for transcription.' });
+      return;
+    }
+
+    const cleanBase64 = body.audioBase64.replace(/^data:[^;]+;base64,/, '');
+    const rawMime = String(body.mimeType || 'audio/webm').split(';')[0].trim().toLowerCase();
+    const safeMime = rawMime.startsWith('audio/') ? rawMime : 'audio/webm';
+
+    const interaction = await audioAi.interactions.create({
+      model: 'gemini-3.5-transcribe',
+      input: [
+        {
+          type: 'audio',
+          data: cleanBase64,
+          mime_type: safeMime,
+        },
+        {
+          type: 'text',
+          text: 'Transcribe this trading journal voice note accurately, preserving trading terms, currency pairs, prices, and emotional expressions. Output only the clean transcript text.',
+        },
+      ],
+      store: false,
+    });
+
+    const transcript = (interaction.output_text || '').trim();
+    if (!transcript) {
+      res.status(502).json({ error: 'No speech could be transcribed from this recording.' });
+      return;
+    }
+
+    res.json({ transcript, model: 'gemini-3.5-transcribe' });
+  } catch (err) {
+    const info = sanitizeApiError(err);
+    res.status(info.status).json({ error: info.message });
+  }
+});
+
+async function startServer() {
+  if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
@@ -277,23 +333,24 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
-    app.get('*', (_req: Request, res: Response) => {
-      const indexFile = path.join(distDir, 'index.html');
-      if (fs.existsSync(indexFile)) {
-        res.sendFile(indexFile);
-      } else {
-        res.status(404).send('Build output not found. Run npm run build.');
-      }
-    });
+    if (fs.existsSync(distDir)) {
+      app.use(express.static(distDir));
+      app.use((req: Request, res: Response, next: NextFunction) => {
+        if (req.method !== 'GET' || req.path.startsWith('/api/')) {
+          next();
+          return;
+        }
+        res.sendFile(path.join(distDir, 'index.html'));
+      });
+    }
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`MINDPIP server running on http://localhost:${PORT}`);
+    console.log(`TradeMind server listening on http://0.0.0.0:${PORT} (${isProduction ? 'production' : 'development'})`);
   });
 }
 
 startServer().catch((err) => {
-  console.error('Failed to start MINDPIP server:', err);
+  console.error('Failed to start TradeMind server:', err);
   process.exit(1);
 });

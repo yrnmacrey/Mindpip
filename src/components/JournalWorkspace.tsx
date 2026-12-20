@@ -7,14 +7,21 @@ import {
   Mic,
   Trash2,
   Image as ImageIcon,
-  CheckSquare,
-  Square,
   Download,
   History,
-  MessageSquare,
-  BookOpen,
   Save,
   Upload,
+  MessageSquare,
+  CheckCircle2,
+  AlertTriangle,
+  Star,
+  PanelLeftOpen,
+  ChevronDown,
+  ChevronRight,
+  FolderOpen,
+  X,
+  RefreshCw,
+  Check,
 } from 'lucide-react';
 import { useApp } from '../contexts/AppContext';
 import type {
@@ -25,6 +32,7 @@ import type {
   EntryType,
   ExecutionQuality,
   JournalEntry,
+  NotebookCategory,
   RuleAdherence,
   TradeDirection,
   TradeOutcome,
@@ -34,12 +42,142 @@ import { deleteMediaBlob, getMediaBlob, saveMediaBlob } from '../lib/mediaVault'
 import { makeId } from '../lib/firebase';
 import { VoiceRecorder } from './VoiceRecorder';
 import { BookOpenOverlay, type OpeningBookData } from './BookOpenOverlay';
+import { BookCoverFace } from './BookCoverFace';
+import { InstrumentSelector } from './InstrumentSelector';
+import { NotebookSidebar, type ShelfScope } from './NotebookSidebar';
+import { BookChecklistEditor } from './BookChecklistEditor';
+import { getDailyQuote, getQuoteForBook } from '../lib/quotes';
+import {
+  COVER_ART_STORAGE_KEY,
+  MOTIVATING_COVERS,
+  getMotivatingCover,
+  pickNextUnusedCoverRecipe,
+} from '../lib/covers';
+import { recordPetActivity } from '../lib/streakPet';
+import { StreakPetWidget } from './StreakPetWidget';
+import { StickyNotesBoard } from './StickyNotesBoard';
+import {
+  NotebookPad,
+  NotebookStyleBar,
+  NOTEBOOK_FONT_STORAGE_KEY,
+  NOTEBOOK_PAPER_STORAGE_KEY,
+  NOTEBOOK_FONT_SIZE_STORAGE_KEY,
+  NOTEBOOK_PAD_SIZE_STORAGE_KEY,
+  type NotebookFontId,
+  type NotebookPaperId,
+  type NotebookFontSizeId,
+  type NotebookPadSizeId,
+} from './NotebookPad';
 
 type BookViewTab = 'book' | 'review' | 'history';
+type ChapterKey = 'before' | 'checklist' | 'during' | 'after' | 'voice' | 'stickies';
 
 interface JournalWorkspaceProps {
   initialEntryId?: string | null;
   onEntryOpened?: () => void;
+}
+
+const RECENT_STORAGE_KEY = 'mindpip_recent_pages';
+const COVER_STORAGE_KEY = 'mindpip_cover_colors';
+const SIDEBAR_OPEN_KEY = 'mindpip_nb_sidebar_open';
+const QUOTE_OFFSET_KEY = 'trademind_quote_offsets';
+
+const BIAS_CHIPS = ['Bullish', 'Bearish', 'Ranging', 'Choppy', 'Wait & see'];
+const MOOD_CHIPS = ['Calm', 'Focused', 'Confident', 'Curious', 'Anxious', 'Impatient', 'FOMO', 'Tired'];
+const WENT_WELL_SPARKS = [
+  'Waited for setup',
+  'Respected stop-loss',
+  'Sized properly',
+  'Stayed calm',
+  'Clean exit',
+  'Checked checklist first',
+];
+const WENT_WRONG_SPARKS = [
+  'Entered early',
+  'Moved stop-loss',
+  'Oversized',
+  'Chased price',
+  'Exited too soon',
+  'Skipped checklist',
+];
+const TAG_SPARKS = ['patience', 'A+', 'london', 'ny', 'lesson', 'breakout'];
+
+function appendSpark(current: string, spark: string): string {
+  const trimmed = current.trim();
+  if (!trimmed) return spark;
+  if (trimmed.toLowerCase().includes(spark.toLowerCase())) return current;
+  return `${trimmed}, ${spark}`;
+}
+
+function getGreeting(): string {
+  const hr = new Date().getHours();
+  if (hr < 5) return 'Quiet night session';
+  if (hr < 12) return 'Good morning';
+  if (hr < 17) return 'Good afternoon';
+  return 'Good evening';
+}
+
+function getProgressEncouragement(pct: number): string {
+  if (pct === 0) return 'Fresh page ready';
+  if (pct <= 25) return 'Nice start — keep going';
+  if (pct <= 60) return 'Finding your flow';
+  if (pct < 100) return 'Almost complete';
+  return 'Beautifully logged';
+}
+
+function computeStreakAndWeek(entries: JournalEntry[]): {
+  streak: number;
+  thisWeekCount: number;
+  weekDays: { label: string; iso: string; active: boolean; isToday: boolean }[];
+} {
+  const dateSet = new Set(entries.map((e) => e.date).filter(Boolean));
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const toISO = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const todayStr = toISO(today);
+
+  // Streak ending today or yesterday
+  let streak = 0;
+  const cursor = new Date(today);
+  if (!dateSet.has(toISO(cursor))) {
+    cursor.setDate(cursor.getDate() - 1);
+  }
+  while (dateSet.has(toISO(cursor))) {
+    streak++;
+    cursor.setDate(cursor.getDate() - 1);
+  }
+
+  // Monday → Sunday for current week
+  const dow = (today.getDay() + 6) % 7; // Mon=0..Sun=6
+  const monday = new Date(today);
+  monday.setDate(today.getDate() - dow);
+  const labels = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+  const weekDays = labels.map((label, idx) => {
+    const d = new Date(monday);
+    d.setDate(monday.getDate() + idx);
+    const iso = toISO(d);
+    return { label, iso, active: dateSet.has(iso), isToday: iso === todayStr };
+  });
+  const thisWeekCount = entries.filter((e) => e.date >= weekDays[0].iso && e.date <= weekDays[6].iso).length;
+  return { streak, thisWeekCount, weekDays };
+}
+
+function readJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeJson(key: string, val: unknown) {
+  try {
+    localStorage.setItem(key, JSON.stringify(val));
+  } catch {
+    // ignore storage errors
+  }
 }
 
 function parseCoverDate(iso: string): { day: string; monthYear: string; weekday: string } {
@@ -63,7 +201,7 @@ function getOutcomeLabel(entry: JournalEntry): { label: string; tone: 'win' | 'l
       trade: 'Trade',
       reflection: 'Reflection',
       voice: 'Voice Journal',
-      note: 'Notebook',
+      note: 'Note',
     };
     return { label: map[entry.entryType], tone: 'neutral' };
   }
@@ -96,17 +234,6 @@ const BOOK_COVERS: BookCoverPalette[] = [
   { id: 'slate', label: 'Graphite', bgFrom: '#2e3642', bgTo: '#1b2028', swatch: '#414d5e', accent: '#cbd5e1' },
 ];
 
-const COVER_STORAGE_KEY = 'mindpip_cover_colors';
-
-function readCoverOverrides(): Record<string, string> {
-  try {
-    const raw = localStorage.getItem(COVER_STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as Record<string, string>) : {};
-  } catch {
-    return {};
-  }
-}
-
 function getBookCover(entryId: string, overrides: Record<string, string>, cloudColor?: string): BookCoverPalette {
   const chosenId = cloudColor || overrides[entryId];
   if (chosenId) {
@@ -118,8 +245,27 @@ function getBookCover(entryId: string, overrides: Record<string, string>, cloudC
     hash ^= entryId.charCodeAt(i);
     hash = Math.imul(hash, 16777619);
   }
-  const idx = Math.abs(hash) % BOOK_COVERS.length;
-  return BOOK_COVERS[idx];
+  return BOOK_COVERS[Math.abs(hash) % BOOK_COVERS.length];
+}
+
+function computeChapterStates(entry: JournalEntry): Record<ChapterKey, boolean> {
+  return {
+    before: Boolean(entry.beforeTrade?.marketBias || entry.beforeTrade?.analysis || entry.beforeTrade?.setupRationale || entry.instrument),
+    checklist: Boolean((entry.checklistSnapshot?.items || []).some((i) => i.checked)),
+    during: Boolean(entry.duringTrade?.decisions || entry.duringTrade?.adjustments || entry.duringTrade?.urges || entry.duringTrade?.actionReasons),
+    after: Boolean(entry.afterTrade?.closeReason || entry.afterTrade?.wentWell || entry.afterTrade?.wentWrong || entry.afterTrade?.lessons || entry.reflection),
+    voice: Boolean((entry.voiceNotesMeta || []).length > 0),
+    stickies: false,
+  };
+}
+
+function computeCompletion(entry: JournalEntry): { done: number; total: number; pct: number; chapters: Record<ChapterKey, boolean> } {
+  const chapters = computeChapterStates(entry);
+  const core = [chapters.before, chapters.checklist, chapters.during, chapters.after];
+  const voiceBonus = chapters.voice ? 1 : 0;
+  const done = core.filter(Boolean).length + voiceBonus;
+  const total = 4 + voiceBonus;
+  return { done, total: 5, pct: Math.round((done / 5) * 100), chapters };
 }
 
 export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorkspaceProps) {
@@ -137,16 +283,23 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
     preferences,
     syncState,
     createNotebook,
+    updateNotebook,
+    deleteNotebook,
     createSection,
+    updateSection,
+    deleteSection,
     createEntry,
     updateEntry,
     deleteEntry,
+    saveChecklist,
     saveCheckIn,
     deleteCheckIn,
     saveAiReview,
     deleteAiReview,
+    theme,
     loadStarterWorkspace,
   } = useApp();
+  const isLightTheme = theme === 'light';
 
   const currency = preferences?.currency || 'USD';
   const traderName = useMemo(() => {
@@ -157,27 +310,119 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
     return 'Trader';
   }, [user?.displayName, user?.email]);
 
-  // Shelf state: null = big book-cover grid; string = open inside that journal book
+  // Collapsible OneNote-style notebook sidebar state
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => readJson(SIDEBAR_OPEN_KEY, true));
+  const [mobileNbOpen, setMobileNbOpen] = useState(false);
+  const [scope, setScope] = useState<ShelfScope>({ kind: 'all' });
+  const [recentIds, setRecentIds] = useState<string[]>(() => readJson(RECENT_STORAGE_KEY, []));
+
+  // Shelf & book state
   const [selectedEntryId, setSelectedEntryId] = useState<string | null>(null);
   const [bookTab, setBookTab] = useState<BookViewTab>('book');
   const [searchQuery, setSearchQuery] = useState('');
   const [filterAccount, setFilterAccount] = useState<'All' | 'Live' | 'Demo'>('All');
   const [filterType, setFilterType] = useState<'All' | EntryType>('All');
-  const [filterNotebookId, setFilterNotebookId] = useState<string>('All');
   const [creatingBook, setCreatingBook] = useState(false);
   const [openingBook, setOpeningBook] = useState<OpeningBookData | null>(null);
   const openingBookIdRef = useRef<string | null>(null);
-  const [coverOverrides, setCoverOverrides] = useState<Record<string, string>>(readCoverOverrides);
+  const [coverOverrides, setCoverOverrides] = useState<Record<string, string>>(() => readJson(COVER_STORAGE_KEY, {}));
+  const [coverArtOverrides, setCoverArtOverrides] = useState<Record<string, string>>(() => readJson(COVER_ART_STORAGE_KEY, {}));
+  const [quoteOffsets, setQuoteOffsets] = useState<Record<string, number>>(() => readJson(QUOTE_OFFSET_KEY, {}));
+  const [noteFont, setNoteFont] = useState<NotebookFontId>(() => readJson(NOTEBOOK_FONT_STORAGE_KEY, 'neat'));
+  const [notePaper, setNotePaper] = useState<NotebookPaperId>(() => readJson(NOTEBOOK_PAPER_STORAGE_KEY, 'lined'));
+  const [noteFontSize, setNoteFontSize] = useState<NotebookFontSizeId>(() =>
+    readJson(NOTEBOOK_FONT_SIZE_STORAGE_KEY, 'md')
+  );
+  const [notePadSize, setNotePadSize] = useState<NotebookPadSizeId>(() =>
+    readJson(NOTEBOOK_PAD_SIZE_STORAGE_KEY, 'standard')
+  );
+  const chapterRefs = useRef<Partial<Record<ChapterKey, HTMLElement | null>>>({});
+
+  const updateNoteFont = (next: NotebookFontId) => {
+    setNoteFont(next);
+    writeJson(NOTEBOOK_FONT_STORAGE_KEY, next);
+  };
+  const updateNotePaper = (next: NotebookPaperId) => {
+    setNotePaper(next);
+    writeJson(NOTEBOOK_PAPER_STORAGE_KEY, next);
+  };
+  const updateNoteFontSize = (next: NotebookFontSizeId) => {
+    setNoteFontSize(next);
+    writeJson(NOTEBOOK_FONT_SIZE_STORAGE_KEY, next);
+  };
+  const updateNotePadSize = (next: NotebookPadSizeId) => {
+    setNotePadSize(next);
+    writeJson(NOTEBOOK_PAD_SIZE_STORAGE_KEY, next);
+  };
+
+  // Progressive collapsible sections inside the open book
+  const [openChapters, setOpenChapters] = useState<Record<ChapterKey, boolean>>({
+    before: true,
+    checklist: true,
+    during: true,
+    after: true,
+    voice: false,
+    stickies: true,
+  });
+  const [showExtraMetrics, setShowExtraMetrics] = useState(false);
+  const [showOrganizeMenu, setShowOrganizeMenu] = useState(false);
+  const [completionBanner, setCompletionBanner] = useState<{ tone: 'green' | 'amber'; text: string } | null>(null);
+
+  const shuffleBookQuote = (entryId: string) => {
+    setQuoteOffsets((prev) => {
+      const next = { ...prev, [entryId]: (prev[entryId] || 0) + 1 };
+      writeJson(QUOTE_OFFSET_KEY, next);
+      return next;
+    });
+  };
+
+  const jumpToChapter = (key: ChapterKey) => {
+    setOpenChapters((prev) => ({ ...prev, [key]: true }));
+    window.setTimeout(() => {
+      chapterRefs.current[key]?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+  };
+
+  const toggleSidebar = () => {
+    setSidebarOpen((prev) => {
+      const next = !prev;
+      writeJson(SIDEBAR_OPEN_KEY, next);
+      return next;
+    });
+  };
+
+  const trackRecent = useCallback((id: string) => {
+    setRecentIds((prev) => {
+      const next = [id, ...prev.filter((x) => x !== id)].slice(0, 12);
+      writeJson(RECENT_STORAGE_KEY, next);
+      return next;
+    });
+  }, []);
+
+  // Assign stable sequential indices so adjacent books receive distinct generated covers by default.
+  const coverIndexMap = useMemo(() => {
+    const sorted = [...entries].sort(
+      (a, b) => (b.date || '').localeCompare(a.date || '') || (a.id || '').localeCompare(b.id || '')
+    );
+    const map: Record<string, number> = {};
+    sorted.forEach((e, i) => {
+      map[e.id] = i;
+    });
+    return map;
+  }, [entries]);
 
   const openBookWithAnimation = (book: JournalEntry) => {
     const { day, monthYear, weekday } = parseCoverDate(book.date);
     const status = getOutcomeLabel(book);
-    const cover = getBookCover(book.id, coverOverrides, book.coverColor);
+    const coverArt = getMotivatingCover(book.id, coverArtOverrides, coverIndexMap[book.id]);
+    const quote = getQuoteForBook(book.id, quoteOffsets[book.id] || 0);
     const net =
       book.entryType === 'trade' && book.realisedPnL !== null && book.realisedPnL !== undefined && book.outcome !== 'Open'
         ? netRealised(book)
         : null;
     openingBookIdRef.current = book.id;
+    trackRecent(book.id);
+    setMobileNbOpen(false);
     setOpeningBook({
       id: book.id,
       title: book.title,
@@ -192,9 +437,10 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
       netAmount: net,
       currency,
       traderName,
-      bgFrom: cover.bgFrom,
-      bgTo: cover.bgTo,
-      accent: cover.accent,
+      cover: coverArt,
+      coverThemeMode: theme,
+      quoteText: quote.text,
+      quoteAuthor: quote.author,
     });
   };
 
@@ -203,6 +449,7 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
     if (id) {
       setSelectedEntryId(id);
       setBookTab('book');
+      setCompletionBanner(null);
     }
   }, []);
 
@@ -211,18 +458,32 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
     setOpeningBook(null);
   }, []);
 
+  const setBookCoverArt = (entryId: string, artId: string) => {
+    setCoverArtOverrides((prev) => {
+      const next = { ...prev, [entryId]: artId };
+      writeJson(COVER_ART_STORAGE_KEY, next);
+      return next;
+    });
+  };
+
   const setBookCoverColor = (entryId: string, colorId: string) => {
     setCoverOverrides((prev) => {
       const next = { ...prev, [entryId]: colorId };
-      try {
-        localStorage.setItem(COVER_STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // ignore storage errors
-      }
+      writeJson(COVER_STORAGE_KEY, next);
       return next;
     });
     if (draftRef.current?.id === entryId) {
       patchDraft({ coverColor: colorId }, true);
+    }
+  };
+
+  const toggleFavoriteBook = async (e: React.MouseEvent, book: JournalEntry) => {
+    e.stopPropagation();
+    const next = !book.isFavorite;
+    if (draftRef.current?.id === book.id) {
+      patchDraft({ isFavorite: next }, true);
+    } else {
+      await updateEntry(book.id, { isFavorite: next });
     }
   };
 
@@ -231,15 +492,7 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
   const draftRef = useRef<JournalEntry | null>(null);
   const [dirty, setDirty] = useState(false);
   const [tagInput, setTagInput] = useState('');
-  const [newConfirmText, setNewConfirmText] = useState('');
-  const [newConfirmMandatory, setNewConfirmMandatory] = useState(true);
   const saveTimerRef = useRef<number | null>(null);
-
-  // Chapter anchor refs for quick jumping inside the book
-  const chapterBeforeRef = useRef<HTMLElement | null>(null);
-  const chapterEntryRef = useRef<HTMLElement | null>(null);
-  const chapterCloseRef = useRef<HTMLElement | null>(null);
-  const chapterEmotionRef = useRef<HTMLElement | null>(null);
 
   // Live/Demo change audit prompt
   const [acctChangeTarget, setAcctChangeTarget] = useState<AccountType | null>(null);
@@ -253,7 +506,7 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
   const beforeImgInputRef = useRef<HTMLInputElement | null>(null);
   const closeImgInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Linked Psychology Check-in inline quick logger inside Chapter 04
+  // Linked Psychology Check-in inline quick logger
   const [ciPhase, setCiPhase] = useState<CheckInPhase>('after_trade');
   const [ciEmotion, setCiEmotion] = useState('');
   const [ciIntensity, setCiIntensity] = useState(5);
@@ -264,11 +517,11 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
   const [ciUrge, setCiUrge] = useState('');
   const [ciSaving, setCiSaving] = useState(false);
 
-  // On-demand AI Coach review state
-  const [coachConsent, setCoachConsent] = useState(false);
-  const [coachIncludeTranscript, setCoachIncludeTranscript] = useState(false);
-  const [coachBusy, setCoachBusy] = useState(false);
-  const [coachError, setCoachError] = useState<string | null>(null);
+  // Per-book AI Coach state (strictly separate from writing)
+  const [aiConsent, setAiConsent] = useState<boolean>(Boolean(preferences?.aiReviewConsentDefault));
+  const [aiIncludeTranscript, setAiIncludeTranscript] = useState<boolean>(Boolean(preferences?.aiAudioConsentDefault));
+  const [aiRunning, setAiRunning] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
 
   // Deep link support from Calendar / Overview
   useEffect(() => {
@@ -277,10 +530,11 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
       if (target) {
         setSelectedEntryId(target.id);
         setBookTab('book');
+        trackRecent(target.id);
       }
       onEntryOpened?.();
     }
-  }, [initialEntryId, entries, onEntryOpened]);
+  }, [initialEntryId, entries, onEntryOpened, trackRecent]);
 
   // Hydrate draft when opening a book
   useEffect(() => {
@@ -289,12 +543,12 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
     draftRef.current = cloned;
     setDraft(cloned);
     setDirty(false);
-    setCoachError(null);
-    setCoachConsent(Boolean(preferences?.aiReviewConsentDefault));
-    setCoachIncludeTranscript(Boolean(preferences?.aiAudioConsentDefault));
     setAcctChangeTarget(null);
     setAcctChangeReason('');
-  }, [selectedEntryId, preferences?.aiReviewConsentDefault, preferences?.aiAudioConsentDefault]); // eslint-disable-line react-hooks/exhaustive-deps
+    setAiError(null);
+    setShowOrganizeMenu(false);
+    setCompletionBanner(null);
+  }, [selectedEntryId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Warn before closing tab with unsaved edits
   useEffect(() => {
@@ -308,7 +562,7 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [dirty]);
 
-  // Load image attachment blobs from IndexedDB vault for active book
+  // Load image attachment blobs from cloud-synced vault
   useEffect(() => {
     let alive = true;
     const metas = draft?.attachmentsMeta ?? [];
@@ -345,7 +599,6 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
     setDirty(false);
   };
 
-  // Safe outside-updater patchDraft so AppProvider state never updates during render
   const patchDraft = (patch: Partial<JournalEntry>, immediate = false) => {
     const prev = draftRef.current;
     if (!prev) return;
@@ -359,7 +612,7 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
     } else {
       saveTimerRef.current = window.setTimeout(() => {
         flushSave(next).catch(() => {});
-      }, 1200);
+      }, 1100);
     }
   };
 
@@ -370,11 +623,42 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
     setSelectedEntryId(null);
   };
 
-  const handleCreateBook = async (entryType: EntryType = 'trade', explicitAccountType?: AccountType) => {
+  const handleCompleteEntry = async () => {
+    if (!draftRef.current) return;
+    await flushSave(draftRef.current);
+    recordPetActivity(user?.uid, 'entry', entries.map((e) => e.date).filter(Boolean));
+    const d = draftRef.current;
+    if (d.outcome === 'Win' && d.ruleAdherence === 'Rule Break') {
+      setCompletionBanner({
+        tone: 'amber',
+        text: 'Entry saved. This trade won financially, though rules were broken — worth revisiting in your next reflection or optional AI review.',
+      });
+    } else if (d.outcome === 'Loss' && d.ruleAdherence === 'Followed') {
+      setCompletionBanner({
+        tone: 'green',
+        text: 'Entry saved. Disciplined loss logged — you protected your process and respected your plan.',
+      });
+    } else {
+      setCompletionBanner({
+        tone: 'green',
+        text: 'Entry saved and archived cleanly. Consistency compounds one honest page at a time.',
+      });
+    }
+  };
+
+  const handleCreateBook = async (
+    entryType: EntryType = 'trade',
+    explicitAccountType?: AccountType,
+    explicitNotebookId?: string,
+    explicitSectionId?: string
+  ) => {
     if (creatingBook) return;
     setCreatingBook(true);
     try {
-      let nbId = (filterNotebookId !== 'All' ? filterNotebookId : null) || notebooks[0]?.id;
+      let nbId =
+        explicitNotebookId ||
+        (scope.kind === 'notebook' ? scope.id : scope.kind === 'section' ? scope.notebookId : null) ||
+        notebooks[0]?.id;
       if (!nbId) {
         nbId = await createNotebook({
           title: 'Trading Journal',
@@ -382,7 +666,10 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
           defaultAccountType: explicitAccountType || preferences?.defaultAccountType || 'Demo',
         });
       }
-      let secId = sections.find((s) => s.notebookId === nbId)?.id;
+      let secId =
+        explicitSectionId ||
+        (scope.kind === 'section' ? scope.id : null) ||
+        sections.find((s) => s.notebookId === nbId)?.id;
       if (!secId) {
         secId = await createSection({
           notebookId: nbId,
@@ -413,7 +700,7 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
                 items: [
                   { id: makeId('ci'), label: 'Higher-timeframe bias & area of interest confirmed', mandatory: true, checked: false },
                   { id: makeId('ci'), label: 'Entry trigger formed cleanly inside plan', mandatory: true, checked: false },
-                  { id: makeId('ci'), label: 'Risk sized within guardrail & stop-loss placed', mandatory: true, checked: false },
+                  { id: makeId('ci'), label: 'Risk sized within plan & stop-loss placed', mandatory: true, checked: false },
                 ],
               }
             : undefined;
@@ -421,7 +708,7 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
       const dateStr = todayISO();
       const titleMap: Record<EntryType, string> = {
         trade: `${formatShortDate(dateStr)} — New Trade`,
-        reflection: `${formatShortDate(dateStr)} — Emotional Reflection`,
+        reflection: `${formatShortDate(dateStr)} — Reflection`,
         voice: `${formatShortDate(dateStr)} — Voice Journal`,
         note: `${formatShortDate(dateStr)} — Market Note`,
       };
@@ -439,73 +726,34 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
         checklistSnapshot: snapshot,
       });
       if (newId) {
+        const existingSortedIds = [...entries]
+          .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (a.id || '').localeCompare(b.id || ''))
+          .map((e) => e.id);
+        setBookCoverArt(newId, pickNextUnusedCoverRecipe(existingSortedIds, coverArtOverrides));
+        trackRecent(newId);
         setSelectedEntryId(newId);
         setBookTab('book');
+        setMobileNbOpen(false);
+        setOpenChapters({
+          before: true,
+          checklist: entryType === 'trade',
+          during: entryType === 'trade',
+          after: true,
+          voice: entryType === 'voice',
+          stickies: true,
+        });
+        recordPetActivity(user?.uid, 'entry', [...entries.map((e) => e.date).filter(Boolean), dateStr]);
       }
     } finally {
       setCreatingBook(false);
     }
   };
 
-  const applyChecklistTemplate = (templateId: string) => {
-    if (!draft) return;
-    const tpl = checklists.find((c) => c.id === templateId);
-    if (!tpl) return;
-    const snapshot: ChecklistSnapshot = {
-      templateId: tpl.id,
-      templateName: tpl.name,
-      capturedAt: new Date().toISOString(),
-      items: tpl.items
-        .slice()
-        .sort((a, b) => a.order - b.order)
-        .map((i) => ({ id: i.id, label: i.label, mandatory: i.mandatory, checked: false })),
-    };
-    patchDraft({ checklistSnapshot: snapshot }, true);
-  };
-
-  const handleAddInlineConfirmation = () => {
-    if (!draft || !newConfirmText.trim()) return;
-    const existing = draft.checklistSnapshot || {
-      templateName: 'Entry Confirmations',
-      capturedAt: new Date().toISOString(),
-      items: [],
-    };
-    const nextItem = {
-      id: makeId('cfm'),
-      label: newConfirmText.trim().slice(0, 180),
-      mandatory: newConfirmMandatory,
-      checked: false,
-    };
-    patchDraft(
-      {
-        checklistSnapshot: {
-          ...existing,
-          items: [...existing.items, nextItem],
-        },
-      },
-      true
-    );
-    setNewConfirmText('');
-  };
-
-  const handleRemoveConfirmation = (itemId: string) => {
-    if (!draft?.checklistSnapshot) return;
-    patchDraft(
-      {
-        checklistSnapshot: {
-          ...draft.checklistSnapshot,
-          items: draft.checklistSnapshot.items.filter((x) => x.id !== itemId),
-        },
-      },
-      true
-    );
-  };
-
   const handleConfirmAccountChange = async () => {
     if (!draft || !acctChangeTarget) return;
     const prev = draft.accountType;
     const next = acctChangeTarget;
-    const reason = acctChangeReason.trim() || 'Account classification corrected by trader';
+    const reason = acctChangeReason.trim() || 'Account classification updated by trader';
     const nextDraft = { ...draft, accountType: next };
     draftRef.current = nextDraft;
     setDraft(nextDraft);
@@ -622,51 +870,6 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
     }
   };
 
-  const handleRunAiCoach = async () => {
-    if (!draft) return;
-    if (!coachConsent) {
-      setCoachError('Please confirm explicit consent before sending this book to the AI Coach.');
-      return;
-    }
-    setCoachBusy(true);
-    setCoachError(null);
-    try {
-      const res = await fetch('/api/ai/coach', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          consentGranted: true,
-          scope: 'entry',
-          includeTranscript: coachIncludeTranscript,
-          entries: [draft],
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setCoachError(data?.error || 'AI Coach review failed.');
-        return;
-      }
-      await saveAiReview({
-        entryId: draft.id,
-        scope: 'entry',
-        consentGranted: true,
-        includeTranscript: coachIncludeTranscript,
-        processVerdict: data.processVerdict,
-        summary: data.summary,
-        strengths: data.strengths || [],
-        challenges: data.challenges || [],
-        patternsDetected: data.patternsDetected || [],
-        correctiveExercises: data.correctiveExercises || [],
-        evidenceRefs: data.evidenceRefs || [],
-        model: data.model || 'gemini-helium',
-      });
-    } catch {
-      setCoachError('Network error while contacting the AI Coach.');
-    } finally {
-      setCoachBusy(false);
-    }
-  };
-
   const handleAddTag = () => {
     if (!draft) return;
     const t = tagInput.trim().slice(0, 32);
@@ -678,1808 +881,2179 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
     setTagInput('');
   };
 
-  const filteredBooks = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return entries
-      .filter((e) => {
-        if (filterAccount !== 'All' && e.accountType !== filterAccount) return false;
-        if (filterType !== 'All' && e.entryType !== filterType) return false;
-        if (filterNotebookId !== 'All' && e.notebookId !== filterNotebookId) return false;
-        if (!q) return true;
-        const haystack = [
-          e.title,
-          e.date,
-          e.instrument,
-          e.strategyName,
-          e.outcome,
-          e.reflection,
-          e.beforeTrade?.marketBias,
-          e.beforeTrade?.analysis,
-          e.beforeTrade?.setupRationale,
-          e.duringTrade?.decisions,
-          e.afterTrade?.closeReason,
-          e.afterTrade?.lessons,
-          (e.tags || []).join(' '),
-          (e.voiceNotesMeta || []).map((v) => v.transcript || '').join(' '),
-        ]
-          .filter(Boolean)
-          .join(' ')
-          .toLowerCase();
-        return haystack.includes(q);
-      })
-      .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-  }, [entries, filterAccount, filterType, filterNotebookId, searchQuery]);
-
-  const entryReviews = useMemo(
-    () => aiReviews.filter((r) => r.entryId === draft?.id),
-    [aiReviews, draft?.id]
-  );
-
-  const entryAudits = useMemo(
-    () => auditLogs.filter((a) => a.entityId === draft?.id),
-    [auditLogs, draft?.id]
-  );
-
-  const entryCheckIns = useMemo(
-    () => checkIns.filter((c) => c.entryId === draft?.id),
-    [checkIns, draft?.id]
-  );
-
-  const checklistStats = useMemo(() => {
-    const items = draft?.checklistSnapshot?.items || [];
-    const checked = items.filter((i) => i.checked).length;
-    const mand = items.filter((i) => i.mandatory);
-    const mandChecked = mand.filter((i) => i.checked).length;
-    return { total: items.length, checked, mandTotal: mand.length, mandChecked };
-  }, [draft?.checklistSnapshot]);
-
-  const beforeAttachments = useMemo(
-    () => (draft?.attachmentsMeta || []).filter((a) => a.caption === 'before'),
-    [draft?.attachmentsMeta]
-  );
-
-  const closeAttachments = useMemo(
-    () => (draft?.attachmentsMeta || []).filter((a) => a.caption !== 'before'),
-    [draft?.attachmentsMeta]
-  );
-
-  const scrollToChapter = (el: HTMLElement | null) => {
-    setBookTab('book');
-    window.requestAnimationFrame(() => {
-      el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const handleSaveChecklistAsTemplate = async (name: string, items: ChecklistSnapshot['items']) => {
+    await saveChecklist({
+      name,
+      strategyName: draft?.strategyName || '',
+      instrument: draft?.instrument || '',
+      items: items.map((item, idx) => ({
+        id: item.id || makeId('ci'),
+        label: item.label,
+        mandatory: item.mandatory,
+        order: idx,
+      })),
     });
   };
 
-  // ══════════════════════════════════════════════════════════════════════════
-  // VIEW 1 — BIG BOOK-COVER GRID SHELF
-  // ══════════════════════════════════════════════════════════════════════════
-  if (!selectedEntryId || !draft) {
+  const handleSelectInstrument = (sym: string) => {
+    if (!draft) return;
+    const nextPatch: Partial<JournalEntry> = { instrument: sym };
+    // Auto-polish default "New Trade" title to save typing
+    if (draft.title.endsWith('— New Trade')) {
+      nextPatch.title = `${formatShortDate(draft.date)} — ${sym} ${draft.direction === 'Short' ? 'Short' : 'Long'}`;
+    }
+    patchDraft(nextPatch, true);
+  };
+
+  const handleSelectDirection = (dir: TradeDirection) => {
+    if (!draft) return;
+    const nextPatch: Partial<JournalEntry> = { direction: dir };
+    if (draft.instrument && draft.title.match(/^.*—\s+[A-Z/]+\s+(Long|Short)$/)) {
+      nextPatch.title = `${formatShortDate(draft.date)} — ${draft.instrument} ${dir === 'Short' ? 'Short' : 'Long'}`;
+    }
+    patchDraft(nextPatch, true);
+  };
+
+  const handleRunCoachReview = async () => {
+    if (!draft) return;
+    setAiError(null);
+    if (!aiConsent) {
+      setAiError('Please check the consent box before running an AI Coach review on this book.');
+      return;
+    }
+    setAiRunning(true);
+    try {
+      const transcripts = (draft.voiceNotesMeta || []).map((v) => v.transcript).filter(Boolean) as string[];
+      const res = await fetch('/api/ai/review-entry', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          consentGranted: true,
+          includeTranscript: aiIncludeTranscript,
+          transcripts: aiIncludeTranscript ? transcripts : [],
+          entry: {
+            date: draft.date,
+            time: draft.time,
+            title: draft.title,
+            entryType: draft.entryType,
+            accountType: draft.accountType,
+            instrument: draft.instrument,
+            direction: draft.direction,
+            strategyName: draft.strategyName,
+            outcome: draft.outcome,
+            realisedPnL: draft.realisedPnL,
+            riskPercent: draft.riskPercent,
+            achievedR: draft.achievedR,
+            executionQuality: draft.executionQuality,
+            ruleAdherence: draft.ruleAdherence,
+            confidence: draft.confidence,
+            checklistSnapshot: draft.checklistSnapshot,
+            beforeTrade: draft.beforeTrade,
+            duringTrade: draft.duringTrade,
+            afterTrade: draft.afterTrade,
+            reflection: draft.reflection,
+          },
+          checkIns: entryCheckIns.map((c) => ({
+            phase: c.phase,
+            emotionLabel: c.emotionLabel,
+            emotionIntensity: c.emotionIntensity,
+            stress: c.stress,
+            readiness: c.readiness,
+            lossAcceptance: c.lossAcceptance,
+            trigger: c.trigger,
+            urge: c.urge,
+          })),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'AI Coach review failed.');
+      }
+      await saveAiReview({
+        entryId: draft.id,
+        scope: 'entry',
+        consentGranted: true,
+        includeTranscript: aiIncludeTranscript,
+        processVerdict: data.processVerdict,
+        summary: data.summary,
+        strengths: data.strengths || [],
+        challenges: data.challenges || [],
+        patternsDetected: data.patternsDetected || [],
+        correctiveExercises: data.correctiveExercises || [],
+        evidenceRefs: data.evidenceRefs || [],
+        model: data.model || 'gemini-helium',
+      });
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : 'Could not complete AI Coach review.');
+    } finally {
+      setAiRunning(false);
+    }
+  };
+
+  const filteredBooks = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const list = entries.filter((e) => {
+      if (scope.kind === 'favorites' && !e.isFavorite) return false;
+      if (scope.kind === 'recent' && !recentIds.includes(e.id)) return false;
+      if (scope.kind === 'notebook' && e.notebookId !== scope.id) return false;
+      if (scope.kind === 'section' && e.sectionId !== scope.id) return false;
+      if (filterAccount !== 'All' && e.accountType !== filterAccount) return false;
+      if (filterType !== 'All' && e.entryType !== filterType) return false;
+      if (!q) return true;
+      const hay = [
+        e.title,
+        e.date,
+        e.instrument,
+        e.strategyName,
+        e.outcome,
+        e.reflection,
+        e.beforeTrade?.marketBias,
+        e.beforeTrade?.tradingSetup,
+        e.beforeTrade?.analysis,
+        e.beforeTrade?.setupRationale,
+        e.duringTrade?.decisions,
+        e.afterTrade?.closeReason,
+        e.afterTrade?.wentWell,
+        e.afterTrade?.wentWrong,
+        e.afterTrade?.lessons,
+        (e.tags || []).join(' '),
+        (e.voiceNotesMeta || []).map((v) => v.transcript || '').join(' '),
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return hay.includes(q);
+    });
+    if (scope.kind === 'recent') {
+      return list.sort((a, b) => recentIds.indexOf(a.id) - recentIds.indexOf(b.id));
+    }
+    return list.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  }, [entries, scope, recentIds, filterAccount, filterType, searchQuery]);
+
+  const scopeHeading = useMemo(() => {
+    if (scope.kind === 'favorites') return 'Favourite books';
+    if (scope.kind === 'recent') return 'Recently opened';
+    if (scope.kind === 'notebook') return notebooks.find((n) => n.id === scope.id)?.title || 'Notebook';
+    if (scope.kind === 'section') return sections.find((s) => s.id === scope.id)?.title || 'Section';
+    return `${traderName}'s Journals`;
+  }, [scope, notebooks, sections, traderName]);
+
+  const entryAudits = useMemo(() => auditLogs.filter((a) => a.entityId === draft?.id), [auditLogs, draft?.id]);
+  const entryCheckIns = useMemo(() => checkIns.filter((c) => c.entryId === draft?.id), [checkIns, draft?.id]);
+  const entryReviews = useMemo(() => aiReviews.filter((r) => r.entryId === draft?.id), [aiReviews, draft?.id]);
+  const beforeAttachments = useMemo(() => (draft?.attachmentsMeta || []).filter((a) => a.caption === 'before'), [draft?.attachmentsMeta]);
+  const closeAttachments = useMemo(() => (draft?.attachmentsMeta || []).filter((a) => a.caption !== 'before'), [draft?.attachmentsMeta]);
+
+  const shelfStats = useMemo(() => {
+    const trades = entries.filter((e) => e.entryType === 'trade');
+    const followed = trades.filter((t) => t.ruleAdherence === 'Followed').length;
+    const rated = trades.filter((t) => t.ruleAdherence && t.ruleAdherence !== 'Unrated').length;
+    const favs = entries.filter((e) => e.isFavorite).length;
+    const rhythm = computeStreakAndWeek(entries);
+    return {
+      total: entries.length,
+      favs,
+      adherencePct: rated > 0 ? Math.round((followed / rated) * 100) : null,
+      ...rhythm,
+    };
+  }, [entries]);
+
+  const dailyQuote = useMemo(() => getDailyQuote(todayISO()), []);
+
+  const notebookSidebarProps = {
+    notebooks,
+    sections,
+    entries,
+    recentIds,
+    selectedEntryId,
+    scope,
+    searchQuery,
+    onSearchChange: setSearchQuery,
+    onSelectScope: (next: ShelfScope) => {
+      setScope(next);
+      setSelectedEntryId(null);
+      setMobileNbOpen(false);
+    },
+    onOpenPage: (pg: JournalEntry) => openBookWithAnimation(pg),
+    onCreateNotebook: async (title: string, category: NotebookCategory) => {
+      await createNotebook({ title, category, defaultAccountType: preferences?.defaultAccountType || 'Demo' });
+    },
+    onUpdateNotebook: updateNotebook,
+    onDeleteNotebook: deleteNotebook,
+    onCreateSection: async (notebookId: string, title: string) => {
+      await createSection({ notebookId, title, groupBy: 'custom' });
+    },
+    onUpdateSection: updateSection,
+    onDeleteSection: deleteSection,
+    onCreatePageInSection: async (notebookId: string, sectionId: string) => {
+      await handleCreateBook('trade', undefined, notebookId, sectionId);
+    },
+  };
+
+  const renderChapterHeader = (key: ChapterKey, num: string, title: string, hint: string, meta?: string) => {
+    const isOpen = openChapters[key];
     return (
-      <div className="h-full overflow-y-auto mp-chart-bg px-6 md:px-10 py-8">
-        <div className="max-w-7xl mx-auto space-y-8">
-          {/* Calm Bookshelf Header */}
-          <div className="flex flex-wrap items-end justify-between gap-4 pb-6 border-b mp-border-subtle">
-            <div className="space-y-1">
-              <h1 className="text-2xl md:text-3xl font-semibold">{traderName}&apos;s Journals</h1>
-              <p className="text-sm mp-muted">
-                Open a previous trade book by date or start a new one. <span className="mp-green font-medium">Lock in season begins.</span>
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2.5">
-              {entries.length === 0 && (
-                <button
-                  type="button"
-                  onClick={loadStarterWorkspace}
-                  className="px-4 py-2 text-xs font-medium rounded-full mp-surface-2 hover:opacity-85 cursor-pointer whitespace-nowrap"
-                >
-                  Load starter books
-                </button>
-              )}
-              <button
-                type="button"
-                disabled={creatingBook}
-                onClick={() => handleCreateBook('trade', 'Demo')}
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold rounded-full mp-surface-2 hover:opacity-85 cursor-pointer disabled:opacity-50 whitespace-nowrap"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>{creatingBook ? 'Creating…' : 'New Demo'}</span>
-              </button>
-              <button
-                type="button"
-                disabled={creatingBook}
-                onClick={() => handleCreateBook('trade', 'Live')}
-                className="inline-flex items-center gap-1.5 px-5 py-2.5 text-xs font-semibold rounded-full mp-shadow-sm cursor-pointer disabled:opacity-50 whitespace-nowrap"
-                style={{ backgroundColor: 'var(--mp-green)', color: '#ffffff' }}
-              >
-                <Plus className="w-4 h-4" />
-                <span>{creatingBook ? 'Creating…' : 'New Live'}</span>
-              </button>
-            </div>
+      <button
+        type="button"
+        onClick={() => setOpenChapters((prev) => ({ ...prev, [key]: !prev[key] }))}
+        className="w-full flex flex-wrap items-center justify-between gap-2 pb-3 border-b mp-border-subtle text-left cursor-pointer group"
+      >
+        <div className="flex items-center gap-2.5">
+          {isOpen ? (
+            <ChevronDown className="w-4 h-4 mp-green shrink-0" />
+          ) : (
+            <ChevronRight className="w-4 h-4 mp-faint group-hover:mp-text shrink-0" />
+          )}
+          <div>
+            <p className="text-xs font-mono mp-green">{num}</p>
+            <h2 className="text-lg md:text-xl font-semibold mt-0.5 mp-text">{title}</h2>
           </div>
+        </div>
+        <span className="text-xs mp-faint">{meta || hint}</span>
+      </button>
+    );
+  };
 
-          {/* Search & Filter Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="relative flex-1 min-w-[220px] max-w-md">
-              <Search className="w-4 h-4 mp-faint absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search dates, pairs, notes, transcripts…"
-                className="w-full pl-10 pr-4 py-2.5 text-xs rounded-full border border-transparent mp-surface mp-shadow-sm mp-text placeholder:opacity-60"
-              />
+  const renderDropzone = (slot: 'before' | 'close', attachments: AttachmentMeta[], inputRef: React.RefObject<HTMLInputElement | null>, label: string, emptyHint: string) => (
+    <div className="space-y-3 pt-1">
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-xs font-medium mp-muted">{label}</span>
+        <button
+          type="button"
+          onClick={() => inputRef.current?.click()}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg mp-surface-2 hover:opacity-85 cursor-pointer"
+        >
+          <Upload className="w-3.5 h-3.5" />
+          <span>Add screenshot</span>
+        </button>
+        <input
+          ref={inputRef}
+          type="file"
+          accept="image/*"
+          multiple
+          className="hidden"
+          onChange={(e) => void handleImageFiles(e.target.files, slot)}
+        />
+      </div>
+
+      {uploadError && <p className="text-xs px-3 py-2 rounded-xl mp-red-bg">{uploadError}</p>}
+
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={() => inputRef.current?.click()}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            inputRef.current?.click();
+          }
+        }}
+        onDragEnter={(e) => handleDragOverSlot(e, slot)}
+        onDragOver={(e) => handleDragOverSlot(e, slot)}
+        onDragLeave={(e) => handleDragLeaveSlot(e, slot)}
+        onDrop={(e) => handleDropSlot(e, slot)}
+        className={`w-full rounded-2xl border border-dashed transition-all cursor-pointer flex items-center justify-center gap-3 ${
+          attachments.length === 0 ? 'py-7 px-6 flex-col' : 'py-3 px-4'
+        } ${dragSlot === slot ? 'mp-green-border scale-[1.004]' : 'mp-border hover:mp-green-border'}`}
+        style={{ backgroundColor: dragSlot === slot ? 'var(--mp-green-soft)' : 'var(--mp-surface)' }}
+      >
+        <ImageIcon className={`shrink-0 ${attachments.length === 0 ? 'w-5 h-5' : 'w-4 h-4'} ${dragSlot === slot ? 'mp-green' : 'mp-muted'}`} />
+        <div className={attachments.length === 0 ? 'text-center space-y-0.5' : 'text-xs'}>
+          <p className={`text-xs font-medium ${dragSlot === slot ? 'mp-green' : 'mp-text'}`}>
+            {uploadingSlot === slot
+              ? 'Uploading screenshot…'
+              : dragSlot === slot
+                ? 'Drop screenshot to attach'
+                : attachments.length === 0
+                  ? `Drag and drop ${slot === 'before' ? 'chart' : 'close'} screenshot here`
+                  : 'Drop more screenshots or click to browse'}
+          </p>
+          {attachments.length === 0 && <p className="text-[11px] mp-faint">{emptyHint}</p>}
+        </div>
+      </div>
+
+      {attachments.length > 0 && (
+        <div className={`grid grid-cols-1 ${slot === 'before' ? 'sm:grid-cols-2' : ''} gap-4`}>
+          {attachments.map((att) => (
+            <div key={att.id} className="mp-surface border mp-border rounded-2xl overflow-hidden mp-shadow-sm">
+              {imgUrls[att.id] ? (
+                <img
+                  src={imgUrls[att.id]}
+                  alt={att.name}
+                  className={`w-full ${slot === 'close' ? 'max-h-[460px] object-contain bg-black/5 dark:bg-black/30' : 'h-56 object-cover'}`}
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                <div className="w-full h-44 mp-surface-2 flex items-center justify-center text-xs mp-faint">
+                  Restoring screenshot from cloud…
+                </div>
+              )}
+              <div className="px-3.5 py-2.5 border-t mp-border-subtle flex items-center justify-between gap-2 text-xs">
+                <span className="truncate mp-muted">{att.name}</span>
+                <div className="flex items-center gap-1 shrink-0">
+                  {imgUrls[att.id] && (
+                    <a href={imgUrls[att.id]} download={att.name} className="p-1.5 rounded-lg hover:mp-surface-2 mp-muted">
+                      <Download className="w-3.5 h-3.5" />
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteAttachment(att)}
+                    className="p-1.5 rounded-lg hover:mp-surface-2 mp-red cursor-pointer"
+                    aria-label="Remove screenshot"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
             </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 
-            <div className="flex flex-wrap items-center gap-2.5">
-              <div className="inline-flex items-center p-1 rounded-full mp-surface-2 text-xs">
-                {(['All', 'Live', 'Demo'] as const).map((f) => {
-                  const count = f === 'All' ? entries.length : entries.filter((e) => e.accountType === f).length;
-                  return (
+  // ══════════════════════════════════════════════════════════════════════════
+  // RENDER SHELL: Collapsible OneNote Notebook Rail + Shelf OR Open Book
+  // ══════════════════════════════════════════════════════════════════════════
+  return (
+    <div className="h-full flex min-h-0 overflow-hidden">
+      {/* Desktop collapsible notebook sidebar */}
+      {sidebarOpen && (
+        <div className="hidden lg:flex h-full shrink-0">
+          <NotebookSidebar {...notebookSidebarProps} onCollapse={toggleSidebar} />
+        </div>
+      )}
+
+      {/* Mobile slide-out notebook drawer */}
+      {mobileNbOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden flex">
+          <div className="mp-drawer-enter h-full mp-shadow">
+            <NotebookSidebar {...notebookSidebarProps} onCollapse={() => setMobileNbOpen(false)} />
+          </div>
+          <div className="mp-backdrop-enter flex-1 bg-black/50" onClick={() => setMobileNbOpen(false)} />
+        </div>
+      )}
+
+      {/* Main Journal Canvas */}
+      <div className="flex-1 flex flex-col min-w-0 min-h-0">
+        {!selectedEntryId || !draft ? (
+          // ── VIEW 1: HARDCOVER BOOK SHELF ──────────────────────────────────
+          <div className="flex-1 overflow-y-auto mp-chart-bg px-5 md:px-9 py-7">
+            <div className="max-w-7xl mx-auto space-y-7">
+              {/* Warm, Welcoming Bookshelf Greeting & Daily Signature Quote */}
+              <div className="space-y-5 pb-5 border-b mp-border-subtle">
+                <div className="flex flex-wrap items-end justify-between gap-4">
+                  <div className="space-y-2 max-w-2xl">
+                    <div className="flex items-center gap-2.5">
+                      {!sidebarOpen && (
+                        <button
+                          type="button"
+                          onClick={toggleSidebar}
+                          className="hidden lg:inline-flex p-1.5 rounded-lg mp-surface-2 mp-muted hover:mp-text cursor-pointer"
+                          title="Show notebooks"
+                          aria-label="Show notebooks"
+                        >
+                          <PanelLeftOpen className="w-4 h-4" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setMobileNbOpen(true)}
+                        className="lg:hidden inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg mp-surface-2 mp-muted hover:mp-text cursor-pointer"
+                      >
+                        <PanelLeftOpen className="w-3.5 h-3.5" />
+                        <span>Notebooks</span>
+                      </button>
+                      <h1 className="text-2xl md:text-3xl font-semibold mp-text">
+                        {scope.kind === 'all' ? `${getGreeting()}, ${traderName}` : scopeHeading}
+                      </h1>
+                    </div>
+                    <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                      <p className="font-signature text-xl md:text-2xl mp-green leading-snug">
+                        &ldquo;{dailyQuote.text}&rdquo;
+                      </p>
+                      <span className="font-hand text-base mp-muted">— {dailyQuote.author}</span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row lg:flex-col items-stretch sm:items-center lg:items-end gap-3">
+                    <StreakPetWidget
+                      uid={user?.uid}
+                      entryDates={entries.map((e) => e.date).filter(Boolean)}
+                      variant="card"
+                    />
+                    <div className="flex flex-wrap items-center gap-2 justify-end">
+                      {entries.length === 0 && (
+                        <button
+                          type="button"
+                          onClick={loadStarterWorkspace}
+                          className="px-4 py-2 text-xs font-medium rounded-xl mp-surface-2 hover:opacity-85 cursor-pointer whitespace-nowrap"
+                        >
+                          Load starter books
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={creatingBook}
+                        onClick={() => handleCreateBook('trade', 'Demo')}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl mp-surface-2 hover:opacity-85 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>{creatingBook ? 'Creating…' : 'New Demo'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={creatingBook}
+                        onClick={() => handleCreateBook('trade', 'Live')}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl mp-shadow-sm cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                        style={{ backgroundColor: 'var(--mp-green)', color: '#fff' }}
+                      >
+                        <Plus className="w-4 h-4" />
+                        <span>{creatingBook ? 'Creating…' : 'New Live'}</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Gentle Weekly Rhythm & Progress Whisper Strip */}
+                <div className="flex flex-wrap items-center justify-between gap-4 pt-1 text-xs">
+                  <p className="mp-muted">
+                    <span className="mp-text font-medium tabular-nums">{shelfStats.total}</span>{' '}
+                    {shelfStats.total === 1 ? 'book' : 'books'}
+                    {shelfStats.streak > 0 && (
+                      <>
+                        <span className="mx-2 opacity-35">·</span>
+                        <span className="mp-green font-medium tabular-nums">{shelfStats.streak}-day writing streak</span>
+                      </>
+                    )}
+                    {shelfStats.thisWeekCount > 0 && (
+                      <>
+                        <span className="mx-2 opacity-35">·</span>
+                        <span className="tabular-nums">{shelfStats.thisWeekCount} logged this week</span>
+                      </>
+                    )}
+                    {shelfStats.adherencePct !== null && (
+                      <>
+                        <span className="mx-2 opacity-35">·</span>
+                        <span className="tabular-nums">{shelfStats.adherencePct}% plan adherence</span>
+                      </>
+                    )}
+                  </p>
+
+                  <div className="flex items-center gap-1.5" aria-label="This week's journaling rhythm">
+                    <span className="text-[11px] mp-faint mr-1">This week</span>
+                    {shelfStats.weekDays.map((d) => (
+                      <div
+                        key={d.iso}
+                        title={`${d.iso}${d.active ? ' — logged' : ''}`}
+                        className={`w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-medium transition-colors ${
+                          d.active
+                            ? 'text-white font-semibold'
+                            : d.isToday
+                              ? 'mp-surface border mp-green-border mp-green font-semibold'
+                              : 'mp-surface-2 mp-faint'
+                        }`}
+                        style={d.active ? { backgroundColor: 'var(--mp-green)' } : undefined}
+                      >
+                        {d.label}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Search & Filter Controls */}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="relative flex-1 min-w-[210px] max-w-md">
+                  <Search className="w-4 h-4 mp-faint absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search pairs, dates, notes, transcripts…"
+                    className="w-full pl-10 pr-4 py-2 text-xs rounded-xl border border-transparent mp-surface mp-shadow-sm mp-text"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="inline-flex items-center p-1 rounded-xl mp-surface-2 text-xs">
+                    {(['All', 'Live', 'Demo'] as const).map((f) => {
+                      const count = f === 'All' ? entries.length : entries.filter((e) => e.accountType === f).length;
+                      return (
+                        <button
+                          key={f}
+                          type="button"
+                          onClick={() => setFilterAccount(f)}
+                          className={`px-3 py-1 rounded-lg font-medium cursor-pointer transition-all whitespace-nowrap tabular-nums ${
+                            filterAccount === f
+                              ? f === 'Live'
+                                ? 'mp-green-bg mp-shadow-sm'
+                                : 'mp-surface mp-text mp-shadow-sm'
+                              : 'mp-muted hover:mp-text'
+                          }`}
+                        >
+                          {f} ({count})
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <select
+                    value={filterType}
+                    onChange={(e) => setFilterType(e.target.value as 'All' | EntryType)}
+                    aria-label="Filter journal type"
+                    className="text-xs px-3 py-2 rounded-xl border border-transparent mp-surface mp-shadow-sm mp-text"
+                  >
+                    <option value="All">All types</option>
+                    <option value="trade">Trades</option>
+                    <option value="reflection">Reflections</option>
+                    <option value="voice">Voice notes</option>
+                    <option value="note">Notes</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Hardcover Book Grid */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 pb-8">
+                {/* Create New Book Cover */}
+                <div className="relative aspect-[3/4] rounded-2xl border border-dashed mp-green-border mp-surface p-6 flex flex-col items-center justify-center text-center gap-4 mp-shadow-sm">
+                  <div
+                    className="w-11 h-11 rounded-xl flex items-center justify-center"
+                    style={{ backgroundColor: 'var(--mp-green-soft)', color: 'var(--mp-green)' }}
+                  >
+                    <Plus className="w-5 h-5" />
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-base font-semibold mp-text">Open a fresh book</p>
+                    <p className="text-xs mp-muted leading-relaxed max-w-[200px]">
+                      Fast pair picker, checklist, voice note, and screenshots inside.
+                    </p>
+                  </div>
+                  <div className="w-full max-w-[200px] space-y-2">
                     <button
-                      key={f}
                       type="button"
-                      onClick={() => setFilterAccount(f)}
-                      className={`px-3.5 py-1 rounded-full font-medium cursor-pointer transition-all whitespace-nowrap tabular-nums ${
-                        filterAccount === f
-                          ? f === 'Live'
-                            ? 'mp-green-bg mp-shadow-sm'
-                            : 'mp-surface mp-text mp-shadow-sm'
-                          : 'mp-muted hover:mp-text'
-                      }`}
+                      disabled={creatingBook}
+                      onClick={() => handleCreateBook('trade', 'Live')}
+                      className="w-full py-2.5 px-4 rounded-xl text-xs font-semibold mp-shadow-sm hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                      style={{ backgroundColor: 'var(--mp-green)', color: '#fff' }}
                     >
-                      {f} ({count})
+                      New Live trade
                     </button>
+                    <button
+                      type="button"
+                      disabled={creatingBook}
+                      onClick={() => handleCreateBook('trade', 'Demo')}
+                      className="w-full py-2.5 px-4 rounded-xl text-xs font-semibold mp-surface-2 hover:opacity-85 disabled:opacity-50 cursor-pointer"
+                    >
+                      New Demo trade
+                    </button>
+                  </div>
+                  <p className="text-[11px] font-mono mp-faint">{todayISO()}</p>
+                </div>
+
+                {/* 12 Unique Cinematic Motivational Hardcover Books (Dark Cinematic / Light Editorial) */}
+                {filteredBooks.map((book, idx) => {
+                  const { day, monthYear } = parseCoverDate(book.date);
+                  const status = getOutcomeLabel(book);
+                  const coverArt = getMotivatingCover(book.id, coverArtOverrides, coverIndexMap[book.id] ?? idx);
+                  const pal = isLightTheme ? coverArt.light : coverArt.dark;
+                  const completion = computeCompletion(book);
+                  const net =
+                    book.entryType === 'trade' && book.realisedPnL !== null && book.realisedPnL !== undefined
+                      ? netRealised(book)
+                      : null;
+                  const voiceCount = (book.voiceNotesMeta || []).length;
+                  const shotCount = (book.attachmentsMeta || []).length;
+
+                  return (
+                    <div
+                      key={book.id}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => openBookWithAnimation(book)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          openBookWithAnimation(book);
+                        }
+                      }}
+                      style={{
+                        borderColor: pal.border,
+                        '--mp-i': idx + 1,
+                      } as CSSProperties}
+                      className="mp-stagger mp-book-card group relative aspect-[3/4] rounded-2xl border text-left overflow-hidden mp-shadow cursor-pointer"
+                    >
+                      <BookCoverFace
+                        cover={coverArt}
+                        themeMode={theme}
+                        compact
+                        dateDay={day}
+                        dateMonthYear={monthYear}
+                        metaLabel={book.instrument || book.accountType}
+                        topRight={
+                          <button
+                            type="button"
+                            onClick={(e) => void toggleFavoriteBook(e, book)}
+                            aria-label={book.isFavorite ? 'Remove from favourites' : 'Add to favourites'}
+                            className={`p-0.5 rounded-md transition-opacity cursor-pointer ${
+                              book.isFavorite ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                            }`}
+                            style={{ color: book.isFavorite ? pal.accent : isLightTheme ? pal.inkMuted : '#f9f8f5' }}
+                          >
+                            <Star className="w-3.5 h-3.5" fill={book.isFavorite ? 'currentColor' : 'none'} />
+                          </button>
+                        }
+                        bottomFooter={
+                          <div className="flex items-center justify-between gap-2">
+                            <div
+                              className="flex items-center gap-1"
+                              title={`${completion.done} of 5 chapters filled (${getProgressEncouragement(completion.pct)})`}
+                            >
+                              {(['before', 'checklist', 'during', 'after', 'voice'] as ChapterKey[]).map((ck) => (
+                                <span
+                                  key={ck}
+                                  className="w-1.5 h-1.5 rounded-full transition-colors"
+                                  style={{
+                                    backgroundColor: completion.chapters[ck] ? pal.accent : pal.dotEmpty,
+                                  }}
+                                />
+                              ))}
+                              <span className="ml-1 text-[10px]">{completion.pct}%</span>
+                            </div>
+                            <div className="flex items-center gap-1.5 truncate">
+                              {net !== null && book.outcome !== 'Open' ? (
+                                <span
+                                  className="font-semibold"
+                                  style={{
+                                    color:
+                                      net > 0
+                                        ? pal.statusWin
+                                        : net < 0
+                                          ? pal.statusLoss
+                                          : undefined,
+                                  }}
+                                >
+                                  {formatMoney(net, currency)}
+                                </span>
+                              ) : (
+                                <span
+                                  className="truncate"
+                                  style={{
+                                    color:
+                                      status.tone === 'win'
+                                        ? pal.statusWin
+                                        : status.tone === 'loss'
+                                          ? pal.statusLoss
+                                          : undefined,
+                                  }}
+                                >
+                                  {status.label}
+                                </span>
+                              )}
+                              {voiceCount > 0 && (
+                                <span className="inline-flex items-center gap-0.5 opacity-80">
+                                  <Mic className="w-2.5 h-2.5" />
+                                  {voiceCount}
+                                </span>
+                              )}
+                              {shotCount > 0 && (
+                                <span className="inline-flex items-center gap-0.5 opacity-80">
+                                  <ImageIcon className="w-2.5 h-2.5" />
+                                  {shotCount}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        }
+                      />
+                    </div>
                   );
                 })}
               </div>
 
-              <select
-                value={filterType}
-                onChange={(e) => setFilterType(e.target.value as 'All' | EntryType)}
-                aria-label="Filter journal type"
-                className="text-xs px-3.5 py-2 rounded-full border border-transparent mp-surface mp-shadow-sm mp-text"
-              >
-                <option value="All">All books</option>
-                <option value="trade">Trade books</option>
-                <option value="reflection">Reflections</option>
-                <option value="voice">Voice journals</option>
-                <option value="note">Notes</option>
-              </select>
-
-              {notebooks.length > 1 && (
-                <select
-                  value={filterNotebookId}
-                  onChange={(e) => setFilterNotebookId(e.target.value)}
-                  aria-label="Filter by collection"
-                  className="text-xs px-3.5 py-2 rounded-full border border-transparent mp-surface mp-shadow-sm mp-text"
-                >
-                  <option value="All">All collections</option>
-                  {notebooks.map((nb) => (
-                    <option key={nb.id} value={nb.id}>
-                      {nb.title}
-                    </option>
-                  ))}
-                </select>
-              )}
-            </div>
-          </div>
-
-          {/* Big Book-Cover Grid */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6 pb-8">
-            {/* First Cover: Add New Live or Demo Journal Book */}
-            <div className="relative aspect-[3/4] rounded-2xl border border-dashed mp-green-border mp-surface p-7 flex flex-col items-center justify-center text-center gap-4 mp-shadow-sm">
-              <div
-                className="w-12 h-12 rounded-2xl flex items-center justify-center"
-                style={{ backgroundColor: 'var(--mp-green-soft)', color: 'var(--mp-green)' }}
-              >
-                <Plus className="w-6 h-6" />
-              </div>
-              <div className="space-y-1.5">
-                <p className="text-base font-semibold mp-text">New journal book</p>
-                <p className="text-xs mp-muted leading-relaxed max-w-[210px]">
-                  Choose whether this trade book belongs to your Live or Demo account.
-                </p>
-              </div>
-              <div className="w-full max-w-[210px] space-y-2 pt-1">
-                <button
-                  type="button"
-                  disabled={creatingBook}
-                  onClick={() => handleCreateBook('trade', 'Live')}
-                  className="w-full py-2.5 px-4 rounded-xl text-xs font-semibold mp-shadow-sm hover:opacity-90 disabled:opacity-50 cursor-pointer"
-                  style={{ backgroundColor: 'var(--mp-green)', color: '#ffffff' }}
-                >
-                  New Live book
-                </button>
-                <button
-                  type="button"
-                  disabled={creatingBook}
-                  onClick={() => handleCreateBook('trade', 'Demo')}
-                  className="w-full py-2.5 px-4 rounded-xl text-xs font-semibold mp-surface-2 hover:opacity-85 disabled:opacity-50 cursor-pointer"
-                >
-                  New Demo book
-                </button>
-              </div>
-              <p className="text-xs font-mono mp-faint mt-1">{todayISO()}</p>
-            </div>
-
-            {/* Existing Journal Books as Large Colored Hardcover Date Covers */}
-            {filteredBooks.map((book, idx) => {
-              const { day, monthYear, weekday } = parseCoverDate(book.date);
-              const status = getOutcomeLabel(book);
-              const cover = getBookCover(book.id, coverOverrides, book.coverColor);
-              const net = book.entryType === 'trade' && book.realisedPnL !== null && book.realisedPnL !== undefined
-                ? netRealised(book)
-                : null;
-              const chkItems = book.checklistSnapshot?.items || [];
-              const chkDone = chkItems.filter((i) => i.checked).length;
-              const voiceCount = (book.voiceNotesMeta || []).length;
-              const shotCount = (book.attachmentsMeta || []).length;
-
-              return (
-                <button
-                  key={book.id}
-                  type="button"
-                  onClick={() => openBookWithAnimation(book)}
-                  style={{
-                    background: `linear-gradient(155deg, ${cover.bgFrom} 0%, ${cover.bgTo} 100%)`,
-                    color: '#f5f6f7',
-                    '--mp-i': idx + 1,
-                  } as CSSProperties}
-                  className="mp-stagger mp-book-card group relative aspect-[3/4] rounded-2xl border border-white/10 text-left overflow-hidden flex flex-col justify-between mp-shadow cursor-pointer"
-                >
-                  {/* Realistic cloth-bound left spine seam */}
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-y-0 left-0 w-5 bg-gradient-to-r from-black/45 via-black/15 to-transparent"
-                  />
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-y-0 left-4 w-px bg-white/12"
-                  />
-                  {/* Subtle embossed inner hardcover frame */}
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-2.5 left-6 rounded-xl border border-white/[0.11]"
-                  />
-                  {/* Gentle top cloth sheen */}
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-white/[0.08] to-transparent"
-                  />
-
-                  {/* Cover Header Metadata */}
-                  <div className="relative pl-9 pr-6 pt-6 flex items-start justify-between gap-3">
-                    <div className="text-xs font-mono text-white/75 truncate">
-                      <span
-                        className="font-semibold"
-                        style={{
-                          color: book.accountType === 'Live' ? '#6ee7b7' : 'rgba(245, 246, 247, 0.85)',
-                        }}
-                      >
-                        {book.accountType.toUpperCase()}
-                      </span>
-                      {book.instrument && (
-                        <>
-                          <span className="mx-1.5 opacity-45">·</span>
-                          <span className="text-white font-medium">{book.instrument}</span>
-                        </>
-                      )}
-                      {book.direction && book.direction !== 'N/A' && (
-                        <>
-                          <span className="mx-1.5 opacity-45">·</span>
-                          <span>{book.direction}</span>
-                        </>
-                      )}
-                    </div>
-                    <span
-                      className="text-xs font-mono font-medium shrink-0"
-                      style={{
-                        color:
-                          status.tone === 'win'
-                            ? '#6ee7b7'
-                            : status.tone === 'loss'
-                              ? '#fda4af'
-                              : 'rgba(245, 246, 247, 0.72)',
-                      }}
-                    >
-                      {status.label}
-                    </span>
-                  </div>
-
-                  {/* Centerpiece: Big Embossed Cover Date */}
-                  <div className="relative pl-9 pr-6 py-4 space-y-2">
-                    {weekday && (
-                      <p className="text-xs font-mono" style={{ color: cover.accent }}>
-                        {weekday}
-                      </p>
-                    )}
-                    <p className="text-6xl xl:text-7xl font-semibold tracking-tight leading-none tabular-nums text-white group-hover:translate-x-0.5 transition-transform duration-200">
-                      {day}
-                    </p>
-                    <p className="text-base font-medium text-white/75">{monthYear}</p>
-
-                    {net !== null && book.outcome !== 'Open' && (
-                      <p
-                        className="text-lg font-mono font-semibold tabular-nums pt-2"
-                        style={{
-                          color: net > 0 ? '#6ee7b7' : net < 0 ? '#fda4af' : '#f5f6f7',
-                        }}
-                      >
-                        {formatMoney(net, currency)}
-                      </p>
-                    )}
-                  </div>
-
-                  {/* Cover Footer: Title, Owner Name & quiet chapter summary */}
-                  <div className="relative pl-9 pr-6 pb-6 pt-4 border-t border-white/12 space-y-2">
-                    <p className="text-sm font-semibold text-white line-clamp-2 leading-snug">
-                      {book.title}
-                    </p>
-                    <p className="text-[11px] font-mono text-white/60 truncate">
-                      {traderName}
-                    </p>
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-white/65 font-mono tabular-nums pt-0.5">
-                      {chkItems.length > 0 && (
-                        <span>
-                          {chkDone}/{chkItems.length} checks
-                        </span>
-                      )}
-                      {voiceCount > 0 && (
-                        <span className="inline-flex items-center gap-1">
-                          <Mic className="w-3 h-3" />
-                          {voiceCount}
-                        </span>
-                      )}
-                      {shotCount > 0 && (
-                        <span className="inline-flex items-center gap-1">
-                          <ImageIcon className="w-3 h-3" />
-                          {shotCount}
-                        </span>
-                      )}
-                      {book.ruleAdherence && book.ruleAdherence !== 'Unrated' && (
-                        <span
-                          style={{
-                            color:
-                              book.ruleAdherence === 'Followed'
-                                ? '#6ee7b7'
-                                : book.ruleAdherence === 'Rule Break'
-                                  ? '#fda4af'
-                                  : 'rgba(245, 246, 247, 0.78)',
-                          }}
-                        >
-                          {book.ruleAdherence}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-
-          {filteredBooks.length === 0 && entries.length > 0 && (
-            <div className="p-10 rounded-2xl mp-surface border mp-border text-center space-y-2">
-              <p className="text-sm font-medium mp-text">No journal books match your filter.</p>
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchQuery('');
-                  setFilterAccount('All');
-                  setFilterType('All');
-                  setFilterNotebookId('All');
-                }}
-                className="text-xs mp-green underline cursor-pointer"
-              >
-                Reset filters
-              </button>
-            </div>
-          )}
-
-          {/* Subtle quick option to start an emotional reflection or voice book */}
-          <div className="flex flex-wrap items-center justify-center gap-4 pt-2 pb-4 border-t mp-border-subtle text-xs mp-muted">
-            <span>Or create a focused book:</span>
-            <button
-              type="button"
-              onClick={() => handleCreateBook('reflection')}
-              className="hover:mp-green underline cursor-pointer"
-            >
-              Emotional reflection
-            </button>
-            <span aria-hidden="true" className="opacity-30">·</span>
-            <button
-              type="button"
-              onClick={() => handleCreateBook('voice')}
-              className="hover:mp-green underline cursor-pointer"
-            >
-              Voice journal
-            </button>
-            <span aria-hidden="true" className="opacity-30">·</span>
-            <button
-              type="button"
-              onClick={() => handleCreateBook('note')}
-              className="hover:mp-green underline cursor-pointer"
-            >
-              Market note
-            </button>
-          </div>
-        </div>
-        {openingBook && (
-          <BookOpenOverlay
-            book={openingBook}
-            onRevealUnderlying={handleRevealOpeningBook}
-            onComplete={handleFinishOpeningBook}
-          />
-        )}
-      </div>
-    );
-  }
-
-  // ══════════════════════════════════════════════════════════════════════════
-  // VIEW 2 — INSIDE THE OPEN JOURNAL BOOK
-  // Sequential Chapters:
-  //   01. Before Entry (Why It's an Area of Interest)
-  //   02. Entry & Confirmations (Tickable Checklist)
-  //   03. Close & Final Screenshot (Why Closed)
-  //   04. Emotional Stats, Emotional Journals & Voice Notes
-  // ══════════════════════════════════════════════════════════════════════════
-  const { day: bookDay, monthYear: bookMonthYear } = parseCoverDate(draft.date);
-  const netOutcome = draft.entryType === 'trade' && draft.realisedPnL !== null && draft.realisedPnL !== undefined
-    ? netRealised(draft)
-    : null;
-
-  return (
-    <div className="h-full flex flex-col min-h-0 mp-bg">
-      {/* Calm Sticky Book Top Bar */}
-      <div className="border-b mp-border-subtle mp-surface px-5 md:px-10 py-3.5 shrink-0 space-y-3">
-        <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0 flex-1">
-            <button
-              type="button"
-              onClick={handleBackToShelf}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-full mp-surface-2 hover:opacity-85 cursor-pointer shrink-0 whitespace-nowrap"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Library</span>
-            </button>
-            <input
-              value={draft.title}
-              onChange={(e) => patchDraft({ title: e.target.value })}
-              className="text-base md:text-xl font-semibold bg-transparent border-0 focus:outline-none w-full min-w-0 mp-text"
-              placeholder="Book title…"
-            />
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <span className="text-xs font-mono mp-faint hidden sm:inline mr-1">
-              {syncState === 'saving' ? 'Saving…' : dirty ? 'Unsaved' : syncState === 'saved' ? 'Saved' : 'Synced'}
-            </span>
-            <button
-              type="button"
-              onClick={() => flushSave(draft)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-full mp-shadow-sm cursor-pointer whitespace-nowrap"
-              style={{ backgroundColor: 'var(--mp-green)', color: '#fff' }}
-            >
-              <Save className="w-3.5 h-3.5" />
-              <span>Save</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                deleteEntry(draft.id).then(() => setSelectedEntryId(null));
-              }}
-              className="p-2 rounded-full mp-muted hover:mp-surface-2 hover:mp-red cursor-pointer transition-colors"
-              title="Delete journal book"
-              aria-label="Delete journal book"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </div>
-
-        {/* Chapter Jump Bar & Secondary Review/Audit Tabs */}
-        <div className="max-w-5xl mx-auto flex items-center justify-between gap-4 overflow-x-auto pt-1">
-          <div className="flex items-center gap-5 shrink-0">
-            <button
-              type="button"
-              onClick={() => scrollToChapter(chapterBeforeRef.current)}
-              className={`pb-1.5 text-xs font-medium border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
-                bookTab === 'book' ? 'mp-green border-[var(--mp-green)]' : 'mp-muted border-transparent hover:mp-text'
-              }`}
-            >
-              01. Before Entry
-            </button>
-            <button
-              type="button"
-              onClick={() => scrollToChapter(chapterEntryRef.current)}
-              className="pb-1.5 text-xs font-medium mp-muted border-b-2 border-transparent hover:mp-text transition-colors whitespace-nowrap cursor-pointer"
-            >
-              02. Confirmations ({checklistStats.checked}/{checklistStats.total})
-            </button>
-            <button
-              type="button"
-              onClick={() => scrollToChapter(chapterCloseRef.current)}
-              className="pb-1.5 text-xs font-medium mp-muted border-b-2 border-transparent hover:mp-text transition-colors whitespace-nowrap cursor-pointer"
-            >
-              03. Close &amp; Screenshot
-            </button>
-            <button
-              type="button"
-              onClick={() => scrollToChapter(chapterEmotionRef.current)}
-              className="pb-1.5 text-xs font-medium mp-muted border-b-2 border-transparent hover:mp-text transition-colors whitespace-nowrap cursor-pointer"
-            >
-              04. Emotions &amp; Voice
-            </button>
-          </div>
-
-          <div className="flex items-center gap-4 shrink-0 border-l mp-border-subtle pl-4">
-            <button
-              type="button"
-              onClick={() => setBookTab('review')}
-              className={`inline-flex items-center gap-1.5 pb-1.5 text-xs font-medium border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
-                bookTab === 'review' ? 'mp-green border-[var(--mp-green)]' : 'mp-muted border-transparent hover:mp-text'
-              }`}
-            >
-              <MessageSquare className="w-3.5 h-3.5" />
-              <span>AI Coach{entryReviews.length > 0 ? ` (${entryReviews.length})` : ''}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setBookTab('history')}
-              className={`inline-flex items-center gap-1.5 pb-1.5 text-xs font-medium border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
-                bookTab === 'history' ? 'mp-green border-[var(--mp-green)]' : 'mp-muted border-transparent hover:mp-text'
-              }`}
-            >
-              <History className="w-3.5 h-3.5" />
-              <span>Audit</span>
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* Scrollable Inside-Book Pages */}
-      <div className="flex-1 overflow-y-auto px-5 md:px-10 py-8">
-        <div key={bookTab} className="max-w-4xl mx-auto space-y-10 pb-16 mp-panel-enter">
-          {bookTab === 'book' && (
-            <>
-              {/* ── Book Cover Opening Spread: Date, Pair, Account, Profit / Loss ── */}
-              <section className="mp-surface border mp-border rounded-2xl overflow-hidden mp-shadow-sm">
-                <div
-                  aria-hidden="true"
-                  className="h-2 w-full"
-                  style={{
-                    background: `linear-gradient(90deg, ${getBookCover(draft.id, coverOverrides, draft.coverColor).bgFrom} 0%, ${getBookCover(draft.id, coverOverrides, draft.coverColor).swatch} 100%)`,
-                  }}
-                />
-                <div className="p-6 md:p-8 space-y-6">
-                <div className="flex flex-wrap items-start justify-between gap-6 pb-5 border-b mp-border-subtle">
-                  <div className="flex items-baseline gap-4">
-                    <span className="text-4xl md:text-5xl font-semibold tracking-tight tabular-nums leading-none mp-text">
-                      {bookDay}
-                    </span>
-                    <div className="space-y-0.5">
-                      <p className="text-sm font-medium mp-muted">
-                        {bookMonthYear}
-                        <span className="mx-1.5 opacity-40">·</span>
-                        <span className="mp-text">{traderName}</span>
-                      </p>
-                      <div className="flex flex-wrap items-center gap-2 text-xs font-mono mp-faint">
-                        <input
-                          type="date"
-                          value={draft.date}
-                          onChange={(e) => patchDraft({ date: e.target.value })}
-                          className="bg-transparent border-b mp-border py-0.5 mp-muted"
-                        />
-                        <input
-                          type="time"
-                          value={draft.time || ''}
-                          onChange={(e) => patchDraft({ time: e.target.value })}
-                          className="bg-transparent border-b mp-border py-0.5 mp-muted"
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-3">
-                    {/* Live / Demo auditable toggle */}
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs mp-muted">Account</span>
-                      <div className="inline-flex items-center p-1 rounded-full mp-surface-2">
-                        {(['Live', 'Demo'] as AccountType[]).map((at) => {
-                          const active = draft.accountType === at;
-                          return (
-                            <button
-                              key={at}
-                              type="button"
-                              onClick={() => {
-                                if (at !== draft.accountType) {
-                                  setAcctChangeTarget(at);
-                                  setAcctChangeReason('');
-                                }
-                              }}
-                              className={`px-3.5 py-1 text-xs font-mono font-medium rounded-full transition-all cursor-pointer ${
-                                active
-                                  ? at === 'Live'
-                                    ? 'mp-green-bg mp-shadow-sm'
-                                    : 'mp-surface mp-text mp-shadow-sm'
-                                  : 'mp-faint hover:mp-text'
-                              }`}
-                            >
-                              {at}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {netOutcome !== null && (
-                      <div className="text-right">
-                        <p
-                          className={`text-xl font-mono font-semibold tabular-nums ${
-                            netOutcome > 0 ? 'mp-green' : netOutcome < 0 ? 'mp-red' : 'mp-text'
-                          }`}
-                        >
-                          {formatMoney(netOutcome, currency)}
-                        </p>
-                        <p className="text-[11px] mp-faint font-mono">Net realised</p>
-                      </div>
-                    )}
-                  </div>
+              {filteredBooks.length === 0 && (
+                <div className="p-10 rounded-2xl mp-surface border mp-border text-center space-y-2">
+                  <p className="text-sm font-medium mp-text">
+                    {scope.kind === 'favorites'
+                      ? 'No favourite books yet — click the star on any cover to pin it here.'
+                      : scope.kind === 'recent'
+                        ? 'Open a book to see your recently visited pages here.'
+                        : 'No journal books match this view.'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setFilterAccount('All');
+                      setFilterType('All');
+                      setScope({ kind: 'all' });
+                    }}
+                    className="text-xs mp-green underline cursor-pointer"
+                  >
+                    Show all books
+                  </button>
                 </div>
+              )}
 
-                {/* Auditable Live/Demo confirmation bar */}
-                {acctChangeTarget && (
-                  <div className="p-4 rounded-2xl mp-surface-2 flex flex-wrap items-center gap-3 text-xs">
-                    <span className="mp-text">
-                      Change classification from <strong>{draft.accountType}</strong> to <strong>{acctChangeTarget}</strong>?
-                      This is recorded in the audit trail.
-                    </span>
-                    <input
-                      value={acctChangeReason}
-                      onChange={(e) => setAcctChangeReason(e.target.value)}
-                      placeholder="Reason for change…"
-                      className="flex-1 min-w-[160px] px-3 py-1.5 rounded-xl border border-transparent mp-surface mp-text"
-                    />
-                    <div className="flex items-center gap-2">
+              {/* Focused Entry Types */}
+              <div className="flex flex-wrap items-center justify-center gap-4 pt-3 pb-4 border-t mp-border-subtle text-xs mp-muted">
+                <span>Or start a focused page:</span>
+                <button type="button" onClick={() => handleCreateBook('reflection')} className="hover:mp-green underline cursor-pointer">
+                  Reflection
+                </button>
+                <span aria-hidden="true" className="opacity-30">·</span>
+                <button type="button" onClick={() => handleCreateBook('voice')} className="hover:mp-green underline cursor-pointer">
+                  Voice journal
+                </button>
+                <span aria-hidden="true" className="opacity-30">·</span>
+                <button type="button" onClick={() => handleCreateBook('note')} className="hover:mp-green underline cursor-pointer">
+                  Strategy / Market note
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : (
+          // ── VIEW 2: INSIDE THE OPEN JOURNAL BOOK ──────────────────────────
+          (() => {
+            const { day: bookDay, monthYear: bookMonthYear } = parseCoverDate(draft.date);
+            const cover = getBookCover(draft.id, coverOverrides, draft.coverColor);
+            const bookQuote = getQuoteForBook(draft.id, quoteOffsets[draft.id] || 0);
+            const completion = computeCompletion(draft);
+            const netOutcome =
+              draft.entryType === 'trade' && draft.realisedPnL !== null && draft.realisedPnL !== undefined
+                ? netRealised(draft)
+                : null;
+            const currentNb = notebooks.find((n) => n.id === draft.notebookId);
+            const currentSec = sections.find((s) => s.id === draft.sectionId);
+
+            return (
+              <div className="flex-1 flex flex-col min-h-0 mp-bg">
+                {/* Calm Top Bar */}
+                <div className="border-b mp-border-subtle mp-surface px-4 md:px-8 py-3 shrink-0 space-y-2.5">
+                  <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                      {!sidebarOpen && (
+                        <button
+                          type="button"
+                          onClick={toggleSidebar}
+                          className="hidden lg:inline-flex p-1.5 rounded-lg mp-surface-2 mp-muted hover:mp-text cursor-pointer shrink-0"
+                          title="Show notebooks"
+                          aria-label="Show notebooks"
+                        >
+                          <PanelLeftOpen className="w-4 h-4" />
+                        </button>
+                      )}
                       <button
                         type="button"
-                        onClick={() => setAcctChangeTarget(null)}
-                        className="px-2.5 py-1 mp-muted cursor-pointer"
+                        onClick={() => setMobileNbOpen(true)}
+                        className="lg:hidden p-1.5 rounded-lg mp-surface-2 mp-muted hover:mp-text cursor-pointer shrink-0"
+                        aria-label="Open notebooks"
                       >
-                        Cancel
+                        <PanelLeftOpen className="w-4 h-4" />
                       </button>
                       <button
                         type="button"
-                        onClick={handleConfirmAccountChange}
-                        className="px-3.5 py-1.5 rounded-full font-medium cursor-pointer"
+                        onClick={handleBackToShelf}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg mp-surface-2 hover:opacity-85 cursor-pointer shrink-0 whitespace-nowrap"
+                      >
+                        <ArrowLeft className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">Library</span>
+                      </button>
+                      <input
+                        value={draft.title}
+                        onChange={(e) => patchDraft({ title: e.target.value })}
+                        className="text-base md:text-lg font-semibold bg-transparent border-0 focus:outline-none w-full min-w-0 mp-text"
+                        placeholder="Journal title…"
+                      />
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="text-[11px] font-mono mp-faint hidden md:inline mr-1">
+                        {syncState === 'saving' ? 'Saving…' : dirty ? 'Unsaved' : 'Saved'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={(e) => void toggleFavoriteBook(e, draft)}
+                        className={`p-2 rounded-lg hover:mp-surface-2 cursor-pointer transition-colors ${
+                          draft.isFavorite ? 'text-amber-400' : 'mp-muted'
+                        }`}
+                        title={draft.isFavorite ? 'Remove favourite' : 'Mark as favourite'}
+                        aria-label={draft.isFavorite ? 'Remove favourite' : 'Mark as favourite'}
+                      >
+                        <Star className="w-4 h-4" fill={draft.isFavorite ? 'currentColor' : 'none'} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowOrganizeMenu((v) => !v)}
+                        className="p-2 rounded-lg mp-muted hover:mp-surface-2 cursor-pointer"
+                        title="Move to notebook or section"
+                        aria-label="Organize page"
+                      >
+                        <FolderOpen className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => flushSave(draft)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg mp-shadow-sm cursor-pointer whitespace-nowrap"
                         style={{ backgroundColor: 'var(--mp-green)', color: '#fff' }}
                       >
-                        Confirm
+                        <Save className="w-3.5 h-3.5" />
+                        <span>Save</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => deleteEntry(draft.id).then(() => setSelectedEntryId(null))}
+                        className="p-2 rounded-lg mp-muted hover:mp-surface-2 hover:mp-red cursor-pointer"
+                        title="Delete book"
+                        aria-label="Delete book"
+                      >
+                        <Trash2 className="w-4 h-4" />
                       </button>
                     </div>
                   </div>
-                )}
 
-                {/* Core Trade Identity: Pair, Direction, Profit/Loss, Process */}
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
-                  <label className="space-y-1.5 text-xs">
-                    <span className="mp-muted">Pair / Instrument</span>
-                    <input
-                      value={draft.instrument || ''}
-                      onChange={(e) => patchDraft({ instrument: e.target.value.toUpperCase() })}
-                      placeholder="XAUUSD"
-                      className="w-full px-3 py-2 rounded-xl border border-transparent mp-surface-2 font-mono uppercase mp-text"
-                    />
-                  </label>
-                  <label className="space-y-1.5 text-xs">
-                    <span className="mp-muted">Direction</span>
-                    <select
-                      value={draft.direction || 'Long'}
-                      onChange={(e) => patchDraft({ direction: e.target.value as TradeDirection })}
-                      className="w-full px-3 py-2 rounded-xl border border-transparent mp-surface-2 mp-text"
-                    >
-                      <option value="Long">Long</option>
-                      <option value="Short">Short</option>
-                      <option value="N/A">N/A</option>
-                    </select>
-                  </label>
-                  <label className="space-y-1.5 text-xs">
-                    <span className="mp-muted">Result</span>
-                    <select
-                      value={draft.outcome || 'Open'}
-                      onChange={(e) => patchDraft({ outcome: e.target.value as TradeOutcome })}
-                      className="w-full px-3 py-2 rounded-xl border border-transparent mp-surface-2 mp-text"
-                    >
-                      <option value="Open">Open</option>
-                      <option value="Win">Profit (Win)</option>
-                      <option value="Loss">Loss</option>
-                      <option value="Breakeven">Breakeven</option>
-                      <option value="No Trade">No Trade</option>
-                    </select>
-                  </label>
-                  <label className="space-y-1.5 text-xs">
-                    <span className="mp-muted">Profit / Loss</span>
-                    <input
-                      type="number"
-                      step="0.01"
-                      value={draft.realisedPnL ?? ''}
-                      onChange={(e) =>
-                        patchDraft({ realisedPnL: e.target.value === '' ? null : Number(e.target.value) })
-                      }
-                      placeholder="0.00"
-                      className="w-full px-3 py-2 rounded-xl border border-transparent mp-surface-2 font-mono tabular-nums mp-text"
-                    />
-                  </label>
-                  <label className="space-y-1.5 text-xs">
-                    <span className="mp-muted">Risk (%)</span>
-                    <input
-                      type="number"
-                      step="0.1"
-                      value={draft.riskPercent ?? ''}
-                      onChange={(e) =>
-                        patchDraft({ riskPercent: e.target.value === '' ? null : Number(e.target.value) })
-                      }
-                      placeholder="1.0"
-                      className="w-full px-3 py-2 rounded-xl border border-transparent mp-surface-2 font-mono tabular-nums mp-text"
-                    />
-                  </label>
-                  <label className="space-y-1.5 text-xs">
-                    <span className="mp-muted">Achieved R</span>
-                    <input
-                      type="number"
-                      step="0.1"
-                      value={draft.achievedR ?? ''}
-                      onChange={(e) =>
-                        patchDraft({ achievedR: e.target.value === '' ? null : Number(e.target.value) })
-                      }
-                      placeholder="2.0"
-                      className="w-full px-3 py-2 rounded-xl border border-transparent mp-surface-2 font-mono tabular-nums mp-text"
-                    />
-                  </label>
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                  <label className="space-y-1.5 text-xs">
-                    <span className="mp-muted">Fees / Swaps</span>
-                    <input
-                      type="number"
-                      step="0.01"
-                      value={draft.feesSwaps ?? ''}
-                      onChange={(e) =>
-                        patchDraft({ feesSwaps: e.target.value === '' ? 0 : Number(e.target.value) })
-                      }
-                      placeholder="0.00"
-                      className="w-full px-3 py-2 rounded-xl border border-transparent mp-surface-2 font-mono tabular-nums mp-text"
-                    />
-                  </label>
-                  <label className="space-y-1.5 text-xs">
-                    <span className="mp-muted">Strategy</span>
-                    <input
-                      list="mp-book-strategies"
-                      value={draft.strategyName || ''}
-                      onChange={(e) => patchDraft({ strategyName: e.target.value })}
-                      placeholder="Setup name"
-                      className="w-full px-3 py-2 rounded-xl border border-transparent mp-surface-2 mp-text"
-                    />
-                    <datalist id="mp-book-strategies">
-                      {strategies.map((s) => (
-                        <option key={s.id} value={s.name} />
-                      ))}
-                    </datalist>
-                  </label>
-                  <label className="space-y-1.5 text-xs">
-                    <span className="mp-muted">Execution quality</span>
-                    <select
-                      value={draft.executionQuality || 'Unrated'}
-                      onChange={(e) => patchDraft({ executionQuality: e.target.value as ExecutionQuality })}
-                      className="w-full px-3 py-2 rounded-xl border border-transparent mp-surface-2 mp-text"
-                    >
-                      <option value="Unrated">Unrated</option>
-                      <option value="A">A — Disciplined</option>
-                      <option value="B">B — Solid</option>
-                      <option value="C">C — Compromised</option>
-                      <option value="D">D — Off-plan</option>
-                    </select>
-                  </label>
-                  <label className="space-y-1.5 text-xs">
-                    <span className="mp-muted">Rule adherence</span>
-                    <select
-                      value={draft.ruleAdherence || 'Unrated'}
-                      onChange={(e) => patchDraft({ ruleAdherence: e.target.value as RuleAdherence })}
-                      className="w-full px-3 py-2 rounded-xl border border-transparent mp-surface-2 mp-text"
-                    >
-                      <option value="Unrated">Unrated</option>
-                      <option value="Followed">Followed</option>
-                      <option value="Minor Deviation">Minor Deviation</option>
-                      <option value="Rule Break">Rule Break</option>
-                    </select>
-                  </label>
-                </div>
-
-                {sessions.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-4 text-xs pt-1">
-                    <label className="inline-flex items-center gap-2">
-                      <span className="mp-muted">Session:</span>
+                  {/* Move / Organise Bar */}
+                  {showOrganizeMenu && (
+                    <div className="max-w-5xl mx-auto p-3 rounded-xl mp-surface-2 flex flex-wrap items-center gap-3 text-xs">
+                      <span className="mp-muted font-medium">Location:</span>
                       <select
-                        value={draft.sessionId || ''}
-                        onChange={(e) => patchDraft({ sessionId: e.target.value })}
-                        className="px-3 py-1.5 rounded-xl border border-transparent mp-surface-2 mp-text"
+                        value={draft.notebookId}
+                        onChange={(e) => {
+                          const nbId = e.target.value;
+                          const firstSec = sections.find((s) => s.notebookId === nbId)?.id || draft.sectionId;
+                          patchDraft({ notebookId: nbId, sectionId: firstSec }, true);
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg mp-surface mp-text border border-transparent"
                       >
-                        <option value="">None</option>
-                        {sessions.map((s) => (
-                          <option key={s.id} value={s.id}>
-                            {s.name}
+                        {notebooks.map((n) => (
+                          <option key={n.id} value={n.id}>
+                            {n.title}
                           </option>
                         ))}
                       </select>
-                    </label>
-                  </div>
-                )}
-
-                {draft.outcome === 'Win' && draft.ruleAdherence === 'Rule Break' && (
-                  <div className="p-3.5 rounded-xl mp-red-bg text-xs">
-                    This trade closed in profit, yet rules were broken. Keep financial gain separate from execution quality.
-                  </div>
-                )}
-                {draft.outcome === 'Loss' && draft.ruleAdherence === 'Followed' && (
-                  <div className="p-3.5 rounded-xl mp-green-bg text-xs">
-                    Disciplined execution: You followed your plan on a valid losing trade. Process integrity held.
-                  </div>
-                )}
-
-                {/* Hardcover color selector for this journal book */}
-                <div className="pt-4 border-t mp-border-subtle flex flex-wrap items-center justify-between gap-3 text-xs">
-                  <span className="mp-faint">Book cover color</span>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {BOOK_COVERS.map((c) => {
-                      const active = getBookCover(draft.id, coverOverrides, draft.coverColor).id === c.id;
-                      return (
-                        <button
-                          key={c.id}
-                          type="button"
-                          onClick={() => setBookCoverColor(draft.id, c.id)}
-                          title={c.label}
-                          aria-label={`Set cover color to ${c.label}`}
-                          className={`w-5 h-5 rounded-full cursor-pointer transition-transform ${
-                            active ? 'scale-115 ring-2 ring-offset-2 ring-[var(--mp-text)] ring-offset-[var(--mp-surface)]' : 'opacity-80 hover:opacity-100 hover:scale-110'
-                          }`}
-                          style={{ background: `linear-gradient(145deg, ${c.bgFrom}, ${c.swatch})` }}
-                        />
-                      );
-                    })}
-                  </div>
-                </div>
-                </div>
-              </section>
-
-              {/* ── CHAPTER 01: Before Entry — Why It's an Area of Interest ── */}
-              <section ref={chapterBeforeRef} className="scroll-mt-32 space-y-5">
-                <div className="flex flex-wrap items-baseline justify-between gap-2 pb-2 border-b mp-border-subtle">
-                  <div>
-                    <p className="text-xs font-mono mp-green">Chapter 01</p>
-                    <h2 className="text-xl font-semibold mt-0.5">Before Entry — Area of Interest</h2>
-                  </div>
-                  <p className="text-xs mp-faint">Record your thesis before price reaches the level.</p>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <label className="space-y-1.5 text-xs">
-                    <span className="mp-muted font-medium">Market bias</span>
-                    <input
-                      value={draft.beforeTrade?.marketBias || ''}
-                      onChange={(e) =>
-                        patchDraft({ beforeTrade: { ...(draft.beforeTrade || {}), marketBias: e.target.value } })
-                      }
-                      placeholder="e.g. Bullish above London session low"
-                      className="w-full px-4 py-2.5 rounded-xl border mp-border mp-surface mp-text text-sm"
-                    />
-                  </label>
-                  <label className="space-y-1.5 text-xs">
-                    <span className="mp-muted font-medium">Risk plan</span>
-                    <input
-                      value={draft.beforeTrade?.riskPlan || ''}
-                      onChange={(e) =>
-                        patchDraft({ beforeTrade: { ...(draft.beforeTrade || {}), riskPlan: e.target.value } })
-                      }
-                      placeholder="e.g. 0.5% risk, hard stop, no moving SL"
-                      className="w-full px-4 py-2.5 rounded-xl border mp-border mp-surface mp-text text-sm"
-                    />
-                  </label>
-                </div>
-
-                <label className="block space-y-1.5 text-xs">
-                  <span className="mp-muted font-medium">Why is this an area of interest?</span>
-                  <textarea
-                    rows={4}
-                    value={draft.beforeTrade?.analysis || ''}
-                    onChange={(e) =>
-                      patchDraft({ beforeTrade: { ...(draft.beforeTrade || {}), analysis: e.target.value } })
-                    }
-                    placeholder="Describe the higher-timeframe structure, liquidity, supply/demand zone, key level, or confluence that makes this area worth watching…"
-                    className="w-full px-4 py-3.5 rounded-2xl border mp-border mp-surface mp-text text-[15px] leading-relaxed"
-                  />
-                </label>
-
-                <label className="block space-y-1.5 text-xs">
-                  <span className="mp-muted font-medium">Expected price behaviour &amp; setup rationale</span>
-                  <textarea
-                    rows={3}
-                    value={draft.beforeTrade?.setupRationale || ''}
-                    onChange={(e) =>
-                      patchDraft({ beforeTrade: { ...(draft.beforeTrade || {}), setupRationale: e.target.value } })
-                    }
-                    placeholder="What reaction are you waiting for to prove your thesis right?"
-                    className="w-full px-4 py-3 rounded-2xl border mp-border mp-surface mp-text text-sm leading-relaxed"
-                  />
-                </label>
-
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
-                  <label className="space-y-1.5 text-xs">
-                    <span className="mp-muted">Intended entry</span>
-                    <input
-                      value={draft.beforeTrade?.intendedEntry || ''}
-                      onChange={(e) =>
-                        patchDraft({ beforeTrade: { ...(draft.beforeTrade || {}), intendedEntry: e.target.value } })
-                      }
-                      placeholder="Price"
-                      className="w-full px-3.5 py-2.5 rounded-xl border mp-border mp-surface font-mono tabular-nums mp-text"
-                    />
-                  </label>
-                  <label className="space-y-1.5 text-xs">
-                    <span className="mp-muted">Invalidation</span>
-                    <input
-                      value={draft.beforeTrade?.invalidation || ''}
-                      onChange={(e) =>
-                        patchDraft({ beforeTrade: { ...(draft.beforeTrade || {}), invalidation: e.target.value } })
-                      }
-                      placeholder="Level"
-                      className="w-full px-3.5 py-2.5 rounded-xl border mp-border mp-surface font-mono tabular-nums mp-text"
-                    />
-                  </label>
-                  <label className="space-y-1.5 text-xs">
-                    <span className="mp-muted">Stop-loss</span>
-                    <input
-                      value={draft.beforeTrade?.stopLoss || ''}
-                      onChange={(e) =>
-                        patchDraft({ beforeTrade: { ...(draft.beforeTrade || {}), stopLoss: e.target.value } })
-                      }
-                      placeholder="Price"
-                      className="w-full px-3.5 py-2.5 rounded-xl border mp-border mp-surface font-mono tabular-nums mp-text"
-                    />
-                  </label>
-                  <label className="space-y-1.5 text-xs">
-                    <span className="mp-muted">Take-profit</span>
-                    <input
-                      value={draft.beforeTrade?.takeProfit || ''}
-                      onChange={(e) =>
-                        patchDraft({ beforeTrade: { ...(draft.beforeTrade || {}), takeProfit: e.target.value } })
-                      }
-                      placeholder="Price"
-                      className="w-full px-3.5 py-2.5 rounded-xl border mp-border mp-surface font-mono tabular-nums mp-text"
-                    />
-                  </label>
-                </div>
-
-                {/* Before-Entry Chart Screenshot (Drag & Drop or Browse) */}
-                <div className="space-y-3 pt-2">
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="text-xs font-medium mp-muted">Before-entry chart screenshot (optional)</span>
-                    <button
-                      type="button"
-                      onClick={() => beforeImgInputRef.current?.click()}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-full mp-surface-2 hover:opacity-85 cursor-pointer"
-                    >
-                      <Upload className="w-3.5 h-3.5" />
-                      <span>Upload chart</span>
-                    </button>
-                    <input
-                      ref={beforeImgInputRef}
-                      type="file"
-                      accept="image/*"
-                      multiple
-                      className="hidden"
-                      onChange={(e) => void handleImageFiles(e.target.files, 'before')}
-                    />
-                  </div>
-
-                  {uploadError && (
-                    <p className="text-xs px-3 py-2 rounded-xl mp-red-bg">{uploadError}</p>
+                      <select
+                        value={draft.sectionId}
+                        onChange={(e) => patchDraft({ sectionId: e.target.value }, true)}
+                        className="px-2.5 py-1.5 rounded-lg mp-surface mp-text border border-transparent"
+                      >
+                        {sections
+                          .filter((s) => s.notebookId === draft.notebookId)
+                          .map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.title}
+                            </option>
+                          ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => setShowOrganizeMenu(false)}
+                        className="ml-auto p-1 mp-faint hover:mp-text cursor-pointer"
+                        aria-label="Close organize panel"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   )}
 
-                  <div
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => beforeImgInputRef.current?.click()}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        beforeImgInputRef.current?.click();
-                      }
-                    }}
-                    onDragEnter={(e) => handleDragOverSlot(e, 'before')}
-                    onDragOver={(e) => handleDragOverSlot(e, 'before')}
-                    onDragLeave={(e) => handleDragLeaveSlot(e, 'before')}
-                    onDrop={(e) => handleDropSlot(e, 'before')}
-                    className={`w-full rounded-2xl border border-dashed transition-all cursor-pointer flex items-center justify-center gap-3 ${
-                      beforeAttachments.length === 0 ? 'py-8 px-6 flex-col' : 'py-3.5 px-5'
-                    } ${dragSlot === 'before' ? 'mp-green-border scale-[1.005]' : 'mp-border hover:mp-green-border'}`}
-                    style={{
-                      backgroundColor: dragSlot === 'before' ? 'var(--mp-green-soft)' : 'var(--mp-surface)',
-                    }}
-                  >
-                    <ImageIcon className={`shrink-0 ${beforeAttachments.length === 0 ? 'w-5 h-5' : 'w-4 h-4'} ${dragSlot === 'before' ? 'mp-green' : 'mp-muted'}`} />
-                    <div className={beforeAttachments.length === 0 ? 'text-center space-y-0.5' : 'flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs'}>
-                      <p className={`text-xs font-medium ${dragSlot === 'before' ? 'mp-green' : 'mp-text'}`}>
-                        {uploadingSlot === 'before'
-                          ? 'Uploading screenshot to cloud…'
-                          : dragSlot === 'before'
-                            ? 'Drop screenshot to attach'
-                            : beforeAttachments.length === 0
-                              ? 'Drag and drop before-entry screenshot here'
-                              : 'Drop more before-entry screenshots here or click to browse'}
-                      </p>
-                      {beforeAttachments.length === 0 && (
-                        <p className="text-[11px] mp-faint">Or click to browse PNG, JPG, or WebP files</p>
-                      )}
+                  {/* Calm View Tabs + Breadcrumb + Progress */}
+                  <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-3 text-xs">
+                    <div className="flex items-center gap-5">
+                      <button
+                        type="button"
+                        onClick={() => setBookTab('book')}
+                        className={`pb-1 font-medium border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+                          bookTab === 'book' ? 'mp-green border-[var(--mp-green)]' : 'mp-muted border-transparent hover:mp-text'
+                        }`}
+                      >
+                        Journal page
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setBookTab('review')}
+                        className={`inline-flex items-center gap-1.5 pb-1 font-medium border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+                          bookTab === 'review' ? 'mp-green border-[var(--mp-green)]' : 'mp-muted border-transparent hover:mp-text'
+                        }`}
+                      >
+                        <MessageSquare className="w-3.5 h-3.5" />
+                        <span>AI Review{entryReviews.length > 0 ? ` (${entryReviews.length})` : ''}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setBookTab('history')}
+                        className={`inline-flex items-center gap-1.5 pb-1 font-medium border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+                          bookTab === 'history' ? 'mp-green border-[var(--mp-green)]' : 'mp-muted border-transparent hover:mp-text'
+                        }`}
+                      >
+                        <History className="w-3.5 h-3.5" />
+                        <span>Audit</span>
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-3 text-[11px] mp-faint">
+                      <span className="hidden md:inline font-hand text-base mp-green">
+                        {getProgressEncouragement(completion.pct)}
+                      </span>
+                      <div className="inline-flex items-center gap-2">
+                        <div className="w-20 h-1.5 rounded-full mp-surface-2 overflow-hidden">
+                          <div
+                            className="h-full rounded-full transition-all duration-300"
+                            style={{ width: `${completion.pct}%`, backgroundColor: 'var(--mp-green)' }}
+                          />
+                        </div>
+                        <span className="font-mono tabular-nums">{completion.pct}%</span>
+                      </div>
                     </div>
                   </div>
+                </div>
 
-                  {beforeAttachments.length > 0 && (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      {beforeAttachments.map((att) => (
-                        <div key={att.id} className="mp-surface border mp-border rounded-2xl overflow-hidden mp-shadow-sm">
-                          {imgUrls[att.id] ? (
-                            <img src={imgUrls[att.id]} alt={att.name} className="w-full h-56 object-cover" referrerPolicy="no-referrer" />
-                          ) : (
-                            <div className="w-full h-44 mp-surface-2 flex items-center justify-center text-xs mp-faint">
-                              Restoring screenshot from cloud…
-                            </div>
-                          )}
-                          <div className="p-3 flex items-center justify-between gap-2 text-xs">
-                            <span className="truncate mp-muted">{att.name}</span>
-                            <div className="flex items-center gap-1 shrink-0">
-                              {imgUrls[att.id] && (
-                                <a href={imgUrls[att.id]} download={att.name} className="p-1.5 rounded-lg hover:mp-surface-2 mp-muted">
-                                  <Download className="w-3.5 h-3.5" />
-                                </a>
-                              )}
+                {/* Scrollable Writing Canvas */}
+                <div className="flex-1 overflow-y-auto px-4 md:px-10 py-7">
+                  <div key={bookTab} className="max-w-4xl mx-auto space-y-9 pb-20 mp-panel-enter">
+                    {bookTab === 'book' && (
+                      <>
+                        {completionBanner && (
+                          <div
+                            className={`mp-panel-enter p-4 rounded-2xl text-xs leading-relaxed flex items-center justify-between gap-3 ${
+                              completionBanner.tone === 'amber' ? 'mp-red-bg' : 'mp-green-bg'
+                            }`}
+                          >
+                            <span className="font-medium">{completionBanner.text}</span>
+                            <button
+                              type="button"
+                              onClick={() => setCompletionBanner(null)}
+                              className="opacity-70 hover:opacity-100 cursor-pointer shrink-0"
+                              aria-label="Dismiss notice"
+                            >
+                              <X className="w-4 h-4" />
+                            </button>
+                          </div>
+                        )}
+
+                        {/* Interactive Chapter Jump Stepper */}
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          {(
+                            [
+                              { key: 'before', label: 'Before' },
+                              { key: 'checklist', label: 'Checklist' },
+                              { key: 'during', label: 'During' },
+                              { key: 'after', label: 'After' },
+                              { key: 'voice', label: 'Voice' },
+                              { key: 'stickies', label: 'Stickies' },
+                            ] as { key: ChapterKey; label: string }[]
+                          ).map((step, i) => {
+                            const done = completion.chapters[step.key];
+                            return (
                               <button
+                                key={step.key}
                                 type="button"
-                                onClick={() => handleDeleteAttachment(att)}
-                                className="p-1.5 rounded-lg hover:mp-surface-2 mp-red cursor-pointer"
-                                aria-label="Remove screenshot"
+                                onClick={() => jumpToChapter(step.key)}
+                                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border transition-all cursor-pointer whitespace-nowrap ${
+                                  done
+                                    ? 'mp-green-bg mp-green-border font-medium'
+                                    : 'mp-surface mp-border mp-muted hover:mp-text'
+                                }`}
                               >
-                                <Trash2 className="w-3.5 h-3.5" />
+                                {done ? (
+                                  <Check className="w-3 h-3 shrink-0" />
+                                ) : (
+                                  <span className="font-mono text-[10px] opacity-60">{i + 1}</span>
+                                )}
+                                <span>{step.label}</span>
                               </button>
-                            </div>
-                          </div>
+                            );
+                          })}
+                          <span className="hidden sm:inline ml-auto text-[11px] mp-faint truncate max-w-[200px]">
+                            {currentNb?.title || 'Journal'} / {currentSec?.title || 'General'}
+                          </span>
                         </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </section>
 
-              {/* ── CHAPTER 02: The Entry & Tickable Entry Confirmations ── */}
-              <section ref={chapterEntryRef} className="scroll-mt-32 space-y-5">
-                <div className="flex flex-wrap items-baseline justify-between gap-3 pb-2 border-b mp-border-subtle">
-                  <div>
-                    <p className="text-xs font-mono mp-green">Chapter 02</p>
-                    <h2 className="text-xl font-semibold mt-0.5">The Entry &amp; Confirmations</h2>
-                  </div>
-                  {checklists.length > 0 && (
-                    <select
-                      onChange={(e) => {
-                        if (e.target.value) applyChecklistTemplate(e.target.value);
-                      }}
-                      defaultValue=""
-                      className="text-xs px-3.5 py-2 rounded-full border mp-border mp-surface mp-text"
-                    >
-                      <option value="">Load checklist template…</option>
-                      {checklists.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {c.name}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                </div>
+                        {/* Inside-Journal Signature Quote & 12-Cover Collection Picker */}
+                        <section className="mp-surface border mp-border rounded-2xl mp-shadow-sm overflow-visible">
+                          {(() => {
+                            const activeCover = getMotivatingCover(draft.id, coverArtOverrides, coverIndexMap[draft.id]);
+                            const activePal = isLightTheme ? activeCover.light : activeCover.dark;
+                            return (
+                              <div
+                                className="relative px-5 md:px-7 py-5 rounded-t-2xl overflow-hidden space-y-4 border-b"
+                                style={{
+                                  backgroundColor: activePal.jacketBg,
+                                  color: activePal.ink,
+                                  borderColor: activePal.border,
+                                }}
+                              >
+                                {!isLightTheme && (
+                                  <>
+                                    <img
+                                      src={activeCover.imageUrl}
+                                      alt=""
+                                      aria-hidden="true"
+                                      referrerPolicy="no-referrer"
+                                      className="pointer-events-none absolute inset-0 w-full h-full object-cover opacity-30"
+                                      style={{ objectPosition: activeCover.objectPosition }}
+                                    />
+                                    <div
+                                      aria-hidden="true"
+                                      className="pointer-events-none absolute inset-0"
+                                      style={{ background: 'linear-gradient(105deg, rgba(10,12,16,0.92) 0%, rgba(10,12,16,0.72) 100%)' }}
+                                    />
+                                  </>
+                                )}
+                                <div className="relative flex flex-wrap items-start justify-between gap-4">
+                                  <div className="space-y-1 flex-1 min-w-[220px]">
+                                    <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                                      <span
+                                        className="font-cover-display font-semibold uppercase tracking-[0.06em] text-[13px]"
+                                        style={{ color: activePal.accent }}
+                                      >
+                                        {activeCover.headlineLines.join(' ')}
+                                      </span>
+                                      <span aria-hidden="true" style={{ color: activePal.inkMuted }}>·</span>
+                                      <span style={{ color: activePal.inkMuted }}>{activeCover.meaning}</span>
+                                    </div>
+                                    <p className="font-signature text-xl md:text-2xl leading-snug" style={{ color: activePal.ink }}>
+                                      &ldquo;{bookQuote.text}&rdquo;
+                                    </p>
+                                    <p className="font-hand text-base" style={{ color: activePal.inkMuted }}>
+                                      — {bookQuote.author}
+                                    </p>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => shuffleBookQuote(draft.id)}
+                                    style={{
+                                      borderColor: activePal.border,
+                                      color: activePal.ink,
+                                      backgroundColor: isLightTheme ? 'rgba(19,23,34,0.06)' : 'rgba(255,255,255,0.1)',
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-[11px] hover:opacity-85 cursor-pointer transition-opacity whitespace-nowrap shrink-0"
+                                    title="Shuffle inside quote"
+                                  >
+                                    <RefreshCw className="w-3 h-3" />
+                                    <span>New quote</span>
+                                  </button>
+                                </div>
 
-                {/* Tickable Confirmations List */}
-                <div className="mp-surface border mp-border rounded-2xl overflow-hidden mp-shadow-sm">
-                  <div className="px-5 py-3.5 border-b mp-border-subtle flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <span className="font-medium mp-text">
-                      {draft.checklistSnapshot?.templateName || 'Entry Confirmations'}
-                    </span>
-                    <span className="font-mono tabular-nums mp-muted">
-                      {checklistStats.checked}/{checklistStats.total} confirmed
-                      {checklistStats.mandTotal > 0 ? ` · ${checklistStats.mandChecked}/${checklistStats.mandTotal} mandatory` : ''}
-                    </span>
-                  </div>
-
-                  {(!draft.checklistSnapshot || draft.checklistSnapshot.items.length === 0) ? (
-                    <div className="p-6 text-xs mp-faint">
-                      No confirmations added yet. Add one below or load a template above.
-                    </div>
-                  ) : (
-                    <div className="divide-y mp-border-subtle">
-                      {draft.checklistSnapshot.items.map((item, idx) => (
-                        <div key={item.id} className="px-5 py-4 space-y-2.5">
-                          <div className="flex items-start gap-3">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const nextItems = draft.checklistSnapshot!.items.map((x, i) =>
-                                  i === idx ? { ...x, checked: !x.checked } : x
-                                );
-                                patchDraft(
-                                  { checklistSnapshot: { ...draft.checklistSnapshot!, items: nextItems } },
-                                  true
-                                );
-                              }}
-                              className="flex-1 flex items-start gap-3 text-left cursor-pointer"
-                            >
-                              {item.checked ? (
-                                <CheckSquare className="w-5 h-5 mt-0.5 shrink-0 mp-green mp-check-pop" />
-                              ) : (
-                                <Square className="w-5 h-5 mt-0.5 shrink-0 mp-faint" />
-                              )}
-                              <span className={`text-sm leading-snug ${item.checked ? 'mp-text font-medium' : 'mp-muted'}`}>
-                                {item.label}
-                                <span className="ml-2 text-[11px] font-mono mp-faint font-normal">
-                                  {item.mandatory ? 'Mandatory' : 'Optional'}
+                                <div className="relative flex flex-wrap items-center gap-2">
+                                  <div className="flex items-center gap-1.5 overflow-x-auto pb-1 flex-1 min-w-0" title="Choose a cover from the collection">
+                                    {MOTIVATING_COVERS.map((art) => {
+                                      const thumbPal = isLightTheme ? art.light : art.dark;
+                                      const selected = activeCover.id === art.id;
+                                      return (
+                                        <button
+                                          key={art.id}
+                                          type="button"
+                                          onClick={() => setBookCoverArt(draft.id, art.id)}
+                                          title={`${art.headlineLines.join(' ')} — ${art.meaning}`}
+                                          aria-label={`Set book cover to ${art.title}`}
+                                          style={{
+                                            borderColor: selected ? thumbPal.accent : thumbPal.border,
+                                            backgroundColor: thumbPal.jacketBg,
+                                          }}
+                                          className={`w-7 h-9 shrink-0 rounded-md overflow-hidden border transition-transform cursor-pointer hover:scale-110 ${
+                                            selected ? 'ring-2 ring-emerald-500 scale-105' : 'opacity-75 hover:opacity-100'
+                                          }`}
+                                        >
+                                          <img
+                                            src={art.imageUrl}
+                                            alt={art.title}
+                                            referrerPolicy="no-referrer"
+                                            className="w-full h-full object-cover"
+                                            style={{ objectPosition: art.objectPosition }}
+                                          />
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const existingSortedIds = [...entries]
+                                        .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (a.id || '').localeCompare(b.id || ''))
+                                        .map((e) => e.id);
+                                      const nextRecipe = pickNextUnusedCoverRecipe(
+                                        existingSortedIds,
+                                        coverArtOverrides,
+                                        Math.floor(Math.random() * 60) + 1
+                                      );
+                                      setBookCoverArt(draft.id, nextRecipe);
+                                    }}
+                                    style={{
+                                      borderColor: activePal.border,
+                                      color: activePal.ink,
+                                      backgroundColor: isLightTheme ? 'rgba(19,23,34,0.06)' : 'rgba(255,255,255,0.1)',
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-[11px] hover:opacity-85 cursor-pointer transition-opacity whitespace-nowrap shrink-0"
+                                    title="Generate a brand-new unique cover design"
+                                  >
+                                    <RefreshCw className="w-3 h-3" />
+                                    <span>New cover</span>
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })()}
+                          <div className="p-5 md:p-7 space-y-5">
+                            {/* Date + Account Toggle + Result */}
+                            <div className="flex flex-wrap items-start justify-between gap-4 pb-4 border-b mp-border-subtle">
+                              <div className="flex items-end gap-3.5">
+                                <span className="font-cover-display text-5xl md:text-6xl font-bold tracking-tight tabular-nums leading-[0.88] mp-text">
+                                  {bookDay}
                                 </span>
-                              </span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveConfirmation(item.id)}
-                              className="p-1.5 rounded-lg mp-faint hover:mp-red hover:mp-surface-2 cursor-pointer shrink-0"
-                              aria-label="Remove confirmation"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
+                                <div className="space-y-0.5 pb-0.5">
+                                  <p className="text-sm font-mono uppercase tracking-[0.08em] font-semibold mp-muted">{bookMonthYear}</p>
+                                  <div className="flex flex-wrap items-center gap-2 text-xs font-mono mp-faint">
+                                    <input
+                                      type="date"
+                                      value={draft.date}
+                                      onChange={(e) => patchDraft({ date: e.target.value })}
+                                      className="bg-transparent border-b mp-border py-0.5 mp-muted"
+                                    />
+                                    <input
+                                      type="time"
+                                      value={draft.time || ''}
+                                      onChange={(e) => patchDraft({ time: e.target.value })}
+                                      className="bg-transparent border-b mp-border py-0.5 mp-muted"
+                                    />
+                                  </div>
+                                </div>
+                              </div>
 
-                          {!item.checked && item.mandatory && (
-                            <input
-                              value={item.note || ''}
-                              onChange={(e) => {
-                                const nextItems = draft.checklistSnapshot!.items.map((x, i) =>
-                                  i === idx ? { ...x, note: e.target.value } : x
-                                );
-                                patchDraft({
-                                  checklistSnapshot: { ...draft.checklistSnapshot!, items: nextItems },
-                                });
-                              }}
-                              placeholder="Why was this mandatory confirmation skipped?"
-                              className="ml-8 w-[calc(100%-2rem)] px-3 py-1.5 text-xs rounded-xl border border-transparent mp-surface-2 mp-text"
-                            />
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
+                              <div className="flex flex-wrap items-center gap-3">
+                                <div className="inline-flex items-center p-1 rounded-xl mp-surface-2">
+                                  {(['Live', 'Demo'] as AccountType[]).map((at) => {
+                                    const active = draft.accountType === at;
+                                    return (
+                                      <button
+                                        key={at}
+                                        type="button"
+                                        onClick={() => {
+                                          if (at !== draft.accountType) {
+                                            setAcctChangeTarget(at);
+                                            setAcctChangeReason('');
+                                          }
+                                        }}
+                                        className={`px-3.5 py-1 text-xs font-mono font-medium rounded-lg transition-all cursor-pointer ${
+                                          active
+                                            ? at === 'Live'
+                                              ? 'mp-green-bg mp-shadow-sm'
+                                              : 'mp-surface mp-text mp-shadow-sm'
+                                            : 'mp-faint hover:mp-text'
+                                        }`}
+                                      >
+                                        {at}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
 
-                  {/* Add Custom Confirmation Inline */}
-                  <div className="p-4 border-t mp-border-subtle mp-surface-2/50 flex flex-wrap items-center gap-2.5">
-                    <input
-                      value={newConfirmText}
-                      onChange={(e) => setNewConfirmText(e.target.value)}
-                      onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), handleAddInlineConfirmation())}
-                      placeholder="Add an entry confirmation (e.g. BOS on M15, spread normal)…"
-                      className="flex-1 min-w-[200px] px-3.5 py-2 text-xs rounded-xl border border-transparent mp-surface mp-text"
-                    />
-                    <label className="inline-flex items-center gap-1.5 text-xs mp-muted cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={newConfirmMandatory}
-                        onChange={(e) => setNewConfirmMandatory(e.target.checked)}
-                        className="accent-emerald-600"
-                      />
-                      <span>Mandatory</span>
-                    </label>
-                    <button
-                      type="button"
-                      onClick={handleAddInlineConfirmation}
-                      className="px-3.5 py-2 text-xs font-medium rounded-full mp-surface border mp-border hover:opacity-85 cursor-pointer"
-                    >
-                      + Add confirmation
-                    </button>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <label className="space-y-1.5 text-xs">
-                    <span className="mp-muted font-medium">Entry execution notes</span>
-                    <textarea
-                      rows={3}
-                      value={draft.duringTrade?.decisions || ''}
-                      onChange={(e) =>
-                        patchDraft({ duringTrade: { ...(draft.duringTrade || {}), decisions: e.target.value } })
-                      }
-                      placeholder="How did you enter? Limit, market, confirmation candle, slippage?"
-                      className="w-full px-4 py-3 rounded-2xl border mp-border mp-surface mp-text text-sm leading-relaxed"
-                    />
-                  </label>
-                  <label className="space-y-1.5 text-xs">
-                    <span className="mp-muted font-medium">Adjustments during trade</span>
-                    <textarea
-                      rows={3}
-                      value={draft.duringTrade?.adjustments || ''}
-                      onChange={(e) =>
-                        patchDraft({ duringTrade: { ...(draft.duringTrade || {}), adjustments: e.target.value } })
-                      }
-                      placeholder="Any partials, stop moved to breakeven, or scaling decisions?"
-                      className="w-full px-4 py-3 rounded-2xl border mp-border mp-surface mp-text text-sm leading-relaxed"
-                    />
-                  </label>
-                </div>
-              </section>
-
-              {/* ── CHAPTER 03: Final Close Screenshot & Why Closed ── */}
-              <section ref={chapterCloseRef} className="scroll-mt-32 space-y-5">
-                <div className="flex flex-wrap items-baseline justify-between gap-2 pb-2 border-b mp-border-subtle">
-                  <div>
-                    <p className="text-xs font-mono mp-green">Chapter 03</p>
-                    <h2 className="text-xl font-semibold mt-0.5">Close &amp; Final Screenshot</h2>
-                  </div>
-                  <p className="text-xs mp-faint">Document the exit honestly — whether TP, SL, or early close.</p>
-                </div>
-
-                {/* Big Final Close Screenshot Drag & Drop Uploader / Showcase */}
-                <div className="space-y-4">
-                  <div
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => closeImgInputRef.current?.click()}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        closeImgInputRef.current?.click();
-                      }
-                    }}
-                    onDragEnter={(e) => handleDragOverSlot(e, 'close')}
-                    onDragOver={(e) => handleDragOverSlot(e, 'close')}
-                    onDragLeave={(e) => handleDragLeaveSlot(e, 'close')}
-                    onDrop={(e) => handleDropSlot(e, 'close')}
-                    className={`w-full rounded-2xl border border-dashed transition-all flex items-center justify-center gap-3 cursor-pointer ${
-                      closeAttachments.length === 0 ? 'py-12 px-6 flex-col' : 'py-3.5 px-5'
-                    } ${dragSlot === 'close' ? 'mp-green-border scale-[1.005]' : 'mp-border hover:mp-green-border'}`}
-                    style={{
-                      backgroundColor: dragSlot === 'close' ? 'var(--mp-green-soft)' : 'var(--mp-surface)',
-                    }}
-                  >
-                    <div
-                      className={`rounded-2xl flex items-center justify-center shrink-0 ${
-                        closeAttachments.length === 0 ? 'w-12 h-12 mp-surface-2' : 'w-7 h-7'
-                      } ${dragSlot === 'close' ? 'mp-green' : 'mp-muted'}`}
-                    >
-                      <ImageIcon className={closeAttachments.length === 0 ? 'w-6 h-6' : 'w-4 h-4'} />
-                    </div>
-                    <div className={closeAttachments.length === 0 ? 'text-center space-y-1' : 'text-xs'}>
-                      <p className={`${closeAttachments.length === 0 ? 'text-sm' : 'text-xs'} font-medium ${dragSlot === 'close' ? 'mp-green' : 'mp-text'}`}>
-                        {uploadingSlot === 'close'
-                          ? 'Uploading close screenshot to cloud…'
-                          : dragSlot === 'close'
-                            ? 'Drop close screenshot to attach'
-                            : closeAttachments.length === 0
-                              ? 'Drag and drop final close screenshot here'
-                              : 'Drop another close screenshot here or click to browse'}
-                      </p>
-                      {closeAttachments.length === 0 && (
-                        <p className="text-xs mp-faint">Or click to browse — captures the closed chart, exit mark, and final outcome.</p>
-                      )}
-                    </div>
-                  </div>
-
-                  {closeAttachments.length > 0 && (
-                    <div className="grid grid-cols-1 gap-4">
-                      {closeAttachments.map((att) => (
-                        <div key={att.id} className="mp-surface border mp-border rounded-2xl overflow-hidden mp-shadow-sm">
-                          {imgUrls[att.id] ? (
-                            <img
-                              src={imgUrls[att.id]}
-                              alt={att.name}
-                              className="w-full max-h-[460px] object-contain bg-black/5 dark:bg-black/30"
-                              referrerPolicy="no-referrer"
-                            />
-                          ) : (
-                            <div className="w-full h-56 mp-surface-2 flex items-center justify-center text-xs mp-faint">
-                              Restoring screenshot from cloud…
+                                {netOutcome !== null && (
+                                  <div className="text-right">
+                                    <p
+                                      className={`text-xl font-mono font-semibold tabular-nums ${
+                                        netOutcome > 0 ? 'mp-green' : netOutcome < 0 ? 'mp-red' : 'mp-text'
+                                      }`}
+                                    >
+                                      {formatMoney(netOutcome, currency)}
+                                    </p>
+                                    <p className="text-[11px] mp-faint font-mono">Result</p>
+                                  </div>
+                                )}
+                              </div>
                             </div>
-                          )}
-                          <div className="px-4 py-3 border-t mp-border-subtle flex items-center justify-between gap-2 text-xs">
-                            <span className="truncate mp-muted">{att.name}</span>
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              {imgUrls[att.id] && (
-                                <a
-                                  href={imgUrls[att.id]}
-                                  download={att.name}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg hover:mp-surface-2 mp-muted"
+
+                            {acctChangeTarget && (
+                              <div className="p-3.5 rounded-xl mp-surface-2 flex flex-wrap items-center gap-3 text-xs">
+                                <span className="mp-text">
+                                  Switch from <strong>{draft.accountType}</strong> to <strong>{acctChangeTarget}</strong>?
+                                </span>
+                                <input
+                                  value={acctChangeReason}
+                                  onChange={(e) => setAcctChangeReason(e.target.value)}
+                                  placeholder="Optional reason…"
+                                  className="flex-1 min-w-[150px] px-3 py-1.5 rounded-lg border border-transparent mp-surface mp-text"
+                                />
+                                <button type="button" onClick={() => setAcctChangeTarget(null)} className="px-2 py-1 mp-muted cursor-pointer">
+                                  Cancel
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={handleConfirmAccountChange}
+                                  className="px-3 py-1.5 rounded-lg font-medium cursor-pointer"
+                                  style={{ backgroundColor: 'var(--mp-green)', color: '#fff' }}
                                 >
-                                  <Download className="w-3.5 h-3.5" />
-                                  <span>Download</span>
-                                </a>
-                              )}
+                                  Confirm
+                                </button>
+                              </div>
+                            )}
+
+                            {/* Effortless Primary Trade Row */}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 text-xs">
+                              <div className="space-y-1.5">
+                                <span className="mp-muted font-medium">Instrument</span>
+                                <InstrumentSelector
+                                  value={draft.instrument || ''}
+                                  onChange={handleSelectInstrument}
+                                />
+                              </div>
+
+                              <div className="space-y-1.5">
+                                <span className="mp-muted font-medium">Direction</span>
+                                <div className="grid grid-cols-2 p-0.5 rounded-xl mp-surface-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSelectDirection('Long')}
+                                    className={`py-1.5 rounded-lg font-medium cursor-pointer transition-all ${
+                                      draft.direction === 'Long' ? 'mp-green-bg mp-shadow-sm' : 'mp-muted hover:mp-text'
+                                    }`}
+                                  >
+                                    Buy / Long
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSelectDirection('Short')}
+                                    className={`py-1.5 rounded-lg font-medium cursor-pointer transition-all ${
+                                      draft.direction === 'Short' ? 'mp-red-bg mp-shadow-sm' : 'mp-muted hover:mp-text'
+                                    }`}
+                                  >
+                                    Sell / Short
+                                  </button>
+                                </div>
+                              </div>
+
+                              <label className="space-y-1.5">
+                                <span className="mp-muted font-medium">Strategy</span>
+                                <input
+                                  list="mp-book-strategies"
+                                  value={draft.strategyName || ''}
+                                  onChange={(e) => patchDraft({ strategyName: e.target.value })}
+                                  placeholder="Choose or type…"
+                                  className="w-full px-3 py-2 rounded-xl border border-transparent mp-surface-2 mp-text"
+                                />
+                                <datalist id="mp-book-strategies">
+                                  {strategies.map((s) => (
+                                    <option key={s.id} value={s.name} />
+                                  ))}
+                                </datalist>
+                              </label>
+
+                              <label className="space-y-1.5">
+                                <span className="mp-muted font-medium">Profit / Loss ({currency})</span>
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  value={draft.realisedPnL ?? ''}
+                                  onChange={(e) =>
+                                    patchDraft({ realisedPnL: e.target.value === '' ? null : Number(e.target.value) })
+                                  }
+                                  placeholder="0.00"
+                                  className="w-full px-3 py-2 rounded-xl border border-transparent mp-surface-2 font-mono tabular-nums mp-text"
+                                />
+                              </label>
+                            </div>
+
+                            {/* Compact Levels + Outcome Row */}
+                            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 text-xs">
+                              <label className="space-y-1">
+                                <span className="mp-faint">Entry price</span>
+                                <input
+                                  value={draft.beforeTrade?.intendedEntry || ''}
+                                  onChange={(e) =>
+                                    patchDraft({ beforeTrade: { ...(draft.beforeTrade || {}), intendedEntry: e.target.value } })
+                                  }
+                                  placeholder="Price"
+                                  className="w-full px-3 py-1.5 rounded-lg border border-transparent mp-surface-2 font-mono tabular-nums mp-text"
+                                />
+                              </label>
+                              <label className="space-y-1">
+                                <span className="mp-faint">Stop-loss</span>
+                                <input
+                                  value={draft.beforeTrade?.stopLoss || ''}
+                                  onChange={(e) =>
+                                    patchDraft({ beforeTrade: { ...(draft.beforeTrade || {}), stopLoss: e.target.value } })
+                                  }
+                                  placeholder="Price"
+                                  className="w-full px-3 py-1.5 rounded-lg border border-transparent mp-surface-2 font-mono tabular-nums mp-text"
+                                />
+                              </label>
+                              <label className="space-y-1">
+                                <span className="mp-faint">Take-profit</span>
+                                <input
+                                  value={draft.beforeTrade?.takeProfit || ''}
+                                  onChange={(e) =>
+                                    patchDraft({ beforeTrade: { ...(draft.beforeTrade || {}), takeProfit: e.target.value } })
+                                  }
+                                  placeholder="Price"
+                                  className="w-full px-3 py-1.5 rounded-lg border border-transparent mp-surface-2 font-mono tabular-nums mp-text"
+                                />
+                              </label>
+                              <label className="space-y-1">
+                                <span className="mp-faint">Size / Risk</span>
+                                <input
+                                  value={draft.beforeTrade?.positionSize || ''}
+                                  onChange={(e) =>
+                                    patchDraft({ beforeTrade: { ...(draft.beforeTrade || {}), positionSize: e.target.value } })
+                                  }
+                                  placeholder="e.g. 0.5 lots / 1%"
+                                  className="w-full px-3 py-1.5 rounded-lg border border-transparent mp-surface-2 font-mono mp-text"
+                                />
+                              </label>
+                              <label className="space-y-1">
+                                <span className="mp-faint">Result</span>
+                                <select
+                                  value={draft.outcome || 'Open'}
+                                  onChange={(e) => patchDraft({ outcome: e.target.value as TradeOutcome })}
+                                  className="w-full px-3 py-1.5 rounded-lg border border-transparent mp-surface-2 mp-text"
+                                >
+                                  <option value="Open">Open</option>
+                                  <option value="Win">Profit (Win)</option>
+                                  <option value="Loss">Loss</option>
+                                  <option value="Breakeven">Breakeven</option>
+                                  <option value="No Trade">No Trade</option>
+                                </select>
+                              </label>
+                            </div>
+
+                            {/* Optional Expandable Details + Cover Colors */}
+                            <div className="pt-3 border-t mp-border-subtle flex flex-wrap items-center justify-between gap-3 text-xs">
                               <button
                                 type="button"
-                                onClick={() => handleDeleteAttachment(att)}
-                                className="p-1.5 rounded-lg hover:mp-surface-2 mp-red cursor-pointer"
-                                aria-label="Remove close screenshot"
+                                onClick={() => setShowExtraMetrics((v) => !v)}
+                                className="inline-flex items-center gap-1 mp-muted hover:mp-text cursor-pointer"
                               >
-                                <Trash2 className="w-3.5 h-3.5" />
+                                {showExtraMetrics ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                                <span>Optional metrics (Risk %, R:R, Session)</span>
                               </button>
+
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="mp-faint mr-1">Cover</span>
+                                {BOOK_COVERS.map((c) => {
+                                  const active = cover.id === c.id;
+                                  return (
+                                    <button
+                                      key={c.id}
+                                      type="button"
+                                      onClick={() => setBookCoverColor(draft.id, c.id)}
+                                      title={c.label}
+                                      aria-label={`Set cover color to ${c.label}`}
+                                      className={`w-4 h-4 rounded-full cursor-pointer transition-transform ${
+                                        active ? 'scale-125 ring-2 ring-offset-2 ring-[var(--mp-text)] ring-offset-[var(--mp-surface)]' : 'opacity-80 hover:opacity-100'
+                                      }`}
+                                      style={{ background: `linear-gradient(145deg, ${c.bgFrom}, ${c.swatch})` }}
+                                    />
+                                  );
+                                })}
+                              </div>
+                            </div>
+
+                            {showExtraMetrics && (
+                              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 text-xs">
+                                <label className="space-y-1">
+                                  <span className="mp-faint">Risk (%)</span>
+                                  <input
+                                    type="number"
+                                    step="0.1"
+                                    value={draft.riskPercent ?? ''}
+                                    onChange={(e) =>
+                                      patchDraft({ riskPercent: e.target.value === '' ? null : Number(e.target.value) })
+                                    }
+                                    placeholder="1.0"
+                                    className="w-full px-3 py-1.5 rounded-lg border border-transparent mp-surface-2 font-mono tabular-nums mp-text"
+                                  />
+                                </label>
+                                <label className="space-y-1">
+                                  <span className="mp-faint">Planned R:R</span>
+                                  <input
+                                    type="number"
+                                    step="0.1"
+                                    value={draft.plannedRR ?? ''}
+                                    onChange={(e) =>
+                                      patchDraft({ plannedRR: e.target.value === '' ? null : Number(e.target.value) })
+                                    }
+                                    placeholder="2.5"
+                                    className="w-full px-3 py-1.5 rounded-lg border border-transparent mp-surface-2 font-mono tabular-nums mp-text"
+                                  />
+                                </label>
+                                <label className="space-y-1">
+                                  <span className="mp-faint">Achieved R</span>
+                                  <input
+                                    type="number"
+                                    step="0.1"
+                                    value={draft.achievedR ?? ''}
+                                    onChange={(e) =>
+                                      patchDraft({ achievedR: e.target.value === '' ? null : Number(e.target.value) })
+                                    }
+                                    placeholder="2.0"
+                                    className="w-full px-3 py-1.5 rounded-lg border border-transparent mp-surface-2 font-mono tabular-nums mp-text"
+                                  />
+                                </label>
+                                <label className="space-y-1">
+                                  <span className="mp-faint">Session</span>
+                                  <select
+                                    value={draft.sessionId || ''}
+                                    onChange={(e) => patchDraft({ sessionId: e.target.value })}
+                                    className="w-full px-3 py-1.5 rounded-lg border border-transparent mp-surface-2 mp-text"
+                                  >
+                                    <option value="">None</option>
+                                    {sessions.map((s) => (
+                                      <option key={s.id} value={s.id}>
+                                        {s.name}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </label>
+                              </div>
+                            )}
+                          </div>
+                        </section>
+
+                        {/* ── Notebook Font, Size & Paper Style Toolbar ── */}
+                        <NotebookStyleBar
+                          font={noteFont}
+                          paper={notePaper}
+                          fontSize={noteFontSize}
+                          padSize={notePadSize}
+                          onFontChange={updateNoteFont}
+                          onPaperChange={updateNotePaper}
+                          onFontSizeChange={updateNoteFontSize}
+                          onPadSizeChange={updateNotePadSize}
+                        />
+
+                        {/* ── 01. Before the Trade ── */}
+                        <section ref={(el) => { chapterRefs.current.before = el; }} className="space-y-5 scroll-mt-4">
+                          {renderChapterHeader('before', '01', 'Before the Trade', 'Your thesis, setup, and mindset before entering.')}
+                          {openChapters.before && (
+                            <div className="space-y-4">
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                                <div className="space-y-2">
+                                  <span className="mp-muted font-medium">Market bias</span>
+                                  <input
+                                    value={draft.beforeTrade?.marketBias || ''}
+                                    onChange={(e) =>
+                                      patchDraft({ beforeTrade: { ...(draft.beforeTrade || {}), marketBias: e.target.value } })
+                                    }
+                                    placeholder="e.g. Bullish above prior day low"
+                                    className="w-full px-4 py-2.5 rounded-xl border mp-border mp-surface mp-text text-sm"
+                                  />
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    {BIAS_CHIPS.map((b) => {
+                                      const active = (draft.beforeTrade?.marketBias || '').toLowerCase() === b.toLowerCase();
+                                      return (
+                                        <button
+                                          key={b}
+                                          type="button"
+                                          onClick={() =>
+                                            patchDraft({ beforeTrade: { ...(draft.beforeTrade || {}), marketBias: b } })
+                                          }
+                                          className={`px-2.5 py-1 rounded-full text-[11px] transition-colors cursor-pointer ${
+                                            active ? 'mp-green-bg font-medium' : 'mp-surface-2 mp-muted hover:mp-text'
+                                          }`}
+                                        >
+                                          {b}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                                <label className="space-y-2">
+                                  <span className="mp-muted font-medium">Trading setup</span>
+                                  <input
+                                    value={draft.beforeTrade?.tradingSetup || ''}
+                                    onChange={(e) =>
+                                      patchDraft({ beforeTrade: { ...(draft.beforeTrade || {}), tradingSetup: e.target.value } })
+                                    }
+                                    placeholder="e.g. Liquidity sweep + M15 BOS"
+                                    className="w-full px-4 py-2.5 rounded-xl border mp-border mp-surface mp-text text-sm"
+                                  />
+                                </label>
+                              </div>
+
+                              <NotebookPad
+                                label="Reason for entering & analysis"
+                                hint="your honest thesis"
+                                rows={5}
+                                value={draft.beforeTrade?.analysis || ''}
+                                onChange={(val) =>
+                                  patchDraft({ beforeTrade: { ...(draft.beforeTrade || {}), analysis: val } })
+                                }
+                                placeholder="Why is this level worth trading? Record the structure, confluence, and what invalidates your idea…"
+                                font={noteFont}
+                                paper={notePaper}
+                                fontSize={noteFontSize}
+                                padSize={notePadSize}
+                                showWordCount
+                              />
+
+                              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+                                <label className="space-y-1.5">
+                                  <span className="mp-muted font-medium">Invalidation level</span>
+                                  <input
+                                    value={draft.beforeTrade?.invalidation || ''}
+                                    onChange={(e) =>
+                                      patchDraft({ beforeTrade: { ...(draft.beforeTrade || {}), invalidation: e.target.value } })
+                                    }
+                                    placeholder="Where you are proven wrong"
+                                    className="w-full px-3.5 py-2 rounded-xl border mp-border mp-surface font-mono mp-text"
+                                  />
+                                </label>
+                                <div className="space-y-1.5">
+                                  <span className="mp-muted font-medium">How are you feeling?</span>
+                                  <input
+                                    value={draft.beforeTrade?.emotionalState || ''}
+                                    onChange={(e) =>
+                                      patchDraft({ beforeTrade: { ...(draft.beforeTrade || {}), emotionalState: e.target.value } })
+                                    }
+                                    placeholder="Tap a mood below or type…"
+                                    className="w-full px-3.5 py-2 rounded-xl border mp-border mp-surface mp-text"
+                                  />
+                                  <div className="flex flex-wrap gap-1 pt-0.5">
+                                    {MOOD_CHIPS.slice(0, 6).map((mood) => {
+                                      const active = (draft.beforeTrade?.emotionalState || '').toLowerCase().includes(mood.toLowerCase());
+                                      return (
+                                        <button
+                                          key={mood}
+                                          type="button"
+                                          onClick={() =>
+                                            patchDraft({
+                                              beforeTrade: {
+                                                ...(draft.beforeTrade || {}),
+                                                emotionalState: appendSpark(draft.beforeTrade?.emotionalState || '', mood),
+                                              },
+                                            })
+                                          }
+                                          className={`px-2 py-0.5 rounded-full text-[10px] transition-colors cursor-pointer ${
+                                            active ? 'mp-green-bg font-medium' : 'mp-surface-2 mp-muted hover:mp-text'
+                                          }`}
+                                        >
+                                          {mood}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                                <label className="space-y-1.5">
+                                  <div className="flex items-center justify-between">
+                                    <span className="mp-muted font-medium">Confidence</span>
+                                    <span className="font-mono mp-green font-semibold tabular-nums">{draft.confidence ?? 5}/10</span>
+                                  </div>
+                                  <input
+                                    type="range"
+                                    min={1}
+                                    max={10}
+                                    value={draft.confidence ?? 5}
+                                    onChange={(e) => patchDraft({ confidence: Number(e.target.value) })}
+                                    className="w-full accent-emerald-600 mt-2"
+                                  />
+                                </label>
+                              </div>
+
+                              <label className="block space-y-1.5 text-xs">
+                                <span className="mp-muted font-medium">Risk plan</span>
+                                <input
+                                  value={draft.beforeTrade?.riskPlan || ''}
+                                  onChange={(e) =>
+                                    patchDraft({ beforeTrade: { ...(draft.beforeTrade || {}), riskPlan: e.target.value } })
+                                  }
+                                  placeholder="e.g. Hard stop-loss set, no widening, accept the defined loss before clicking enter"
+                                  className="w-full px-4 py-2.5 rounded-xl border mp-border mp-surface mp-text text-sm"
+                                />
+                              </label>
+
+                              {renderDropzone('before', beforeAttachments, beforeImgInputRef, 'Before-entry chart screenshot (optional)', 'PNG, JPG, or WebP — synced to your cloud account')}
+                            </div>
+                          )}
+                        </section>
+
+                        {/* ── 02. Trading Checklist (Inside the Entry!) ── */}
+                        <section ref={(el) => { chapterRefs.current.checklist = el; }} className="space-y-4 scroll-mt-4">
+                          {renderChapterHeader(
+                            'checklist',
+                            '02',
+                            'Trading Checklist',
+                            'Saved as a permanent snapshot for this trade.',
+                            `${(draft.checklistSnapshot?.items || []).filter((i) => i.checked).length}/${(draft.checklistSnapshot?.items || []).length} checked`
+                          )}
+                          {openChapters.checklist && (
+                            <BookChecklistEditor
+                              snapshot={draft.checklistSnapshot}
+                              templates={checklists}
+                              strategyName={draft.strategyName}
+                              instrument={draft.instrument}
+                              onChange={(next, immediate) => {
+                                const prevChecked = (draft.checklistSnapshot?.items || []).filter((i) => i.checked).length;
+                                const nextChecked = (next.items || []).filter((i) => i.checked).length;
+                                patchDraft({ checklistSnapshot: next }, immediate);
+                                if (nextChecked > prevChecked) {
+                                  recordPetActivity(user?.uid, 'checklist', entries.map((e) => e.date).filter(Boolean));
+                                }
+                              }}
+                              onSaveAsTemplate={handleSaveChecklistAsTemplate}
+                            />
+                          )}
+                        </section>
+
+                        {/* ── 03. During the Trade ── */}
+                        <section ref={(el) => { chapterRefs.current.during = el; }} className="space-y-4 scroll-mt-4">
+                          {renderChapterHeader('during', '03', 'During the Trade', 'Capture real-time decisions, emotions, and urges.')}
+                          {openChapters.during && (
+                            <div className="space-y-4 text-xs">
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <NotebookPad
+                                  label="Decisions & adjustments"
+                                  rows={4}
+                                  value={draft.duringTrade?.decisions || ''}
+                                  onChange={(val) =>
+                                    patchDraft({ duringTrade: { ...(draft.duringTrade || {}), decisions: val } })
+                                  }
+                                  placeholder="How did you manage the trade? Partials, trailing stop, holding through pullback…"
+                                  font={noteFont}
+                                  paper={notePaper}
+                                  fontSize={noteFontSize}
+                                  padSize={notePadSize}
+                                />
+                                <NotebookPad
+                                  label="Emotional changes & urges"
+                                  hint="be raw & honest"
+                                  rows={4}
+                                  value={draft.duringTrade?.urges || ''}
+                                  onChange={(val) =>
+                                    patchDraft({ duringTrade: { ...(draft.duringTrade || {}), urges: val } })
+                                  }
+                                  placeholder="Any urge to exit early, move your stop, or watch every candle?"
+                                  font={noteFont}
+                                  paper={notePaper}
+                                  fontSize={noteFontSize}
+                                  padSize={notePadSize}
+                                />
+                              </div>
+                              <NotebookPad
+                                label="Reasons for holding or exiting"
+                                rows={3}
+                                value={draft.duringTrade?.actionReasons || ''}
+                                onChange={(val) =>
+                                  patchDraft({ duringTrade: { ...(draft.duringTrade || {}), actionReasons: val } })
+                                }
+                                placeholder="What kept you in the trade—or prompted you to act early?"
+                                font={noteFont}
+                                paper={notePaper}
+                                fontSize={noteFontSize}
+                                padSize={notePadSize}
+                              />
+                            </div>
+                          )}
+                        </section>
+
+                        {/* ── 04. After the Trade ── */}
+                        <section ref={(el) => { chapterRefs.current.after = el; }} className="space-y-5 scroll-mt-4">
+                          {renderChapterHeader('after', '04', 'After the Trade', 'Review process honesty separately from the money made or lost.')}
+                          {openChapters.after && (
+                            <div className="space-y-5">
+                              {/* Process Ratings */}
+                              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+                                <label className="space-y-1.5">
+                                  <span className="mp-muted font-medium">Execution quality</span>
+                                  <select
+                                    value={draft.executionQuality || 'Unrated'}
+                                    onChange={(e) => patchDraft({ executionQuality: e.target.value as ExecutionQuality })}
+                                    className="w-full px-3.5 py-2.5 rounded-xl border mp-border mp-surface mp-text"
+                                  >
+                                    <option value="Unrated">Unrated</option>
+                                    <option value="A">A — Disciplined</option>
+                                    <option value="B">B — Solid</option>
+                                    <option value="C">C — Compromised</option>
+                                    <option value="D">D — Off-plan</option>
+                                  </select>
+                                </label>
+
+                                <label className="space-y-1.5">
+                                  <span className="mp-muted font-medium">Plan followed?</span>
+                                  <select
+                                    value={draft.afterTrade?.planFollowed || ''}
+                                    onChange={(e) =>
+                                      patchDraft({
+                                        afterTrade: {
+                                          ...(draft.afterTrade || {}),
+                                          planFollowed: e.target.value as 'Yes' | 'Partially' | 'No' | '',
+                                        },
+                                      })
+                                    }
+                                    className="w-full px-3.5 py-2.5 rounded-xl border mp-border mp-surface mp-text"
+                                  >
+                                    <option value="">Select…</option>
+                                    <option value="Yes">Yes — completely</option>
+                                    <option value="Partially">Partially</option>
+                                    <option value="No">No — deviated</option>
+                                  </select>
+                                </label>
+
+                                <label className="space-y-1.5">
+                                  <span className="mp-muted font-medium">Rules respected</span>
+                                  <select
+                                    value={draft.ruleAdherence || 'Unrated'}
+                                    onChange={(e) => patchDraft({ ruleAdherence: e.target.value as RuleAdherence })}
+                                    className="w-full px-3.5 py-2.5 rounded-xl border mp-border mp-surface mp-text"
+                                  >
+                                    <option value="Unrated">Unrated</option>
+                                    <option value="Followed">Followed</option>
+                                    <option value="Minor Deviation">Minor Deviation</option>
+                                    <option value="Rule Break">Rule Break</option>
+                                  </select>
+                                </label>
+                              </div>
+
+                              {draft.outcome === 'Win' && draft.ruleAdherence === 'Rule Break' && (
+                                <div className="p-3.5 rounded-xl mp-red-bg text-xs">
+                                  Profitable rule-break: this trade made money, yet rules were broken. Keep financial outcome separate from execution discipline.
+                                </div>
+                              )}
+                              {draft.outcome === 'Loss' && draft.ruleAdherence === 'Followed' && (
+                                <div className="p-3.5 rounded-xl mp-green-bg text-xs">
+                                  Disciplined loss: you honoured your plan on a valid losing setup. That is real progress.
+                                </div>
+                              )}
+
+                              {renderDropzone('close', closeAttachments, closeImgInputRef, 'Final close screenshot (optional)', 'Capture the exit mark and final chart context')}
+
+                              <NotebookPad
+                                label="Why did you close & emotional reaction"
+                                rows={4}
+                                value={draft.afterTrade?.closeReason || ''}
+                                onChange={(val) =>
+                                  patchDraft({ afterTrade: { ...(draft.afterTrade || {}), closeReason: val } })
+                                }
+                                placeholder="TP hit, SL hit, early close out of fear, or planned invalidation—and how did closing feel?"
+                                font={noteFont}
+                                paper={notePaper}
+                                fontSize={noteFontSize}
+                                padSize={notePadSize}
+                                showWordCount
+                              />
+
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                                <div className="space-y-2">
+                                  <NotebookPad
+                                    label="What went well"
+                                    hint="celebrate process"
+                                    rows={4}
+                                    value={draft.afterTrade?.wentWell || ''}
+                                    onChange={(val) =>
+                                      patchDraft({ afterTrade: { ...(draft.afterTrade || {}), wentWell: val } })
+                                    }
+                                    placeholder="Patience, clean entry, accepting the risk…"
+                                    font={noteFont}
+                                    paper={notePaper}
+                                    fontSize={noteFontSize}
+                                    padSize={notePadSize}
+                                  />
+                                  <div className="flex flex-wrap gap-1.5 pt-0.5">
+                                    {WENT_WELL_SPARKS.map((sp) => (
+                                      <button
+                                        key={sp}
+                                        type="button"
+                                        onClick={() =>
+                                          patchDraft({
+                                            afterTrade: {
+                                              ...(draft.afterTrade || {}),
+                                              wentWell: appendSpark(draft.afterTrade?.wentWell || '', sp),
+                                            },
+                                          })
+                                        }
+                                        className="px-2.5 py-0.5 rounded-full text-[10px] mp-surface-2 mp-muted hover:mp-green-bg hover:mp-green transition-colors cursor-pointer"
+                                      >
+                                        + {sp}
+                                      </button>
+                                    ))}
+                                  </div>
+                                </div>
+                                <div className="space-y-2">
+                                  <NotebookPad
+                                    label="What went wrong"
+                                    hint="learn without blame"
+                                    rows={4}
+                                    value={draft.afterTrade?.wentWrong || ''}
+                                    onChange={(val) =>
+                                      patchDraft({ afterTrade: { ...(draft.afterTrade || {}), wentWrong: val } })
+                                    }
+                                    placeholder="FOMO, hesitation, late stop adjustment…"
+                                    font={noteFont}
+                                    paper={notePaper}
+                                    fontSize={noteFontSize}
+                                    padSize={notePadSize}
+                                  />
+                                  <div className="flex flex-wrap gap-1.5 pt-0.5">
+                                    {WENT_WRONG_SPARKS.map((sp) => (
+                                      <button
+                                        key={sp}
+                                        type="button"
+                                        onClick={() =>
+                                          patchDraft({
+                                            afterTrade: {
+                                              ...(draft.afterTrade || {}),
+                                              wentWrong: appendSpark(draft.afterTrade?.wentWrong || '', sp),
+                                            },
+                                          })
+                                        }
+                                        className="px-2.5 py-0.5 rounded-full text-[10px] mp-surface-2 mp-muted hover:mp-red-bg hover:mp-red transition-colors cursor-pointer"
+                                      >
+                                        + {sp}
+                                      </button>
+                                    ))}
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <NotebookPad
+                                  label="Lessons learned"
+                                  rows={4}
+                                  value={draft.afterTrade?.lessons || ''}
+                                  onChange={(val) =>
+                                    patchDraft({ afterTrade: { ...(draft.afterTrade || {}), lessons: val } })
+                                  }
+                                  placeholder="What does this trade teach you about your edge?"
+                                  font={noteFont}
+                                  paper={notePaper}
+                                  fontSize={noteFontSize}
+                                  padSize={notePadSize}
+                                />
+                                <NotebookPad
+                                  label="One concrete focus for next trade"
+                                  rows={4}
+                                  value={draft.afterTrade?.nextAction || ''}
+                                  onChange={(val) =>
+                                    patchDraft({ afterTrade: { ...(draft.afterTrade || {}), nextAction: val } })
+                                  }
+                                  placeholder="A simple rule you will apply next time."
+                                  font={noteFont}
+                                  paper={notePaper}
+                                  fontSize={noteFontSize}
+                                  padSize={notePadSize}
+                                />
+                              </div>
+
+                              {/* Free-form Personal Reflection Notebook Writing Pad */}
+                              <div className="space-y-2 pt-2">
+                                <div className="flex flex-wrap items-baseline justify-between gap-2 px-1">
+                                  <span className="text-[11px] mp-faint">Always kept separate from AI review.</span>
+                                </div>
+                                <NotebookPad
+                                  label="Personal reflection"
+                                  hint="your honest words"
+                                  rows={7}
+                                  value={draft.reflection || ''}
+                                  onChange={(val) => patchDraft({ reflection: val })}
+                                  placeholder="Write freely in your own words. How did you think, feel, and show up today?"
+                                  font={noteFont}
+                                  paper={notePaper}
+                                  fontSize={noteFontSize}
+                                  padSize={notePadSize}
+                                  showWordCount
+                                  featured
+                                />
+                              </div>
+
+                              {/* Optional Quick Emotion Check-In Logger */}
+                              <div className="mp-surface border mp-border rounded-2xl p-5 space-y-3.5 text-xs">
+                                <div className="flex items-center justify-between">
+                                  <h3 className="text-sm font-semibold">Emotion check-in ({entryCheckIns.length})</h3>
+                                  <span className="mp-faint">Optional quick snapshot</span>
+                                </div>
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                  <select value={ciPhase} onChange={(e) => setCiPhase(e.target.value as CheckInPhase)} className="px-3 py-2 rounded-xl border border-transparent mp-surface-2 mp-text">
+                                    <option value="before_trading">Before trading</option>
+                                    <option value="before_entry">Before entry</option>
+                                    <option value="during_trade">During trade</option>
+                                    <option value="after_trade">After close</option>
+                                  </select>
+                                  <input value={ciEmotion} onChange={(e) => setCiEmotion(e.target.value)} placeholder="Emotion (e.g. calm, FOMO)" className="px-3 py-2 rounded-xl border border-transparent mp-surface-2 mp-text" />
+                                  <label className="flex items-center gap-2 px-2">
+                                    <span className="mp-faint shrink-0">Intensity {ciIntensity}/10</span>
+                                    <input type="range" min={1} max={10} value={ciIntensity} onChange={(e) => setCiIntensity(Number(e.target.value))} className="w-full accent-emerald-600" />
+                                  </label>
+                                </div>
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                  <label className="flex items-center gap-2">
+                                    <span className="mp-faint shrink-0">Stress {ciStress}</span>
+                                    <input type="range" min={1} max={10} value={ciStress} onChange={(e) => setCiStress(Number(e.target.value))} className="w-full accent-emerald-600" />
+                                  </label>
+                                  <label className="flex items-center gap-2">
+                                    <span className="mp-faint shrink-0">Ready {ciReadiness}</span>
+                                    <input type="range" min={1} max={10} value={ciReadiness} onChange={(e) => setCiReadiness(Number(e.target.value))} className="w-full accent-emerald-600" />
+                                  </label>
+                                  <label className="flex items-center gap-2">
+                                    <span className="mp-faint shrink-0">Loss acc. {ciLossAccept}</span>
+                                    <input type="range" min={1} max={10} value={ciLossAccept} onChange={(e) => setCiLossAccept(Number(e.target.value))} className="w-full accent-emerald-600" />
+                                  </label>
+                                </div>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                  <input value={ciTrigger} onChange={(e) => setCiTrigger(e.target.value)} placeholder="Trigger (optional)" className="px-3 py-2 rounded-xl border border-transparent mp-surface-2 mp-text" />
+                                  <div className="flex items-center gap-2">
+                                    <input value={ciUrge} onChange={(e) => setCiUrge(e.target.value)} placeholder="Urge (optional)" className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-transparent mp-surface-2 mp-text" />
+                                    <button
+                                      type="button"
+                                      disabled={ciSaving}
+                                      onClick={handleSaveBookCheckIn}
+                                      className="px-3.5 py-2 rounded-xl font-medium mp-surface-2 hover:opacity-85 cursor-pointer disabled:opacity-50"
+                                    >
+                                      {ciSaving ? 'Saving…' : 'Log'}
+                                    </button>
+                                  </div>
+                                </div>
+                                {entryCheckIns.length > 0 && (
+                                  <div className="divide-y mp-border-subtle pt-1">
+                                    {entryCheckIns.map((ci) => (
+                                      <div key={ci.id} className="py-2.5 flex items-start justify-between gap-2">
+                                        <p className="mp-muted">
+                                          <span className="font-medium mp-text">{ci.emotionLabel || 'Check-in'} · {ci.emotionIntensity}/10</span>
+                                          <span className="ml-2 font-mono mp-faint">{ci.phase.replace('_', ' ')}</span>
+                                          {ci.trigger ? ` · ${ci.trigger}` : ''}
+                                        </p>
+                                        <button type="button" onClick={() => deleteCheckIn(ci.id)} className="p-1 mp-faint hover:mp-red cursor-pointer" aria-label="Delete check-in">
+                                          <Trash2 className="w-3.5 h-3.5" />
+                                        </button>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          )}
+                        </section>
+
+                        {/* ── 05. Voice Notes ── */}
+                        <section ref={(el) => { chapterRefs.current.voice = el; }} className="space-y-4 scroll-mt-4">
+                          {renderChapterHeader(
+                            'voice',
+                            '05',
+                            'Voice Notes',
+                            'Record thoughts before, during, or after trading.',
+                            `${(draft.voiceNotesMeta || []).length} recorded`
+                          )}
+                          {openChapters.voice && (
+                            <VoiceRecorder
+                              entryId={draft.id}
+                              voiceNotes={draft.voiceNotesMeta || []}
+                              onChange={(next) => {
+                                patchDraft({ voiceNotesMeta: next }, true);
+                                if (next.length > (draft.voiceNotesMeta || []).length) {
+                                  recordPetActivity(user?.uid, 'voice', entries.map((e) => e.date).filter(Boolean));
+                                }
+                              }}
+                              defaultAiConsent={Boolean(preferences?.aiAudioConsentDefault)}
+                            />
+                          )}
+                        </section>
+
+                        {/* ── 06. Sticky Notes & Stickers ── */}
+                        <section ref={(el) => { chapterRefs.current.stickies = el; }} className="space-y-4 scroll-mt-4">
+                          {renderChapterHeader(
+                            'stickies',
+                            '06',
+                            'Sticky Notes & Stickers',
+                            'Stick pastel notes, reminders, and mood stamps anywhere on your board.'
+                          )}
+                          {openChapters.stickies && (
+                            <StickyNotesBoard
+                              entryId={draft.id}
+                              onStickyAdded={() =>
+                                recordPetActivity(user?.uid, 'sticky', entries.map((e) => e.date).filter(Boolean))
+                              }
+                            />
+                          )}
+                        </section>
+
+                        {/* Tags + Complete Action */}
+                        <section className="pt-6 border-t mp-border-subtle flex flex-wrap items-center justify-between gap-4">
+                          <div className="flex flex-wrap items-center gap-3 text-xs">
+                            {(draft.tags || []).map((t) => (
+                              <span key={t} className="inline-flex items-center gap-1 mp-muted">
+                                <span>#{t}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => patchDraft({ tags: (draft.tags || []).filter((x) => x !== t) }, true)}
+                                  className="mp-faint hover:mp-red cursor-pointer"
+                                  aria-label={`Remove tag ${t}`}
+                                >
+                                  ×
+                                </button>
+                              </span>
+                            ))}
+                            <input
+                              value={tagInput}
+                              onChange={(e) => setTagInput(e.target.value)}
+                              onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), handleAddTag())}
+                              placeholder="Add tag + Enter"
+                              className="px-2 py-1 text-xs bg-transparent border-b mp-border mp-text w-28"
+                            />
+                            <div className="flex flex-wrap items-center gap-1">
+                              {TAG_SPARKS.filter((t) => !(draft.tags || []).includes(t)).slice(0, 4).map((t) => (
+                                <button
+                                  key={t}
+                                  type="button"
+                                  onClick={() => patchDraft({ tags: [...(draft.tags || []), t] }, true)}
+                                  className="px-2 py-0.5 rounded-full text-[10px] mp-surface-2 mp-faint hover:mp-green-bg hover:mp-green transition-colors cursor-pointer"
+                                >
+                                  +#{t}
+                                </button>
+                              ))}
                             </div>
                           </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                  <input
-                    ref={closeImgInputRef}
-                    type="file"
-                    accept="image/*"
-                    multiple
-                    className="hidden"
-                    onChange={(e) => void handleImageFiles(e.target.files, 'close')}
-                  />
-                </div>
 
-                {/* Why Closed */}
-                <label className="block space-y-1.5 text-xs">
-                  <span className="mp-muted font-medium">Why did you close this trade?</span>
-                  <textarea
-                    rows={4}
-                    value={draft.afterTrade?.closeReason || ''}
-                    onChange={(e) =>
-                      patchDraft({ afterTrade: { ...(draft.afterTrade || {}), closeReason: e.target.value } })
-                    }
-                    placeholder="Did it hit take-profit or stop-loss as planned? Did you close early out of fear, take discretion at a key level, or cut on invalidation?"
-                    className="w-full px-4 py-3.5 rounded-2xl border mp-border mp-surface mp-text text-[15px] leading-relaxed"
-                  />
-                </label>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <label className="space-y-1.5 text-xs">
-                    <span className="mp-muted font-medium">Lessons learned</span>
-                    <textarea
-                      rows={3}
-                      value={draft.afterTrade?.lessons || ''}
-                      onChange={(e) =>
-                        patchDraft({ afterTrade: { ...(draft.afterTrade || {}), lessons: e.target.value } })
-                      }
-                      placeholder="What did this execution teach you about your edge?"
-                      className="w-full px-4 py-3 rounded-2xl border mp-border mp-surface mp-text text-sm leading-relaxed"
-                    />
-                  </label>
-                  <label className="space-y-1.5 text-xs">
-                    <span className="mp-muted font-medium">Next concrete action</span>
-                    <textarea
-                      rows={3}
-                      value={draft.afterTrade?.nextAction || ''}
-                      onChange={(e) =>
-                        patchDraft({ afterTrade: { ...(draft.afterTrade || {}), nextAction: e.target.value } })
-                      }
-                      placeholder="One specific adjustment for your next trade."
-                      className="w-full px-4 py-3 rounded-2xl border mp-border mp-surface mp-text text-sm leading-relaxed"
-                    />
-                  </label>
-                </div>
-              </section>
-
-              {/* ── CHAPTER 04: Emotional Stats, Emotional Journals & Voice Notes ── */}
-              <section ref={chapterEmotionRef} className="scroll-mt-32 space-y-6">
-                <div className="flex flex-wrap items-baseline justify-between gap-2 pb-2 border-b mp-border-subtle">
-                  <div>
-                    <p className="text-xs font-mono mp-green">Chapter 04</p>
-                    <h2 className="text-xl font-semibold mt-0.5">Emotional Stats, Journal &amp; Voice Notes</h2>
-                  </div>
-                  <p className="text-xs mp-faint">Your inner state belongs right beside the trade.</p>
-                </div>
-
-                {/* Emotional Stats Card */}
-                <div className="mp-surface border mp-border rounded-2xl p-6 mp-shadow-sm space-y-5">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-                    <label className="space-y-1.5 text-xs">
-                      <span className="mp-muted font-medium">State before entry</span>
-                      <input
-                        value={draft.beforeTrade?.emotionalState || ''}
-                        onChange={(e) =>
-                          patchDraft({ beforeTrade: { ...(draft.beforeTrade || {}), emotionalState: e.target.value } })
-                        }
-                        placeholder="Calm, focused, anxious, eager to recover…"
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-transparent mp-surface-2 mp-text text-sm"
-                      />
-                    </label>
-                    <label className="space-y-1.5 text-xs">
-                      <div className="flex items-center justify-between">
-                        <span className="mp-muted font-medium">Confidence rating</span>
-                        <span className="font-mono tabular-nums mp-green font-semibold">
-                          {draft.confidence ?? 5}/10
-                        </span>
-                      </div>
-                      <input
-                        type="range"
-                        min={1}
-                        max={10}
-                        value={draft.confidence ?? 5}
-                        onChange={(e) => patchDraft({ confidence: Number(e.target.value) })}
-                        className="w-full accent-emerald-600 mt-2"
-                      />
-                    </label>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <label className="space-y-1.5 text-xs">
-                      <span className="mp-muted font-medium">Emotional changes &amp; urges during trade</span>
-                      <textarea
-                        rows={3}
-                        value={draft.duringTrade?.urges || ''}
-                        onChange={(e) =>
-                          patchDraft({ duringTrade: { ...(draft.duringTrade || {}), urges: e.target.value } })
-                        }
-                        placeholder="Urge to exit early, widen stop, check the chart every minute…"
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-transparent mp-surface-2 mp-text text-sm leading-relaxed"
-                      />
-                    </label>
-                    <label className="space-y-1.5 text-xs">
-                      <span className="mp-muted font-medium">Emotional response after close</span>
-                      <textarea
-                        rows={3}
-                        value={draft.afterTrade?.emotionalResponse || ''}
-                        onChange={(e) =>
-                          patchDraft({ afterTrade: { ...(draft.afterTrade || {}), emotionalResponse: e.target.value } })
-                        }
-                        placeholder="Relief, pride in discipline, frustration, FOMO, neutrality…"
-                        className="w-full px-3.5 py-2.5 rounded-xl border border-transparent mp-surface-2 mp-text text-sm leading-relaxed"
-                      />
-                    </label>
-                  </div>
-
-                  {/* Quick Linked Emotional Check-in Logger */}
-                  <div className="pt-4 border-t mp-border-subtle space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h3 className="text-sm font-semibold">Log an emotional check-in for this book</h3>
-                      <span className="text-xs mp-faint font-mono">{entryCheckIns.length} saved</span>
-                    </div>
-
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                      <label className="space-y-1">
-                        <span className="mp-muted">Moment</span>
-                        <select
-                          value={ciPhase}
-                          onChange={(e) => setCiPhase(e.target.value as CheckInPhase)}
-                          className="w-full px-3 py-2 rounded-xl border border-transparent mp-surface-2 mp-text"
-                        >
-                          <option value="before_trading">Before trading</option>
-                          <option value="before_entry">Before entry</option>
-                          <option value="during_trade">During trade</option>
-                          <option value="after_trade">After close</option>
-                        </select>
-                      </label>
-                      <label className="space-y-1 col-span-1 sm:col-span-2">
-                        <span className="mp-muted">Emotion</span>
-                        <input
-                          value={ciEmotion}
-                          onChange={(e) => setCiEmotion(e.target.value)}
-                          placeholder="e.g. Hesitant, calm, FOMO"
-                          className="w-full px-3 py-2 rounded-xl border border-transparent mp-surface-2 mp-text"
-                        />
-                      </label>
-                      <label className="space-y-1">
-                        <span className="mp-muted">Intensity ({ciIntensity}/10)</span>
-                        <input
-                          type="range"
-                          min={1}
-                          max={10}
-                          value={ciIntensity}
-                          onChange={(e) => setCiIntensity(Number(e.target.value))}
-                          className="w-full accent-emerald-600 mt-2"
-                        />
-                      </label>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
-                      <label className="space-y-1">
-                        <div className="flex justify-between">
-                          <span className="mp-muted">Stress</span>
-                          <span className="font-mono tabular-nums">{ciStress}/10</span>
-                        </div>
-                        <input
-                          type="range"
-                          min={1}
-                          max={10}
-                          value={ciStress}
-                          onChange={(e) => setCiStress(Number(e.target.value))}
-                          className="w-full accent-emerald-600"
-                        />
-                      </label>
-                      <label className="space-y-1">
-                        <div className="flex justify-between">
-                          <span className="mp-muted">Readiness</span>
-                          <span className="font-mono tabular-nums">{ciReadiness}/10</span>
-                        </div>
-                        <input
-                          type="range"
-                          min={1}
-                          max={10}
-                          value={ciReadiness}
-                          onChange={(e) => setCiReadiness(Number(e.target.value))}
-                          className="w-full accent-emerald-600"
-                        />
-                      </label>
-                      <label className="space-y-1">
-                        <div className="flex justify-between">
-                          <span className="mp-muted">Loss acceptance</span>
-                          <span className="font-mono tabular-nums">{ciLossAccept}/10</span>
-                        </div>
-                        <input
-                          type="range"
-                          min={1}
-                          max={10}
-                          value={ciLossAccept}
-                          onChange={(e) => setCiLossAccept(Number(e.target.value))}
-                          className="w-full accent-emerald-600"
-                        />
-                      </label>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                      <input
-                        value={ciTrigger}
-                        onChange={(e) => setCiTrigger(e.target.value)}
-                        placeholder="Trigger (what sparked this feeling?)"
-                        className="w-full px-3.5 py-2 rounded-xl border border-transparent mp-surface-2 mp-text"
-                      />
-                      <div className="flex items-center gap-2">
-                        <input
-                          value={ciUrge}
-                          onChange={(e) => setCiUrge(e.target.value)}
-                          placeholder="Urge (what did it push you to do?)"
-                          className="flex-1 min-w-0 px-3.5 py-2 rounded-xl border border-transparent mp-surface-2 mp-text"
-                        />
-                        <button
-                          type="button"
-                          disabled={ciSaving}
-                          onClick={handleSaveBookCheckIn}
-                          className="px-4 py-2 rounded-full font-medium shrink-0 cursor-pointer disabled:opacity-50"
-                          style={{ backgroundColor: 'var(--mp-green)', color: '#fff' }}
-                        >
-                          {ciSaving ? 'Saving…' : 'Log'}
-                        </button>
-                      </div>
-                    </div>
-
-                    {entryCheckIns.length > 0 && (
-                      <div className="divide-y mp-border-subtle pt-1">
-                        {entryCheckIns.map((ci) => (
-                          <div key={ci.id} className="py-3 flex items-start justify-between gap-3 text-xs">
-                            <div className="space-y-0.5">
-                              <p className="font-medium mp-text">
-                                {ci.emotionLabel || 'Check-in'} · {ci.emotionIntensity}/10
-                                <span className="ml-2 mp-faint font-mono font-normal">
-                                  {ci.phase.replace('_', ' ')}
-                                  {ci.stress ? ` · Stress ${ci.stress}` : ''}
-                                  {ci.readiness ? ` · Readiness ${ci.readiness}` : ''}
-                                  {ci.lossAcceptance ? ` · Loss acc. ${ci.lossAcceptance}` : ''}
-                                </span>
-                              </p>
-                              {(ci.trigger || ci.urge) && (
-                                <p className="mp-muted">
-                                  {ci.trigger ? `Trigger: ${ci.trigger}` : ''}
-                                  {ci.trigger && ci.urge ? ' · ' : ''}
-                                  {ci.urge ? `Urge: ${ci.urge}` : ''}
-                                </p>
-                              )}
-                            </div>
+                          <div className="flex flex-wrap items-center gap-2.5">
                             <button
                               type="button"
-                              onClick={() => deleteCheckIn(ci.id)}
-                              className="p-1.5 rounded-lg mp-faint hover:mp-red hover:mp-surface-2 cursor-pointer"
-                              aria-label="Delete check-in"
+                              onClick={() => setBookTab('review')}
+                              className="px-4 py-2 text-xs font-medium rounded-xl mp-surface-2 hover:opacity-85 cursor-pointer"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              Optional AI Review
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleCompleteEntry()}
+                              className="inline-flex items-center gap-1.5 px-5 py-2 text-xs font-semibold rounded-xl mp-shadow-sm cursor-pointer"
+                              style={{ backgroundColor: 'var(--mp-green)', color: '#fff' }}
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              <span>Complete entry</span>
                             </button>
                           </div>
-                        ))}
-                      </div>
+                        </section>
+                      </>
+                    )}
+
+                    {/* ── Secondary Tab: Optional AI Review ── */}
+                    {bookTab === 'review' && (
+                      <section className="space-y-6">
+                        <div className="mp-surface border mp-border rounded-2xl p-6 mp-shadow-sm space-y-4">
+                          <div className="space-y-1">
+                            <h3 className="text-base font-semibold">Optional AI process review</h3>
+                            <p className="text-xs mp-muted leading-relaxed">
+                              Completely separate from your own writing. Reviews plan adherence, checklist completion, emotional patterns, and risk discipline based strictly on what you logged.
+                            </p>
+                          </div>
+
+                          <div className="space-y-2 text-xs pt-2 border-t mp-border-subtle">
+                            <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                              <input type="checkbox" checked={aiConsent} onChange={(e) => setAiConsent(e.target.checked)} className="mt-0.5 accent-emerald-600" />
+                              <span className="mp-text">I consent to sending this journal book for a private process review.</span>
+                            </label>
+                            <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                              <input type="checkbox" checked={aiIncludeTranscript} onChange={(e) => setAiIncludeTranscript(e.target.checked)} className="mt-0.5 accent-emerald-600" />
+                              <span className="mp-muted">Include saved voice note transcripts from this book.</span>
+                            </label>
+                          </div>
+
+                          {aiError && <div className="p-3 text-xs rounded-xl mp-red-bg">{aiError}</div>}
+
+                          <div className="flex justify-end">
+                            <button
+                              type="button"
+                              disabled={aiRunning || !aiConsent}
+                              onClick={handleRunCoachReview}
+                              className="inline-flex items-center gap-2 px-5 py-2 text-xs font-semibold rounded-xl mp-shadow-sm cursor-pointer disabled:opacity-50"
+                              style={{ backgroundColor: 'var(--mp-green)', color: '#fff' }}
+                            >
+                              <MessageSquare className="w-3.5 h-3.5" />
+                              <span>{aiRunning ? 'Reviewing…' : 'Run AI Review'}</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {entryReviews.length === 0 ? (
+                          <p className="text-xs mp-faint">No AI reviews saved for this book yet.</p>
+                        ) : (
+                          <div className="space-y-4">
+                            {entryReviews.map((rev) => (
+                              <article key={rev.id} className="mp-surface border mp-border rounded-2xl p-6 mp-shadow-sm space-y-4">
+                                <div className="flex items-start justify-between gap-3 pb-3 border-b mp-border-subtle">
+                                  <div className="space-y-0.5">
+                                    <p className="text-sm font-semibold mp-green">{rev.processVerdict || 'Process Review'}</p>
+                                    <p className="text-[11px] font-mono mp-faint">
+                                      {rev.model} · {typeof rev.createdAt === 'string' ? formatShortDate(rev.createdAt.slice(0, 10)) : 'Saved'}
+                                    </p>
+                                  </div>
+                                  <button type="button" onClick={() => deleteAiReview(rev.id)} className="p-1.5 rounded-lg mp-faint hover:mp-red hover:mp-surface-2 cursor-pointer" aria-label="Delete review">
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                                <p className="text-sm leading-relaxed mp-text">{rev.summary}</p>
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                                  {rev.strengths && rev.strengths.length > 0 && (
+                                    <div className="p-4 rounded-xl mp-surface-2 space-y-1.5">
+                                      <p className="inline-flex items-center gap-1.5 font-semibold mp-green">
+                                        <CheckCircle2 className="w-3.5 h-3.5" />
+                                        <span>Strengths</span>
+                                      </p>
+                                      <ul className="list-disc pl-4 space-y-1 mp-text">
+                                        {rev.strengths.map((s, i) => (
+                                          <li key={i}>{s}</li>
+                                        ))}
+                                      </ul>
+                                    </div>
+                                  )}
+                                  {rev.challenges && rev.challenges.length > 0 && (
+                                    <div className="p-4 rounded-xl mp-surface-2 space-y-1.5">
+                                      <p className="inline-flex items-center gap-1.5 font-semibold mp-red">
+                                        <AlertTriangle className="w-3.5 h-3.5" />
+                                        <span>Process leaks</span>
+                                      </p>
+                                      <ul className="list-disc pl-4 space-y-1 mp-text">
+                                        {rev.challenges.map((c, i) => (
+                                          <li key={i}>{c}</li>
+                                        ))}
+                                      </ul>
+                                    </div>
+                                  )}
+                                </div>
+                                {rev.correctiveExercises && rev.correctiveExercises.length > 0 && (
+                                  <div className="space-y-1 text-xs">
+                                    <p className="font-semibold mp-muted">Next-session drills</p>
+                                    <ul className="list-disc pl-4 space-y-1 mp-text">
+                                      {rev.correctiveExercises.map((ex, i) => (
+                                        <li key={i}>{ex}</li>
+                                      ))}
+                                    </ul>
+                                  </div>
+                                )}
+                              </article>
+                            ))}
+                          </div>
+                        )}
+                      </section>
+                    )}
+
+                    {/* ── Secondary Tab: Audit Trail ── */}
+                    {bookTab === 'history' && (
+                      <section className="space-y-4">
+                        <div>
+                          <h3 className="text-base font-semibold">Audit trail</h3>
+                          <p className="text-xs mp-muted mt-1">
+                            Log of material changes such as Live/Demo classification updates.
+                          </p>
+                        </div>
+                        {entryAudits.length === 0 ? (
+                          <p className="text-xs mp-faint">No classification changes recorded for this book.</p>
+                        ) : (
+                          <div className="mp-surface border mp-border rounded-2xl divide-y mp-border-subtle overflow-hidden mp-shadow-sm">
+                            {entryAudits.map((a) => (
+                              <div key={a.id} className="px-5 py-3.5 text-xs space-y-1">
+                                <p className="font-medium">
+                                  {a.fieldChanged || a.action}: <span className="font-mono">{a.previousValue}</span> → <span className="font-mono">{a.newValue}</span>
+                                </p>
+                                {a.reason && <p className="mp-muted">Reason: {a.reason}</p>}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </section>
                     )}
                   </div>
                 </div>
-
-                {/* Free-Form Emotional Journal */}
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-base font-semibold">Emotional journal</h3>
-                    <span className="text-xs mp-faint">Preserved separately from AI analysis.</span>
-                  </div>
-                  <textarea
-                    rows={7}
-                    value={draft.reflection || ''}
-                    onChange={(e) => patchDraft({ reflection: e.target.value })}
-                    placeholder="Write freely about how you thought, felt, and behaved across this trade. Your original voice stays untouched…"
-                    className="w-full px-5 py-4 rounded-2xl border mp-border mp-surface mp-shadow-sm mp-text text-[15px] leading-relaxed"
-                  />
-                </div>
-
-                {/* Embedded Voice Notes */}
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-base font-semibold">Voice notes</h3>
-                    <span className="text-xs mp-faint font-mono">
-                      {(draft.voiceNotesMeta || []).length} recorded
-                    </span>
-                  </div>
-                  <VoiceRecorder
-                    entryId={draft.id}
-                    voiceNotes={draft.voiceNotesMeta || []}
-                    onChange={(next) => patchDraft({ voiceNotesMeta: next }, true)}
-                    defaultAiConsent={Boolean(preferences?.aiAudioConsentDefault)}
-                  />
-                </div>
-              </section>
-
-              {/* Tags */}
-              <section className="pt-6 border-t mp-border-subtle space-y-2.5">
-                <h3 className="text-xs font-semibold mp-muted">Tags</h3>
-                <div className="flex flex-wrap items-center gap-3 text-xs">
-                  {(draft.tags || []).map((t) => (
-                    <span key={t} className="inline-flex items-center gap-1 mp-muted">
-                      <span>#{t}</span>
-                      <button
-                        type="button"
-                        onClick={() => patchDraft({ tags: (draft.tags || []).filter((x) => x !== t) }, true)}
-                        className="mp-faint hover:mp-red cursor-pointer"
-                        aria-label={`Remove tag ${t}`}
-                      >
-                        ×
-                      </button>
-                    </span>
-                  ))}
-                  <input
-                    value={tagInput}
-                    onChange={(e) => setTagInput(e.target.value)}
-                    onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), handleAddTag())}
-                    placeholder="Add tag + Enter"
-                    className="px-2 py-1 text-xs bg-transparent border-b mp-border mp-text w-36"
-                  />
-                </div>
-              </section>
-            </>
-          )}
-
-          {/* ── Secondary Tab: AI Coach Review (kept cleanly separate from book prose) ── */}
-          {bookTab === 'review' && (
-            <section className="space-y-6">
-              <div className="mp-surface border mp-border rounded-2xl p-6 mp-shadow-sm space-y-4">
-                <div>
-                  <h3 className="text-base font-semibold">Evidence-led AI Coach review</h3>
-                  <p className="text-xs mp-muted mt-1 leading-relaxed">
-                    AI reviews are stored separately from your original journal writing and voice notes. Your voice and text remain untouched.
-                  </p>
-                </div>
-
-                <div className="space-y-2 text-xs">
-                  <label className="flex items-center gap-2 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={coachConsent}
-                      onChange={(e) => setCoachConsent(e.target.checked)}
-                      className="accent-emerald-600"
-                    />
-                    <span>I explicitly consent to sending this book’s text and confirmations to the AI Coach.</span>
-                  </label>
-                  <label className="flex items-center gap-2 cursor-pointer select-none mp-muted">
-                    <input
-                      type="checkbox"
-                      checked={coachIncludeTranscript}
-                      onChange={(e) => setCoachIncludeTranscript(e.target.checked)}
-                      className="accent-emerald-600"
-                    />
-                    <span>Also include voice-note transcripts (if available)</span>
-                  </label>
-                </div>
-
-                {coachError && <div className="p-3.5 rounded-xl mp-red-bg text-xs">{coachError}</div>}
-
-                <button
-                  type="button"
-                  disabled={coachBusy}
-                  onClick={handleRunAiCoach}
-                  className="px-5 py-2.5 text-xs font-semibold rounded-full mp-shadow-sm cursor-pointer disabled:opacity-50"
-                  style={{ backgroundColor: 'var(--mp-green)', color: '#fff' }}
-                >
-                  {coachBusy ? 'Reviewing evidence…' : 'Run AI Coach review'}
-                </button>
               </div>
-
-              {entryReviews.length === 0 ? (
-                <div className="p-8 rounded-2xl mp-surface border mp-border text-center text-xs mp-faint space-y-2">
-                  <BookOpen className="w-5 h-5 mx-auto opacity-50" />
-                  <p>No AI Coach reviews saved for this book yet.</p>
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  {entryReviews.map((rev) => (
-                    <div key={rev.id} className="mp-surface border mp-border rounded-2xl p-6 mp-shadow-sm space-y-4">
-                      <div className="flex items-center justify-between gap-2 border-b mp-border-subtle pb-3">
-                        <div>
-                          <p className="text-sm font-semibold">{rev.processVerdict || 'Coach Review'}</p>
-                          <p className="text-[11px] font-mono mp-faint">Separate AI record · {rev.model}</p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => deleteAiReview(rev.id)}
-                          className="p-1.5 rounded-lg hover:mp-surface-2 mp-faint hover:mp-red cursor-pointer"
-                          aria-label="Delete AI review"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                      <p className="text-sm leading-relaxed mp-text">{rev.summary}</p>
-                      {(rev.strengths || []).length > 0 && (
-                        <div className="space-y-1">
-                          <p className="text-xs font-semibold mp-green">Process strengths</p>
-                          <ul className="list-disc pl-5 space-y-1 text-xs mp-muted">
-                            {rev.strengths!.map((s, i) => <li key={i}>{s}</li>)}
-                          </ul>
-                        </div>
-                      )}
-                      {(rev.challenges || []).length > 0 && (
-                        <div className="space-y-1">
-                          <p className="text-xs font-semibold mp-red">Accountability challenges</p>
-                          <ul className="list-disc pl-5 space-y-1 text-xs mp-muted">
-                            {rev.challenges!.map((s, i) => <li key={i}>{s}</li>)}
-                          </ul>
-                        </div>
-                      )}
-                      {(rev.correctiveExercises || []).length > 0 && (
-                        <div className="space-y-1">
-                          <p className="text-xs font-semibold mp-text">Corrective exercises</p>
-                          <ul className="list-disc pl-5 space-y-1 text-xs mp-muted">
-                            {rev.correctiveExercises!.map((s, i) => <li key={i}>{s}</li>)}
-                          </ul>
-                        </div>
-                      )}
-                      {(rev.evidenceRefs || []).length > 0 && (
-                        <p className="text-[11px] font-mono mp-faint pt-2 border-t mp-border-subtle">
-                          Evidence cited: {rev.evidenceRefs!.join(' · ')}
-                        </p>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
-          )}
-
-          {/* ── Secondary Tab: Audit Trail ── */}
-          {bookTab === 'history' && (
-            <section className="space-y-4">
-              <div>
-                <h3 className="text-base font-semibold">Audit trail</h3>
-                <p className="text-xs mp-muted mt-1">
-                  Immutable log of material changes such as Live/Demo classification updates.
-                </p>
-              </div>
-              {entryAudits.length === 0 ? (
-                <p className="text-xs mp-faint">No audited classification changes recorded for this book.</p>
-              ) : (
-                <div className="mp-surface border mp-border rounded-2xl divide-y mp-border-subtle overflow-hidden mp-shadow-sm">
-                  {entryAudits.map((a) => (
-                    <div key={a.id} className="px-5 py-3.5 text-xs space-y-1">
-                      <p className="font-medium">
-                        {a.fieldChanged || a.action}: <span className="font-mono">{a.previousValue}</span> →{' '}
-                        <span className="font-mono">{a.newValue}</span>
-                      </p>
-                      {a.reason && <p className="mp-muted">Reason: {a.reason}</p>}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
-          )}
-        </div>
+            );
+          })()
+        )}
       </div>
+
       {openingBook && (
         <BookOpenOverlay
           book={openingBook}

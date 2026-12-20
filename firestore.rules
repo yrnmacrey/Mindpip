@@ -172,7 +172,7 @@ service cloud.firestore {
           'executionQuality', 'ruleAdherence', 'confidence',
           'beforeTrade', 'duringTrade', 'afterTrade', 'reflection',
           'checklistSnapshot', 'voiceNotesMeta', 'attachmentsMeta',
-          'coverColor', 'isArchived', 'createdAt', 'updatedAt'
+          'coverColor', 'isFavorite', 'isArchived', 'createdAt', 'updatedAt'
         ])
         && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
         && data.notebookId is string && isValidId(data.notebookId)
@@ -207,6 +207,7 @@ service cloud.firestore {
         && optList(data, 'voiceNotesMeta', 20)
         && optList(data, 'attachmentsMeta', 20)
         && optStr(data, 'coverColor', 32)
+        && optBool(data, 'isFavorite')
         && optBool(data, 'isArchived')
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -485,7 +486,7 @@ service cloud.firestore {
           'executionQuality', 'ruleAdherence', 'confidence',
           'beforeTrade', 'duringTrade', 'afterTrade', 'reflection',
           'checklistSnapshot', 'voiceNotesMeta', 'attachmentsMeta',
-          'coverColor', 'isArchived', 'updatedAt'
+          'coverColor', 'isFavorite', 'isArchived', 'updatedAt'
         ]);
       allow delete: if isValidId(userId) && isValidId(entryId) && (isOwner(userId) || isAdmin());
     }

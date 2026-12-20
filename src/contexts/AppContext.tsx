@@ -60,7 +60,7 @@ import {
 
 const DEFAULT_SYSTEM_STATUS: SystemStatus = {
   mode: 'live',
-  maintenanceTitle: 'MINDPIP is temporarily offline for updates',
+  maintenanceTitle: 'TradeMind is temporarily offline for updates',
   maintenanceMessage:
     'We are performing scheduled updates and integrity checks. All journal entries, checklists, and psychology records remain safely stored.',
   estimatedReturn: '',
@@ -132,6 +132,7 @@ interface AppContextValue {
   updateNotebook: (id: string, patch: Partial<Notebook>) => Promise<void>;
   deleteNotebook: (id: string) => Promise<void>;
   createSection: (data: Omit<Section, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>) => Promise<string>;
+  updateSection: (id: string, patch: Partial<Section>) => Promise<void>;
   deleteSection: (id: string) => Promise<void>;
   createEntry: (data: Partial<JournalEntry> & Pick<JournalEntry, 'notebookId' | 'sectionId' | 'entryType' | 'title' | 'date' | 'accountType'>) => Promise<string>;
   updateEntry: (id: string, patch: Partial<JournalEntry>, audit?: { fieldChanged: string; previousValue: string; newValue: string; reason: string }) => Promise<void>;
@@ -697,6 +698,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, [sections.length, writeBlockedByReadOnly]);
 
+  const updateSection = useCallback(async (id: string, patch: Partial<Section>) => {
+    const uid = auth.currentUser?.uid;
+    if (!uid || writeBlockedByReadOnly()) return;
+    markSaving();
+    const path = `users/${uid}/sections/${id}`;
+    const update: Record<string, unknown> = { updatedAt: serverTimestamp() };
+    if (patch.notebookId !== undefined) update.notebookId = patch.notebookId;
+    if (patch.title !== undefined) update.title = clampStr(patch.title.trim() || 'Untitled Section', 120);
+    if (patch.groupBy !== undefined) update.groupBy = clampStr(patch.groupBy, 40);
+    if (patch.sortOrder !== undefined) update.sortOrder = patch.sortOrder;
+    try {
+      await updateDoc(doc(db, 'users', uid, 'sections', id), update);
+      setSections((prev) => prev.map((s) => (s.id === id ? { ...s, ...patch } : s)));
+      markSaved();
+    } catch (err) {
+      markError('Could not update section.');
+      handleFirestoreError(err, OperationType.UPDATE, path);
+    }
+  }, [writeBlockedByReadOnly]);
+
   const deleteSection = useCallback(async (id: string) => {
     const uid = auth.currentUser?.uid;
     if (!uid || writeBlockedByReadOnly()) return;
@@ -734,7 +755,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       tags: (data.tags || []).slice(0, 20).map((t) => clampStr(t, 40)),
       outcome: data.outcome || (data.entryType === 'trade' ? 'Open' : 'N/A'),
       realisedPnL: data.realisedPnL ?? null,
-      feesSwaps: data.feesSwaps ?? 0,
       unrealisedPnL: data.unrealisedPnL ?? null,
       riskPercent: data.riskPercent ?? null,
       plannedRR: data.plannedRR ?? null,
@@ -748,6 +768,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       reflection: clampStr(data.reflection || '', 20000),
       voiceNotesMeta: (data.voiceNotesMeta || []).slice(0, 20),
       attachmentsMeta: (data.attachmentsMeta || []).slice(0, 20),
+      isFavorite: Boolean(data.isFavorite),
       isArchived: false,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -783,7 +804,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       'feesSwaps', 'unrealisedPnL', 'riskPercent', 'plannedRR', 'achievedR',
       'executionQuality', 'ruleAdherence', 'confidence',
       'beforeTrade', 'duringTrade', 'afterTrade', 'reflection',
-      'checklistSnapshot', 'voiceNotesMeta', 'attachmentsMeta', 'coverColor', 'isArchived',
+      'checklistSnapshot', 'voiceNotesMeta', 'attachmentsMeta', 'coverColor', 'isFavorite', 'isArchived',
     ];
     for (const k of allowedKeys) {
       if (k in patch && patch[k] !== undefined) {
@@ -1280,9 +1301,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
     batch.set(doc(db, 'users', uid, 'entries', entId1), {
       ownerId: uid, notebookId: nbTrade, sectionId: secMonth, entryType: 'trade',
-      title: 'Welcome Page — How to use MINDPIP', date: today, time: '09:00',
+      title: 'Welcome Page — How to use TradeMind', date: today, time: '09:00',
       instrument: 'XAUUSD', direction: 'Long', accountType: 'Demo', strategyName: 'Structure Breakout',
-      tags: ['starter', 'guide'], outcome: 'No Trade', realisedPnL: 0, feesSwaps: 0,
+      tags: ['starter', 'guide'], outcome: 'No Trade', realisedPnL: 0,
       riskPercent: 0, executionQuality: 'Unrated', ruleAdherence: 'Unrated', confidence: 7,
       beforeTrade: {
         marketBias: 'Replace this starter note with your real market analysis and invalidation before taking any trade.',
@@ -1384,7 +1405,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   // ─── Full JSON Vault Export & Restore (Data Safety Guarantee) ────────────
   const exportFullBackup = useCallback(() => ({
-    format: 'mindpip-backup-v1',
+    format: 'trademind-backup-v1',
     exportedAt: new Date().toISOString(),
     version: systemStatus.currentVersion,
     preferences,
@@ -1410,8 +1431,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const importFullBackup = useCallback(async (payload: Record<string, unknown>): Promise<number> => {
     const uid = auth.currentUser?.uid;
     if (!uid || writeBlockedByReadOnly()) return 0;
-    if (payload.format !== 'mindpip-backup-v1') {
-      throw new Error('Invalid backup format. Expected a MINDPIP JSON backup file.');
+    if (payload.format !== 'trademind-backup-v1' && payload.format !== 'mindpip-backup-v1') {
+      throw new Error('Invalid backup format. Expected a TradeMind JSON backup file.');
     }
     markSaving();
     const restoreList = async (colName: string, arr: unknown) => {
@@ -1466,7 +1487,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     calendarDays, auditLogs,
     signIn, signInWithEmail, signUpWithEmail, resetPassword, resendVerificationEmail, refreshAuthUser, clearAuthError, signOut, refreshData, savePreferences,
     createNotebook, updateNotebook, deleteNotebook,
-    createSection, deleteSection,
+    createSection, updateSection, deleteSection,
     createEntry, updateEntry, deleteEntry,
     saveChecklist, deleteChecklist,
     savePageTemplate, deletePageTemplate,
@@ -1489,7 +1510,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     strategies, calendarDays, auditLogs,
     signIn, signInWithEmail, signUpWithEmail, resetPassword, resendVerificationEmail, refreshAuthUser, clearAuthError, signOut, refreshData, savePreferences,
     createNotebook, updateNotebook, deleteNotebook,
-    createSection, deleteSection,
+    createSection, updateSection, deleteSection,
     createEntry, updateEntry, deleteEntry,
     saveChecklist, deleteChecklist,
     savePageTemplate, deletePageTemplate,

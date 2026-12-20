@@ -43,7 +43,7 @@ export function MaintenanceScreen({
               Scheduled Maintenance · Version {status.currentVersion}
             </p>
             <h1 className="text-2xl md:text-3xl font-semibold leading-tight">
-              {status.maintenanceTitle || 'MINDPIP is temporarily offline for updates'}
+              {status.maintenanceTitle || 'TradeMind is temporarily offline for updates'}
             </h1>
             <p className="text-sm md:text-base mp-muted leading-relaxed">
               {status.maintenanceMessage ||

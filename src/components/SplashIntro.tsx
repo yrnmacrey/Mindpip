@@ -46,7 +46,7 @@ export function SplashIntro({ onDone }: SplashIntroProps) {
     <div
       role="button"
       tabIndex={0}
-      aria-label="Enter MINDPIP"
+      aria-label="Enter TradeMind"
       onClick={dismiss}
       className={`fixed inset-0 z-[100] flex flex-col items-center justify-center px-6 mp-bg mp-chart-bg mp-text cursor-pointer select-none transition-all duration-500 ease-out ${
         exiting ? 'opacity-0 scale-[1.015] pointer-events-none' : 'opacity-100 scale-100'
@@ -68,14 +68,14 @@ export function SplashIntro({ onDone }: SplashIntroProps) {
         </div>
 
         <div className="mp-splash-slogan space-y-2.5">
-          <p className="text-xl sm:text-2xl md:text-3xl font-medium tracking-tight mp-text">
+          <p className="font-book italic text-2xl sm:text-3xl md:text-4xl font-medium mp-text">
             You&apos;re one trade away.
           </p>
-          <p className="text-xs sm:text-sm font-mono tracking-[0.2em] uppercase mp-green">
+          <p className="font-signature text-2xl sm:text-3xl mp-green">
             The trader is the edge.
           </p>
-          <p className="text-xs sm:text-sm font-mono tracking-[0.12em] mp-muted">
-            Lock in season begins.
+          <p className="text-xs sm:text-sm mp-muted pt-1">
+            Take a breath, open a page, and begin.
           </p>
         </div>
       </div>

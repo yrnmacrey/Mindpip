@@ -98,7 +98,6 @@ export function entriesToCsv(entries: JournalEntry[]): string {
     'Strategy',
     'Outcome',
     'RealisedPnL',
-    'FeesSwaps',
     'UnrealisedPnL',
     'RiskPct',
     'PlannedRR',
@@ -124,7 +123,6 @@ export function entriesToCsv(entries: JournalEntry[]): string {
       e.strategyName ?? '',
       e.outcome ?? '',
       e.realisedPnL ?? '',
-      e.feesSwaps ?? '',
       e.unrealisedPnL ?? '',
       e.riskPercent ?? '',
       e.plannedRR ?? '',
@@ -146,10 +144,7 @@ export function clampStr(val: string | undefined | null, maxLen: number): string
 }
 
 export function netRealised(entry: JournalEntry): number {
-  const r = typeof entry.realisedPnL === 'number' ? entry.realisedPnL : 0;
-  const f = typeof entry.feesSwaps === 'number' ? entry.feesSwaps : 0;
-  // Realised P&L stored net of or alongside fees/swaps; treat feesSwaps as signed adjustment if negative, or subtraction if positive
-  return f > 0 ? r - f : r + f;
+  return typeof entry.realisedPnL === 'number' && Number.isFinite(entry.realisedPnL) ? entry.realisedPnL : 0;
 }
 
 export function safeTimestampMs(ts: unknown): number {

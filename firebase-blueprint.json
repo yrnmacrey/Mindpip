@@ -150,6 +150,7 @@
         "voiceNotesMeta": { "type": "array" },
         "attachmentsMeta": { "type": "array" },
         "coverColor": { "type": "string", "maxLength": 32 },
+        "isFavorite": { "type": "boolean" },
         "isArchived": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }

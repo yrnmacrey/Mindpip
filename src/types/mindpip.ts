@@ -17,8 +17,8 @@ export type NavSection =
   | 'journal'
   | 'calendar'
   | 'psychology'
-  | 'coach'
   | 'analytics'
+  | 'coach'
   | 'checklists'
   | 'sessions'
   | 'weekly'
@@ -161,6 +161,7 @@ export interface AttachmentMeta {
 
 export interface BeforeTradeNotes {
   marketBias?: string;
+  tradingSetup?: string;
   setupRationale?: string;
   analysis?: string;
   emotionalState?: string;
@@ -168,6 +169,7 @@ export interface BeforeTradeNotes {
   invalidation?: string;
   stopLoss?: string;
   takeProfit?: string;
+  positionSize?: string;
   riskPlan?: string;
 }
 
@@ -181,7 +183,10 @@ export interface DuringTradeNotes {
 
 export interface AfterTradeNotes {
   closeReason?: string;
+  planFollowed?: 'Yes' | 'Partially' | 'No' | '';
   emotionalResponse?: string;
+  wentWell?: string;
+  wentWrong?: string;
   lessons?: string;
   nextAction?: string;
 }
@@ -220,6 +225,7 @@ export interface JournalEntry {
   voiceNotesMeta?: VoiceNoteMeta[];
   attachmentsMeta?: AttachmentMeta[];
   coverColor?: string;
+  isFavorite?: boolean;
   isArchived?: boolean;
   createdAt?: unknown;
   updatedAt?: unknown;

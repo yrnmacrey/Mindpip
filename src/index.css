@@ -23,15 +23,34 @@
     --mp-text-faint: #787b86;
     --mp-green: #089981;
     --mp-green-soft: rgba(8, 153, 129, 0.11);
-    --mp-green-border: rgba(8, 153, 129, 0.3);
+    --mp-green-border: rgba(8, 153, 129, 0.30);
     --mp-red: #e0293a;
-    --mp-red-soft: rgba(224, 41, 58, 0.1);
+    --mp-red-soft: rgba(224, 41, 58, 0.10);
     --mp-grid-line: rgba(19, 23, 34, 0.045);
-    --mp-shadow: 0 1px 2px rgba(19, 23, 34, 0.05), 0 8px 24px -14px rgba(19, 23, 34, 0.1);
+    --mp-shadow: 0 1px 2px rgba(19, 23, 34, 0.05), 0 8px 24px -14px rgba(19, 23, 34, 0.10);
     --mp-shadow-sm: 0 1px 2px rgba(19, 23, 34, 0.04);
+    --mp-pet-glow: rgba(251, 191, 36, 0.18);
+    --mp-pet-cushion: #f3ece0;
+    --mp-pet-cushion-rim: #dfd2bc;
     --font-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
     --font-body: 'Manrope', -apple-system, BlinkMacSystemFont, sans-serif;
     --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+    --font-signature: 'Dancing Script', 'Caveat', cursive;
+    --font-hand: 'Caveat', 'Dancing Script', cursive;
+    --font-book: 'Playfair Display', Georgia, 'Times New Roman', serif;
+    --font-cover-display: 'Oswald', 'Plus Jakarta Sans', sans-serif;
+    --font-note-neat: 'Patrick Hand', 'Caveat', cursive;
+    --font-note-script: 'Caveat', 'Dancing Script', cursive;
+    --font-note-serif: 'Lora', Georgia, serif;
+    --font-note-type: 'Special Elite', 'IBM Plex Mono', monospace;
+    --mp-pad-bg: #fcfaf3;
+    --mp-pad-header: #f3efe4;
+    --mp-pad-ink: #24211c;
+    --mp-pad-placeholder: rgba(36, 33, 28, 0.38);
+    --mp-pad-line: rgba(45, 74, 118, 0.14);
+    --mp-pad-dot: rgba(36, 33, 28, 0.22);
+    --mp-pad-margin: rgba(196, 86, 86, 0.28);
+    --mp-pad-border: rgba(36, 33, 28, 0.13);
   }
 
   .dark {
@@ -49,8 +68,19 @@
     --mp-red: #f23645;
     --mp-red-soft: rgba(242, 54, 69, 0.14);
     --mp-grid-line: rgba(178, 181, 190, 0.045);
-    --mp-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 12px 32px -16px rgba(0, 0, 0, 0.7);
-    --mp-shadow-sm: 0 1px 0 rgba(255, 255, 255, 0.025) inset, 0 4px 12px -4px rgba(0, 0, 0, 0.5);
+    --mp-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 12px 32px -16px rgba(0, 0, 0, 0.70);
+    --mp-shadow-sm: 0 1px 0 rgba(255, 255, 255, 0.025) inset, 0 4px 12px -4px rgba(0, 0, 0, 0.50);
+    --mp-pet-glow: rgba(251, 191, 36, 0.14);
+    --mp-pet-cushion: #27221d;
+    --mp-pet-cushion-rim: #3d352d;
+    --mp-pad-bg: #171a22;
+    --mp-pad-header: #1d212b;
+    --mp-pad-ink: #ebe7de;
+    --mp-pad-placeholder: rgba(235, 231, 222, 0.34);
+    --mp-pad-line: rgba(214, 210, 198, 0.09);
+    --mp-pad-dot: rgba(214, 210, 198, 0.16);
+    --mp-pad-margin: rgba(224, 122, 122, 0.22);
+    --mp-pad-border: rgba(235, 231, 222, 0.11);
   }
 
   html,
@@ -73,7 +103,7 @@
 
   h1, h2, h3, h4 {
     font-family: var(--font-display);
-    letter-spacing: -0.015em;
+    letter-spacing: -0.012em;
     text-wrap: balance;
   }
 
@@ -361,7 +391,7 @@
 .mp-red { color: var(--mp-red); }
 .mp-red-bg { background-color: var(--mp-red-soft); color: var(--mp-red); }
 
-/* Delicate TradingView-inspired chart grid backdrop */
+/* Delicate TradeMind grid backdrop */
 .mp-chart-bg {
   background-image:
     linear-gradient(to right, var(--mp-grid-line) 1px, transparent 1px),
@@ -401,3 +431,309 @@ textarea {
 ::-webkit-scrollbar-thumb:hover {
   background: var(--mp-text-faint);
 }
+
+/* ── Creative Notebook & Signature Stationery Utilities ── */
+.font-signature {
+  font-family: var(--font-signature);
+}
+
+.font-hand {
+  font-family: var(--font-hand);
+}
+
+.font-book {
+  font-family: var(--font-book);
+}
+
+.font-cover-display {
+  font-family: var(--font-cover-display);
+}
+
+.mp-book-linen {
+  background-image:
+    repeating-linear-gradient(
+      0deg,
+      rgba(255, 255, 255, 0.024) 0px,
+      rgba(255, 255, 255, 0.024) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    repeating-linear-gradient(
+      90deg,
+      rgba(0, 0, 0, 0.08) 0px,
+      rgba(0, 0, 0, 0.08) 1px,
+      transparent 1px,
+      transparent 4px
+    );
+}
+
+.mp-book-paper {
+  background-image:
+    repeating-linear-gradient(
+      0deg,
+      rgba(19, 23, 34, 0.018) 0px,
+      rgba(19, 23, 34, 0.018) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    repeating-linear-gradient(
+      90deg,
+      rgba(19, 23, 34, 0.012) 0px,
+      rgba(19, 23, 34, 0.012) 1px,
+      transparent 1px,
+      transparent 5px
+    );
+}
+
+/* Blend pure white-on-black symbolic engravings cleanly onto dark cloth or light cotton paper */
+.mp-cover-art-dark {
+  mix-blend-mode: screen;
+  filter: contrast(1.06) brightness(0.96);
+}
+
+.mp-cover-art-light {
+  mix-blend-mode: multiply;
+  filter: invert(1) contrast(1.16) brightness(1.02);
+}
+
+.mp-notebook-paper {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0px,
+    transparent 31px,
+    var(--mp-pad-line) 31px,
+    var(--mp-pad-line) 32px
+  );
+  background-position: 0 0;
+  line-height: 32px;
+}
+
+/* ── Tactile Notebook Writing Pad Fonts & Paper Surfaces ── */
+.font-note-neat {
+  font-family: var(--font-note-neat);
+  letter-spacing: 0.012em;
+}
+.font-note-script {
+  font-family: var(--font-note-script);
+  letter-spacing: 0.006em;
+}
+.font-note-signature {
+  font-family: var(--font-signature);
+  letter-spacing: 0.008em;
+}
+.font-note-serif {
+  font-family: var(--font-note-serif);
+}
+.font-note-type {
+  font-family: var(--font-note-type);
+  letter-spacing: 0.01em;
+}
+.font-note-print {
+  font-family: var(--font-body);
+}
+
+.mp-pad-shell {
+  background-color: var(--mp-pad-bg);
+  border-color: var(--mp-pad-border);
+  color: var(--mp-pad-ink);
+  box-shadow: var(--mp-shadow-sm);
+}
+
+.mp-pad-header {
+  background-color: var(--mp-pad-header);
+  border-color: var(--mp-pad-border);
+}
+
+.mp-pad-input {
+  --mp-line-pitch: 32px;
+  background-color: transparent;
+  color: var(--mp-pad-ink);
+  line-height: var(--mp-line-pitch);
+  padding-top: 8px;
+  padding-bottom: 14px;
+  resize: vertical;
+  background-attachment: local;
+  transition: font-size 150ms ease, min-height 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.mp-pad-input::placeholder {
+  color: var(--mp-pad-placeholder);
+}
+
+.mp-pad-input:focus {
+  outline: none;
+  box-shadow: none;
+}
+
+.mp-pad-lined {
+  background-image:
+    linear-gradient(
+      to right,
+      transparent 41px,
+      var(--mp-pad-margin) 41px,
+      var(--mp-pad-margin) 42px,
+      transparent 42px
+    ),
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0px,
+      transparent calc(var(--mp-line-pitch) - 1px),
+      var(--mp-pad-line) calc(var(--mp-line-pitch) - 1px),
+      var(--mp-pad-line) var(--mp-line-pitch)
+    );
+  background-position: 0 0, 0 8px;
+  padding-left: 56px;
+}
+
+.mp-pad-dotted {
+  background-image: radial-gradient(circle, var(--mp-pad-dot) 1.05px, transparent 1.15px);
+  background-size: 20px 20px;
+  background-position: 10px 12px;
+  padding-left: 22px;
+}
+
+.mp-pad-grid {
+  background-image:
+    linear-gradient(to right, var(--mp-pad-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--mp-pad-line) 1px, transparent 1px);
+  background-size: 24px 24px;
+  background-position: 0 8px;
+  padding-left: 22px;
+}
+
+.mp-pad-blank {
+  padding-left: 22px;
+}
+
+/* Soft focus glow around the physical pad frame when writing */
+.mp-pad-shell:focus-within {
+  border-color: var(--mp-green-border);
+  box-shadow: 0 0 0 3px var(--mp-green-soft);
+}
+
+.mp-book-ribbon {
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 80%, 0 100%);
+}
+
+/* ── Streak Pet & Sticky Note Micro-Interactions ── */
+@keyframes mp-pet-breathe {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-2.5px) scale(1.025); }
+}
+
+@keyframes mp-pet-bounce {
+  0% { transform: translateY(0) scale(1); }
+  25% { transform: translateY(-9px) scale(1.07); }
+  55% { transform: translateY(0) scale(0.96); }
+  80% { transform: translateY(-4px) scale(1.03); }
+  100% { transform: translateY(0) scale(1); }
+}
+
+@keyframes mp-sticky-pop {
+  from { opacity: 0; transform: scale(0.92); }
+  to { opacity: 1; }
+}
+
+.mp-pet-breathe {
+  animation: mp-pet-breathe 3.4s ease-in-out infinite;
+}
+
+.mp-pet-bounce {
+  animation: mp-pet-bounce 520ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.mp-sticky-pop {
+  animation: mp-sticky-pop 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* ── Signature Plush Streak Pet Living Animations (compositor-only) ── */
+@keyframes mp-pet-waddle {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  25% { transform: translateY(-4px) rotate(-4deg); }
+  50% { transform: translateY(0) rotate(0deg); }
+  75% { transform: translateY(-4px) rotate(4deg); }
+}
+
+@keyframes mp-pet-wave-paw {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-28deg); }
+  50% { transform: rotate(8deg); }
+  75% { transform: rotate(-24deg); }
+}
+
+@keyframes mp-pet-sleep-bob {
+  0%, 100% { transform: translateY(0) scaleY(1); }
+  50% { transform: translateY(1.5px) scaleY(0.955) scaleX(1.03); }
+}
+
+@keyframes mp-pet-zzz {
+  0% { opacity: 0; transform: translate(0, 4px) scale(0.75); }
+  35% { opacity: 0.9; }
+  100% { opacity: 0; transform: translate(10px, -16px) scale(1.1); }
+}
+
+@keyframes mp-pet-celebrate {
+  0%, 100% { transform: translateY(0) scale(1) rotate(0deg); }
+  20% { transform: translateY(-14px) scale(1.08) rotate(-6deg); }
+  45% { transform: translateY(0) scale(0.95) rotate(0deg); }
+  70% { transform: translateY(-10px) scale(1.06) rotate(6deg); }
+}
+
+@keyframes mp-pet-blink {
+  0%, 46%, 50%, 100% { transform: scaleY(1); }
+  48% { transform: scaleY(0.08); }
+}
+
+@keyframes mp-confetti-float {
+  0% { opacity: 0; transform: translateY(8px) scale(0.5) rotate(0deg); }
+  25% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-42px) scale(1.05) rotate(140deg); }
+}
+
+.mp-pet-waddle {
+  animation: mp-pet-waddle 560ms ease-in-out infinite;
+}
+
+.mp-pet-wave-paw {
+  transform-box: fill-box;
+  transform-origin: bottom right;
+  animation: mp-pet-wave-paw 700ms ease-in-out infinite;
+}
+
+.mp-pet-sleep {
+  transform-origin: center bottom;
+  animation: mp-pet-sleep-bob 2.9s ease-in-out infinite;
+}
+
+.mp-pet-zzz {
+  animation: mp-pet-zzz 2.8s ease-out infinite;
+}
+
+.mp-pet-celebrate {
+  animation: mp-pet-celebrate 760ms cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+.mp-pet-blink {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mp-pet-blink 4.8s ease-in-out infinite;
+}
+
+.mp-confetti-float {
+  animation: mp-confetti-float 1.6s ease-out infinite;
+}
+
+.mp-cal-cell-hover {
+  transition: transform 170ms cubic-bezier(0.16, 1, 0.3, 1), background-color 150ms ease, box-shadow 170ms ease;
+}
+
+.mp-cal-cell-hover:hover {
+  transform: translateY(-2px);
+  z-index: 5;
+}
+
+.mp-pet-ambient {
+  background: radial-gradient(ellipse 68% 62% at 50% 62%, var(--mp-pet-glow) 0%, var(--mp-green-soft) 45%, transparent 78%);
+}
+
+

@@ -78,7 +78,7 @@ export function DeveloperConsole() {
       await updateSystemStatus(
         {
           mode: nextMode,
-          maintenanceTitle: maintTitle.trim() || 'MINDPIP is temporarily offline for updates',
+          maintenanceTitle: maintTitle.trim() || 'TradeMind is temporarily offline for updates',
           maintenanceMessage: maintMsg.trim(),
           estimatedReturn: estReturn.trim(),
           announcement: announcement.trim(),
@@ -252,7 +252,7 @@ export function DeveloperConsole() {
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => downloadTextFile(`mindpip-admin-backup-${todayISO()}.json`, JSON.stringify(exportFullBackup(), null, 2), 'application/json')}
+                onClick={() => downloadTextFile(`trademind-admin-backup-${todayISO()}.json`, JSON.stringify(exportFullBackup(), null, 2), 'application/json')}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-full mp-surface-2 hover:opacity-85 cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />

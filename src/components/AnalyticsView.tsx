@@ -113,36 +113,36 @@ export function AnalyticsView() {
         <section className="space-y-3">
           <h2 className="text-sm font-semibold">Process vs outcome matrix ({accountFilter})</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="mp-surface border mp-border rounded-2xl p-6 mp-shadow-sm flex items-baseline justify-between border-l-2" style={{ borderLeftColor: 'var(--mp-green)' }}>
+            <div className="mp-surface border mp-border rounded-2xl p-6 mp-shadow-sm flex items-baseline justify-between">
               <div>
                 <p className="text-xs font-semibold mp-green">Good process · Win</p>
                 <p className="text-[11px] mp-faint mt-0.5">Reinforce this execution</p>
               </div>
-              <span className="text-2xl font-mono font-semibold tabular-nums">{matrix.goodWin}</span>
+              <span className="text-2xl font-mono font-semibold tabular-nums mp-green">{matrix.goodWin}</span>
             </div>
-            <div className="mp-surface border mp-border rounded-2xl p-6 mp-shadow-sm flex items-baseline justify-between border-l-2" style={{ borderLeftColor: 'var(--mp-red)' }}>
+            <div className="mp-surface border mp-border rounded-2xl p-6 mp-shadow-sm flex items-baseline justify-between">
               <div>
                 <p className="text-xs font-semibold mp-red">Rule break · Win</p>
                 <p className="text-[11px] mp-faint mt-0.5">Profitable luck reinforces bad habits</p>
               </div>
-              <span className="text-2xl font-mono font-semibold tabular-nums">{matrix.badWin}</span>
+              <span className="text-2xl font-mono font-semibold tabular-nums mp-red">{matrix.badWin}</span>
             </div>
-            <div className="mp-surface border mp-border rounded-2xl p-6 mp-shadow-sm flex items-baseline justify-between border-l-2" style={{ borderLeftColor: 'var(--mp-green)' }}>
+            <div className="mp-surface border mp-border rounded-2xl p-6 mp-shadow-sm flex items-baseline justify-between">
               <div>
                 <p className="text-xs font-semibold mp-green">Good process · Valid loss</p>
                 <p className="text-[11px] mp-faint mt-0.5">Disciplined cost of doing business</p>
               </div>
-              <span className="text-2xl font-mono font-semibold tabular-nums">{matrix.goodLoss}</span>
+              <span className="text-2xl font-mono font-semibold tabular-nums mp-green">{matrix.goodLoss}</span>
             </div>
-            <div className="mp-surface border mp-border rounded-2xl p-6 mp-shadow-sm flex items-baseline justify-between border-l-2" style={{ borderLeftColor: 'var(--mp-red)' }}>
+            <div className="mp-surface border mp-border rounded-2xl p-6 mp-shadow-sm flex items-baseline justify-between">
               <div>
                 <p className="text-xs font-semibold mp-red">Rule break · Loss</p>
                 <p className="text-[11px] mp-faint mt-0.5">Review triggers and skipped checks</p>
               </div>
-              <span className="text-2xl font-mono font-semibold tabular-nums">{matrix.badLoss}</span>
+              <span className="text-2xl font-mono font-semibold tabular-nums mp-red">{matrix.badLoss}</span>
             </div>
           </div>
-          <p className="text-[11px] mp-faint font-mono">
+          <p className="text-xs mp-faint">
             Avg checklist completion: {checklistAvg !== null ? `${checklistAvg}%` : 'No checklist snapshots yet'} · Psychology check-ins logged: {checkIns.length}
           </p>
         </section>

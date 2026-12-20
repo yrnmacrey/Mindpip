@@ -17,7 +17,7 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
   }
 
   componentDidCatch(error: Error) {
-    console.error('MINDPIP ErrorBoundary:', error);
+    console.error('TradeMind ErrorBoundary:', error);
   }
 
   render() {

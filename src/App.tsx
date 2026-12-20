@@ -4,8 +4,8 @@ import {
   LayoutDashboard,
   CalendarDays,
   Brain,
-  MessageSquare,
   BarChart3,
+  MessageSquare,
   CheckSquare,
   Clock,
   CalendarClock,
@@ -28,12 +28,14 @@ import { SplashIntro } from './components/SplashIntro';
 import { MaintenanceScreen } from './components/MaintenanceScreen';
 import { AuthGate } from './components/AuthGate';
 import { DeskStatusBar } from './components/DeskStatusBar';
+import { StreakPetWidget } from './components/StreakPetWidget';
+import { computeJournalingDates } from './lib/streakPet';
 import { JournalWorkspace } from './components/JournalWorkspace';
 import { OverviewView } from './components/OverviewView';
 import { CalendarView } from './components/CalendarView';
 import { PsychologyView } from './components/PsychologyView';
-import { AiCoachView } from './components/AiCoachView';
 import { AnalyticsView } from './components/AnalyticsView';
+import { AiCoachView } from './components/AiCoachView';
 import { ChecklistsView } from './components/ChecklistsView';
 import { GuardrailsView, SessionsView, StrategiesView, WeeklyPrepView } from './components/PlanningView';
 import { ReportsView, SettingsView } from './components/ReportsSettingsView';
@@ -52,8 +54,8 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard, group: 'core' },
   { id: 'calendar', label: 'Calendar', icon: CalendarDays, group: 'core' },
   { id: 'psychology', label: 'Psychology', icon: Brain, group: 'core' },
-  { id: 'coach', label: 'AI Coach', icon: MessageSquare, group: 'core' },
   { id: 'analytics', label: 'Analytics', icon: BarChart3, group: 'core' },
+  { id: 'coach', label: 'AI Coach', icon: MessageSquare, group: 'core' },
   { id: 'checklists', label: 'Checklists', icon: CheckSquare, group: 'tools' },
   { id: 'sessions', label: 'Sessions', icon: Clock, group: 'tools' },
   { id: 'weekly', label: 'Weekly Prep', icon: CalendarClock, group: 'tools' },
@@ -67,6 +69,8 @@ const NAV_ITEMS: NavItem[] = [
 function WorkspaceShell() {
   const {
     user,
+    entries,
+    calendarDays,
     authReady,
     authLoading,
     authError,
@@ -86,6 +90,8 @@ function WorkspaceShell() {
     signOut,
   } = useApp();
 
+  const entryDates = computeJournalingDates(entries, calendarDays);
+
   // Journal is the flagship default destination
   const [activeNav, setActiveNav] = useState<NavSection>('journal');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -97,7 +103,7 @@ function WorkspaceShell() {
       <div className="min-h-screen mp-bg mp-text flex items-center justify-center">
         <div className="space-y-3 text-center">
           <MindpipWordmark size="md" />
-          <p className="text-xs font-mono mp-faint">Loading workspace…</p>
+          <p className="text-sm font-book italic mp-muted">Opening your journal desk…</p>
         </div>
       </div>
     );
@@ -153,8 +159,8 @@ function WorkspaceShell() {
         <main className="flex-1 flex items-center justify-center p-6">
           <div className="max-w-md w-full mp-surface border mp-border rounded-2xl p-9 space-y-5 mp-shadow">
             <div className="space-y-2">
-              <p className="text-xs font-mono uppercase tracking-wider mp-muted">You're one trade away</p>
-              <h1 className="text-xl font-semibold">Verify your email to open your journal</h1>
+              <p className="font-hand text-xl mp-green">You&apos;re one trade away</p>
+              <h1 className="text-2xl font-semibold">Verify your email to open your journal</h1>
               <p className="text-sm mp-muted leading-relaxed">
                 We sent a verification link to <span className="font-mono mp-text">{user.email}</span>. Click it to protect your trading records, then press continue below.
               </p>
@@ -213,7 +219,7 @@ function WorkspaceShell() {
   const renderNavGroup = (group: NavItem['group'], heading?: string) => (
     <div className="space-y-0.5">
       {heading && (
-        <p className="px-3 pt-4 pb-1 text-[10px] font-semibold uppercase tracking-wider mp-faint">
+        <p className="px-3 pt-4 pb-1 text-[11px] font-medium mp-faint">
           {heading}
         </p>
       )}
@@ -234,7 +240,7 @@ function WorkspaceShell() {
               }`}
             >
               <Icon className="w-3.5 h-3.5 shrink-0" />
-              <span>{item.label}</span>
+              <span className="truncate">{item.label}</span>
             </button>
           );
         })}
@@ -256,10 +262,10 @@ function WorkspaceShell() {
         return <CalendarView onOpenEntry={openEntry} />;
       case 'psychology':
         return <PsychologyView />;
-      case 'coach':
-        return <AiCoachView />;
       case 'analytics':
         return <AnalyticsView />;
+      case 'coach':
+        return <AiCoachView />;
       case 'checklists':
         return <ChecklistsView />;
       case 'sessions':
@@ -285,16 +291,16 @@ function WorkspaceShell() {
     <div className="h-screen w-full flex flex-col overflow-hidden mp-bg mp-text">
       {/* Compact Global Banners */}
       {systemStatus.mode === 'maintenance' && isDeveloper && (
-        <div className="px-4 py-1.5 text-[11px] font-mono mp-red-bg border-b mp-border flex items-center justify-between gap-4 shrink-0">
-          <span>Maintenance mode is ACTIVE — only developers can view the app right now.</span>
+        <div className="px-4 py-1.5 text-xs mp-red-bg border-b mp-border flex items-center justify-between gap-4 shrink-0">
+          <span>Maintenance mode is active — only you can view the app right now.</span>
           <button type="button" onClick={() => navigate('developer')} className="underline cursor-pointer">
             Manage
           </button>
         </div>
       )}
       {systemStatus.mode === 'readonly' && (
-        <div className="px-4 py-1.5 text-[11px] font-mono mp-surface-2 border-b mp-border mp-muted text-center shrink-0">
-          Read-only update mode is active. Browsing works normally while edits are paused.
+        <div className="px-4 py-1.5 text-xs mp-surface-2 border-b mp-border mp-muted text-center shrink-0">
+          Read-only mode is active. Reading works normally while new edits are paused.
         </div>
       )}
       {systemStatus.announcementActive && systemStatus.announcement && (
@@ -318,7 +324,7 @@ function WorkspaceShell() {
                 type="button"
                 onClick={() => navigate('journal')}
                 className="cursor-pointer text-left"
-                aria-label="MINDPIP Home"
+                aria-label="TradeMind Home"
               >
                 <MindpipWordmark size="sm" />
               </button>
@@ -330,13 +336,11 @@ function WorkspaceShell() {
             </nav>
           </div>
 
-          <div className="p-3 border-t mp-border-subtle space-y-1">
-            <div className="px-3 pb-1.5 space-y-0.5">
-              <p className="text-[10px] font-mono mp-green truncate">
-                Lock in season begins.
-              </p>
-              <p className="text-[10px] font-mono mp-faint truncate">
-                You're one trade away.
+          <div className="p-3 border-t mp-border-subtle space-y-2">
+            <StreakPetWidget uid={user?.uid} entryDates={entryDates} variant="compact" />
+            <div className="px-3 pb-0.5">
+              <p className="font-hand text-[15px] mp-muted truncate">
+                You&apos;re one trade away.
               </p>
             </div>
             <button
@@ -380,7 +384,8 @@ function WorkspaceShell() {
                   {renderNavGroup('system', 'Workspace')}
                 </nav>
               </div>
-              <div className="p-3 border-t mp-border-subtle space-y-1">
+              <div className="p-3 border-t mp-border-subtle space-y-2">
+                <StreakPetWidget uid={user?.uid} entryDates={entryDates} variant="compact" />
                 <button
                   type="button"
                   onClick={toggleTheme}
@@ -432,8 +437,8 @@ function WorkspaceShell() {
 
           <main className="flex-1 min-h-0 overflow-hidden">
             {dataLoading && activeNav === 'journal' ? (
-              <div className="h-full flex items-center justify-center text-xs font-mono mp-faint mp-panel-enter">
-                Syncing your journal…
+              <div className="h-full flex items-center justify-center text-sm font-book italic mp-muted mp-panel-enter">
+                Gathering your journal pages…
               </div>
             ) : (
               <div key={activeNav} className="h-full mp-view-enter">

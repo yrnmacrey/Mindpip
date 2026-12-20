@@ -16,7 +16,7 @@ export function ReportsView() {
     const liveNet = liveTrades.filter((t) => !['Open', 'No Trade', 'N/A'].includes(t.outcome || '')).reduce((s, t) => s + netRealised(t), 0);
     const demoNet = demoTrades.filter((t) => !['Open', 'No Trade', 'N/A'].includes(t.outcome || '')).reduce((s, t) => s + netRealised(t), 0);
     const md = [
-      `# MINDPIP Report — ${todayISO()}`,
+      `# TradeMind Report — ${todayISO()}`,
       `> The trader is the edge.`,
       ``,
       `## Account Separation Summary`,
@@ -30,12 +30,12 @@ export function ReportsView() {
           `### ${e.date} — ${e.title} [${e.accountType}]\n- Type: ${e.entryType} | Instrument: ${e.instrument || '—'} | Outcome: ${e.outcome || '—'} | Rule adherence: ${e.ruleAdherence || 'Unrated'}\n${e.reflection ? `\n${e.reflection}\n` : ''}`
       ),
     ].join('\n');
-    downloadTextFile(`mindpip-report-${todayISO()}.md`, md, 'text/markdown;charset=utf-8');
+    downloadTextFile(`trademind-report-${todayISO()}.md`, md, 'text/markdown;charset=utf-8');
   };
 
   const handleExportJson = () => {
     const backup = exportFullBackup();
-    downloadTextFile(`mindpip-backup-${todayISO()}.json`, JSON.stringify(backup, null, 2), 'application/json');
+    downloadTextFile(`trademind-backup-${todayISO()}.json`, JSON.stringify(backup, null, 2), 'application/json');
   };
 
   const handleImport = async (file: File | undefined) => {
@@ -63,7 +63,7 @@ export function ReportsView() {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <button
             type="button"
-            onClick={() => downloadTextFile(`mindpip-trades-${todayISO()}.csv`, entriesToCsv(entries), 'text/csv;charset=utf-8')}
+            onClick={() => downloadTextFile(`trademind-trades-${todayISO()}.csv`, entriesToCsv(entries), 'text/csv;charset=utf-8')}
             className="mp-surface border mp-border rounded-2xl p-6 mp-shadow-sm text-left space-y-2 hover:mp-surface-2 transition-colors cursor-pointer"
           >
             <Download className="w-4 h-4 mp-muted" />
@@ -94,7 +94,7 @@ export function ReportsView() {
 
         <div className="mp-surface border mp-border rounded-2xl p-6 mp-shadow-sm space-y-3">
           <h2 className="text-sm font-semibold">Restore from backup</h2>
-          <p className="text-xs mp-muted">Import a previously exported MINDPIP JSON backup to merge records safely back into your account.</p>
+          <p className="text-xs mp-muted">Import a previously exported TradeMind JSON backup to merge records safely back into your account.</p>
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -193,15 +193,15 @@ export function SettingsView() {
             </label>
           </div>
 
-          <div className="pt-3 border-t mp-border-subtle space-y-2">
-            <p className="font-semibold">AI &amp; Privacy defaults</p>
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input type="checkbox" checked={aiConsent} onChange={(e) => setAiConsent(e.target.checked)} className="accent-emerald-600" />
-              <span>Pre-check AI Coach consent box on entries (still requires explicit click to run)</span>
+          <div className="pt-3 border-t mp-border-subtle space-y-2.5">
+            <p className="font-semibold mp-text">AI &amp; Privacy defaults</p>
+            <label className="flex items-start gap-2.5 cursor-pointer select-none">
+              <input type="checkbox" checked={aiConsent} onChange={(e) => setAiConsent(e.target.checked)} className="mt-0.5 accent-emerald-600" />
+              <span className="mp-muted">Pre-check consent for single-entry and multi-entry AI Coach reviews (you can still opt out per review).</span>
             </label>
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input type="checkbox" checked={audioConsent} onChange={(e) => setAudioConsent(e.target.checked)} className="accent-emerald-600" />
-              <span>Pre-check audio transcription consent</span>
+            <label className="flex items-start gap-2.5 cursor-pointer select-none">
+              <input type="checkbox" checked={audioConsent} onChange={(e) => setAudioConsent(e.target.checked)} className="mt-0.5 accent-emerald-600" />
+              <span className="mp-muted">Pre-check consent for AI voice note transcription and including transcripts in coach reviews.</span>
             </label>
           </div>
 
