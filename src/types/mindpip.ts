@@ -321,10 +321,27 @@ export interface TradeSession {
   updatedAt?: unknown;
 }
 
+export type WeeklyPairBias = 'Bullish' | 'Bearish' | 'Range / Neutral' | 'Waiting' | '';
+
+export interface WeeklyPairPlan {
+  id: string;
+  instrument: string;
+  bias: WeeklyPairBias;
+  confidence: number;
+  areasOfInterest: string;
+  reasons: string;
+  awaitedConfirmation: string;
+  invalidation: string;
+  attachmentsMeta?: AttachmentMeta[];
+  createdAt?: string;
+}
+
 export interface MidWeekUpdate {
   id: string;
   timestamp: string;
   note: string;
+  pairTag?: string;
+  attachmentsMeta?: AttachmentMeta[];
 }
 
 export interface WeeklyPlan {
@@ -333,6 +350,7 @@ export interface WeeklyPlan {
   weekStart: string;
   weekLabel: string;
   originalSundayPlan: {
+    sundayDate?: string;
     instruments?: string;
     reasons?: string;
     bias?: string;
@@ -340,6 +358,9 @@ export interface WeeklyPlan {
     awaitedConfirmation?: string;
     invalidation?: string;
     confidence?: number;
+    generalNotes?: string;
+    pairPlans?: WeeklyPairPlan[];
+    attachmentsMeta?: AttachmentMeta[];
     savedAt?: string;
   };
   midWeekUpdates?: MidWeekUpdate[];
@@ -349,9 +370,15 @@ export interface WeeklyPlan {
     adherenceNotes?: string;
     psychPatterns?: string;
     nextWeekFocus?: string;
+    attachmentsMeta?: AttachmentMeta[];
     evaluatedAt?: string;
   };
   isSundayLocked?: boolean;
+  coverColor?: string;
+  isFavorite?: boolean;
+  checklistSnapshot?: ChecklistSnapshot;
+  voiceNotesMeta?: VoiceNoteMeta[];
+  attachmentsMeta?: AttachmentMeta[];
   createdAt?: unknown;
   updatedAt?: unknown;
 }

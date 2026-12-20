@@ -29,10 +29,10 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isVerified() && (
-        request.auth.token.email == 'macreygichiri08@gmail.com' ||
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-      );
+      return isVerified()
+        && 'email' in request.auth.token
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'macreygichiri08@gmail.com';
     }
 
     function isOwner(userId) {
@@ -322,7 +322,12 @@ service cloud.firestore {
 
     function isValidWeeklyPlan(data, userId) {
       return data.keys().hasAll(['ownerId', 'weekStart', 'weekLabel', 'originalSundayPlan', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['ownerId', 'weekStart', 'weekLabel', 'originalSundayPlan', 'midWeekUpdates', 'saturdayEvaluation', 'isSundayLocked', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'weekStart', 'weekLabel', 'originalSundayPlan',
+          'midWeekUpdates', 'saturdayEvaluation', 'isSundayLocked',
+          'coverColor', 'isFavorite', 'checklistSnapshot', 'voiceNotesMeta', 'attachmentsMeta',
+          'createdAt', 'updatedAt'
+        ])
         && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
         && data.weekStart is string && data.weekStart.size() <= 20
         && data.weekLabel is string && data.weekLabel.size() <= 80
@@ -330,6 +335,11 @@ service cloud.firestore {
         && optList(data, 'midWeekUpdates', 40)
         && optMap(data, 'saturdayEvaluation', 20)
         && optBool(data, 'isSundayLocked')
+        && optStr(data, 'coverColor', 80)
+        && optBool(data, 'isFavorite')
+        && optMap(data, 'checklistSnapshot', 10)
+        && optList(data, 'voiceNotesMeta', 20)
+        && optList(data, 'attachmentsMeta', 30)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -398,7 +408,7 @@ service cloud.firestore {
     match /systemConfig/{configId} {
       // Non-PII operational state readable so maintenance screen renders for all visitors
       allow get: if isValidId(configId);
-      allow list: if false;
+      allow list: if isAdmin();
       allow create: if isAdmin() && isValidId(configId) && isValidSystemStatus(incoming()) && incoming().updatedAt == request.time;
       allow update: if isAdmin() && isValidId(configId) && isValidSystemStatus(incoming()) && incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
@@ -406,14 +416,15 @@ service cloud.firestore {
           'announcement', 'announcementActive', 'currentVersion', 'allowNewSignups',
           'updatedByEmail', 'updatedAt'
         ]);
-      allow delete: if false;
+      allow delete: if isAdmin() && isValidId(configId);
     }
 
     match /changelog/{itemId} {
       allow get: if isValidId(itemId) && isSignedIn();
       allow list: if isSignedIn();
       allow create: if isAdmin() && isValidId(itemId) && isValidChangelogItem(incoming()) && incoming().createdAt == request.time;
-      allow update: if false;
+      allow update: if isAdmin() && isValidId(itemId) && isValidChangelogItem(incoming()) && incoming().createdBy == existing().createdBy && incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['version', 'title', 'notes', 'releaseType']);
       allow delete: if isAdmin() && isValidId(itemId);
     }
 
@@ -421,13 +432,14 @@ service cloud.firestore {
       allow get: if isAdmin() && isValidId(logId);
       allow list: if isAdmin();
       allow create: if isAdmin() && isValidId(logId) && isValidSystemLog(incoming()) && incoming().createdAt == request.time;
-      allow update, delete: if false;
+      allow update: if isAdmin() && isValidId(logId) && isValidSystemLog(incoming()) && incoming().actorUid == existing().actorUid && incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['action', 'detail', 'actorEmail']);
+      allow delete: if isAdmin() && isValidId(logId);
     }
 
+    // Legacy /admins path permanently sealed — developer access is strictly tied to macreygichiri08@gmail.com
     match /admins/{adminUid} {
-      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
-      allow list: if isAdmin();
-      allow create, update, delete: if isAdmin() && isValidId(adminUid);
+      allow read, write: if false;
     }
 
     // ─── Per-User Isolated Workspace Data ──────────────────────────────────
@@ -452,7 +464,7 @@ service cloud.firestore {
           'maxRiskPerTradePct', 'maxDailyLossPct', 'maxConsecutiveLosses', 'maxTradesPerDay',
           'starterSeeded', 'updatedAt'
         ]);
-      allow delete: if false;
+      allow delete: if isAdmin() && isValidId(userId) && isValidId(docId);
     }
 
     match /users/{userId}/notebooks/{notebookId} {
@@ -526,7 +538,7 @@ service cloud.firestore {
       allow get: if isValidId(userId) && isValidId(reviewId) && (isOwner(userId) || isAdmin());
       allow list: if isOwner(userId) || isAdmin();
       allow create: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(reviewId) && isValidAiReview(incoming(), userId) && incoming().createdAt == request.time;
-      allow update: if false;
+      allow update: if isAdmin() && isValidId(userId) && isValidId(reviewId);
       allow delete: if isValidId(userId) && isValidId(reviewId) && (isOwner(userId) || isAdmin());
     }
 
@@ -534,7 +546,7 @@ service cloud.firestore {
       allow get: if isValidId(userId) && isValidId(snapshotId) && (isOwner(userId) || isAdmin());
       allow list: if isOwner(userId) || isAdmin();
       allow create: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(snapshotId) && isValidGrowthSnapshot(incoming(), userId) && incoming().createdAt == request.time;
-      allow update: if false;
+      allow update: if isAdmin() && isValidId(userId) && isValidId(snapshotId);
       allow delete: if isValidId(userId) && isValidId(snapshotId) && (isOwner(userId) || isAdmin());
     }
 
@@ -552,7 +564,11 @@ service cloud.firestore {
       allow list: if isOwner(userId) || isAdmin();
       allow create: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(planId) && isValidWeeklyPlan(incoming(), userId) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
       allow update: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(planId) && isValidWeeklyPlan(incoming(), userId) && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['weekLabel', 'originalSundayPlan', 'midWeekUpdates', 'saturdayEvaluation', 'isSundayLocked', 'updatedAt']) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'weekLabel', 'originalSundayPlan', 'midWeekUpdates', 'saturdayEvaluation', 'isSundayLocked',
+          'coverColor', 'isFavorite', 'checklistSnapshot', 'voiceNotesMeta', 'attachmentsMeta',
+          'updatedAt'
+        ]) &&
         (!('isSundayLocked' in existing()) || existing().isSundayLocked == false || incoming().originalSundayPlan == existing().originalSundayPlan || isAdmin());
       allow delete: if isValidId(userId) && isValidId(planId) && (isOwner(userId) || isAdmin());
     }
@@ -579,7 +595,7 @@ service cloud.firestore {
       allow get: if isValidId(userId) && isValidId(logId) && (isOwner(userId) || isAdmin());
       allow list: if isOwner(userId) || isAdmin();
       allow create: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(logId) && isValidAuditLog(incoming(), userId) && incoming().createdAt == request.time;
-      allow update, delete: if false;
+      allow update, delete: if isAdmin() && isValidId(userId) && isValidId(logId);
     }
 
     match /users/{userId}/media/{mediaKey} {

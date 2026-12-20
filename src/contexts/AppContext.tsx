@@ -149,13 +149,21 @@ interface AppContextValue {
   saveSession: (s: Partial<TradeSession> & { name: string; marketSession: TradeSession['marketSession']; date: string; accountType: TradeSession['accountType']; status: TradeSession['status'] }) => Promise<string>;
   deleteSession: (id: string) => Promise<void>;
   saveWeeklyPlan: (w: Partial<WeeklyPlan> & { weekStart: string; weekLabel: string; originalSundayPlan: WeeklyPlan['originalSundayPlan'] }) => Promise<string>;
+  deleteWeeklyPlan: (id: string) => Promise<void>;
   saveStrategy: (s: Partial<StrategyDoc> & { name: string; summary: string }) => Promise<string>;
   deleteStrategy: (id: string) => Promise<void>;
   saveCalendarDay: (d: { date: string; status: CalendarDay['status']; note?: string }) => Promise<void>;
   loadStarterWorkspace: () => Promise<void>;
   updateSystemStatus: (patch: Partial<SystemStatus>, logDetail: string) => Promise<void>;
   addChangelogItem: (item: Omit<ChangelogItem, 'id' | 'createdBy' | 'createdAt'>) => Promise<void>;
+  updateChangelogItem: (id: string, patch: Pick<ChangelogItem, 'version' | 'title' | 'notes' | 'releaseType'>) => Promise<void>;
   deleteChangelogItem: (id: string) => Promise<void>;
+  addSystemLog: (action: string, detail: string) => Promise<void>;
+  updateSystemLog: (id: string, patch: { action: string; detail: string }) => Promise<void>;
+  deleteSystemLog: (id: string) => Promise<void>;
+  devCreateRecord: (collectionName: string, docId: string | undefined, data: Record<string, unknown>) => Promise<string>;
+  devUpdateRecord: (collectionName: string, docId: string, data: Record<string, unknown>) => Promise<void>;
+  devDeleteRecord: (collectionName: string, docId: string) => Promise<void>;
   exportFullBackup: () => Record<string, unknown>;
   importFullBackup: (payload: Record<string, unknown>) => Promise<number>;
 }
@@ -238,25 +246,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return unsub;
   }, []);
 
-  // Auth listener
+  // Auth listener — Developer access strictly locked to verified macreygichiri08@gmail.com ONLY
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (u) => {
+    const unsub = onAuthStateChanged(auth, (u) => {
       setUser(u);
-      if (u && u.emailVerified) {
-        const emailMatch = (u.email || '').toLowerCase() === DEVELOPER_EMAIL.toLowerCase();
-        if (emailMatch) {
-          setIsDeveloper(true);
-        } else {
-          try {
-            const adminSnap = await getDoc(doc(db, 'admins', u.uid));
-            setIsDeveloper(adminSnap.exists());
-          } catch {
-            setIsDeveloper(false);
-          }
-        }
-      } else {
-        setIsDeveloper(false);
-      }
+      const strictOwner = Boolean(
+        u &&
+        u.emailVerified &&
+        (u.email || '').trim().toLowerCase() === DEVELOPER_EMAIL.toLowerCase()
+      );
+      setIsDeveloper(strictOwner);
       setAuthReady(true);
     });
     return unsub;
@@ -1129,6 +1128,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     markSaving();
     const isUpdate = Boolean(w.id);
     const id = w.id || makeId('wp');
+    const optionalExtras: Record<string, unknown> = {};
+    if (w.coverColor !== undefined) optionalExtras.coverColor = clampStr(w.coverColor, 80);
+    if (w.isFavorite !== undefined) optionalExtras.isFavorite = Boolean(w.isFavorite);
+    if (w.checklistSnapshot !== undefined) optionalExtras.checklistSnapshot = w.checklistSnapshot;
+    if (w.voiceNotesMeta !== undefined) optionalExtras.voiceNotesMeta = (w.voiceNotesMeta || []).slice(0, 20);
+    if (w.attachmentsMeta !== undefined) optionalExtras.attachmentsMeta = (w.attachmentsMeta || []).slice(0, 30);
+
     try {
       if (isUpdate) {
         const upd = {
@@ -1137,6 +1143,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           midWeekUpdates: (w.midWeekUpdates || []).slice(0, 40),
           saturdayEvaluation: w.saturdayEvaluation || {},
           isSundayLocked: Boolean(w.isSundayLocked),
+          ...optionalExtras,
           updatedAt: serverTimestamp(),
         };
         await updateDoc(doc(db, 'users', uid, 'weeklyPlans', id), upd);
@@ -1150,6 +1157,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           midWeekUpdates: (w.midWeekUpdates || []).slice(0, 40),
           saturdayEvaluation: w.saturdayEvaluation || {},
           isSundayLocked: Boolean(w.isSundayLocked),
+          ...optionalExtras,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         };
@@ -1161,6 +1169,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     } catch (err) {
       markError('Could not save weekly plan.');
       handleFirestoreError(err, isUpdate ? OperationType.UPDATE : OperationType.CREATE, `users/${uid}/weeklyPlans/${id}`);
+    }
+  }, [writeBlockedByReadOnly]);
+
+  const deleteWeeklyPlan = useCallback(async (id: string) => {
+    const uid = auth.currentUser?.uid;
+    if (!uid || writeBlockedByReadOnly()) return;
+    try {
+      await deleteDoc(doc(db, 'users', uid, 'weeklyPlans', id));
+      setWeeklyPlans((prev) => prev.filter((x) => x.id !== id));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `users/${uid}/weeklyPlans/${id}`);
     }
   }, [writeBlockedByReadOnly]);
 
@@ -1393,15 +1412,164 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, [isDeveloper]);
 
+  const assertStrictDeveloper = useCallback(() => {
+    const u = auth.currentUser;
+    if (!u || !u.emailVerified || (u.email || '').trim().toLowerCase() !== DEVELOPER_EMAIL.toLowerCase()) {
+      throw new Error('Developer access is restricted strictly to the owner account.');
+    }
+    return u;
+  }, []);
+
+  const updateChangelogItem = useCallback(async (id: string, patch: Pick<ChangelogItem, 'version' | 'title' | 'notes' | 'releaseType'>) => {
+    assertStrictDeveloper();
+    markSaving();
+    const clean = {
+      version: clampStr(patch.version, 40),
+      title: clampStr(patch.title, 160),
+      notes: clampStr(patch.notes, 3000),
+      releaseType: patch.releaseType,
+    };
+    try {
+      await updateDoc(doc(db, 'changelog', id), clean);
+      setChangelog((prev) => prev.map((c) => (c.id === id ? { ...c, ...clean } : c)));
+      markSaved();
+    } catch (err) {
+      markError('Could not update release note.');
+      handleFirestoreError(err, OperationType.UPDATE, `changelog/${id}`);
+    }
+  }, [assertStrictDeveloper]);
+
   const deleteChangelogItem = useCallback(async (id: string) => {
-    if (!isDeveloper) return;
+    assertStrictDeveloper();
     try {
       await deleteDoc(doc(db, 'changelog', id));
       setChangelog((prev) => prev.filter((c) => c.id !== id));
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, `changelog/${id}`);
     }
-  }, [isDeveloper]);
+  }, [assertStrictDeveloper]);
+
+  const addSystemLog = useCallback(async (action: string, detail: string) => {
+    const u = assertStrictDeveloper();
+    markSaving();
+    const id = makeId('slog');
+    const payload = {
+      action: clampStr(action.trim() || 'manual_note', 120),
+      detail: clampStr(detail.trim(), 1000),
+      actorUid: u.uid,
+      actorEmail: clampStr(u.email || '', 200),
+      createdAt: serverTimestamp(),
+    };
+    try {
+      await setDoc(doc(db, 'systemLogs', id), payload);
+      setSystemLogs((prev) => [{ id, ...payload, createdAt: new Date().toISOString() }, ...prev]);
+      markSaved();
+    } catch (err) {
+      markError('Could not create system log.');
+      handleFirestoreError(err, OperationType.CREATE, `systemLogs/${id}`);
+    }
+  }, [assertStrictDeveloper]);
+
+  const updateSystemLog = useCallback(async (id: string, patch: { action: string; detail: string }) => {
+    const u = assertStrictDeveloper();
+    markSaving();
+    const clean = {
+      action: clampStr(patch.action.trim(), 120),
+      detail: clampStr(patch.detail.trim(), 1000),
+      actorEmail: clampStr(u.email || '', 200),
+    };
+    try {
+      await updateDoc(doc(db, 'systemLogs', id), clean);
+      setSystemLogs((prev) => prev.map((l) => (l.id === id ? { ...l, ...clean } : l)));
+      markSaved();
+    } catch (err) {
+      markError('Could not update system log.');
+      handleFirestoreError(err, OperationType.UPDATE, `systemLogs/${id}`);
+    }
+  }, [assertStrictDeveloper]);
+
+  const deleteSystemLog = useCallback(async (id: string) => {
+    assertStrictDeveloper();
+    try {
+      await deleteDoc(doc(db, 'systemLogs', id));
+      setSystemLogs((prev) => prev.filter((l) => l.id !== id));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `systemLogs/${id}`);
+    }
+  }, [assertStrictDeveloper]);
+
+  // Full Owner CRUD across any workspace collection (strictly locked to macreygichiri08@gmail.com)
+  const devCreateRecord = useCallback(async (collectionName: string, docId: string | undefined, data: Record<string, unknown>) => {
+    const u = assertStrictDeveloper();
+    markSaving();
+    const cleanId = (docId?.trim() || makeId('dev')).replace(/[^a-zA-Z0-9_-]/g, '_');
+    const isGlobal = collectionName === 'changelog' || collectionName === 'systemLogs';
+    const path = isGlobal ? `${collectionName}/${cleanId}` : `users/${u.uid}/${collectionName}/${cleanId}`;
+    const payload: Record<string, unknown> = { ...data };
+    delete payload.id;
+    if (isGlobal) {
+      if (collectionName === 'changelog') payload.createdBy = u.uid;
+      if (collectionName === 'systemLogs') {
+        payload.actorUid = u.uid;
+        payload.actorEmail = clampStr(u.email || '', 200);
+      }
+      payload.createdAt = serverTimestamp();
+    } else {
+      payload.ownerId = u.uid;
+      payload.createdAt = serverTimestamp();
+      if (!['aiReviews', 'growthSnapshots', 'auditLogs'].includes(collectionName)) {
+        payload.updatedAt = serverTimestamp();
+      }
+    }
+    try {
+      await setDoc(doc(db, path), payload);
+      await refreshData();
+      markSaved();
+      return cleanId;
+    } catch (err) {
+      markError('Could not create record.');
+      handleFirestoreError(err, OperationType.CREATE, path);
+    }
+  }, [assertStrictDeveloper, refreshData]);
+
+  const devUpdateRecord = useCallback(async (collectionName: string, docId: string, data: Record<string, unknown>) => {
+    const u = assertStrictDeveloper();
+    markSaving();
+    const isGlobal = collectionName === 'changelog' || collectionName === 'systemLogs';
+    const path = isGlobal ? `${collectionName}/${docId}` : `users/${u.uid}/${collectionName}/${docId}`;
+    const payload: Record<string, unknown> = { ...data };
+    delete payload.id;
+    delete payload.createdAt;
+    delete payload.ownerId;
+    delete payload.createdBy;
+    delete payload.actorUid;
+    if (!isGlobal && !['aiReviews', 'growthSnapshots', 'auditLogs'].includes(collectionName)) {
+      payload.updatedAt = serverTimestamp();
+    }
+    try {
+      await updateDoc(doc(db, path), payload);
+      await refreshData();
+      markSaved();
+    } catch (err) {
+      markError('Could not update record.');
+      handleFirestoreError(err, OperationType.UPDATE, path);
+    }
+  }, [assertStrictDeveloper, refreshData]);
+
+  const devDeleteRecord = useCallback(async (collectionName: string, docId: string) => {
+    const u = assertStrictDeveloper();
+    markSaving();
+    const isGlobal = collectionName === 'changelog' || collectionName === 'systemLogs';
+    const path = isGlobal ? `${collectionName}/${docId}` : `users/${u.uid}/${collectionName}/${docId}`;
+    try {
+      await deleteDoc(doc(db, path));
+      await refreshData();
+      markSaved();
+    } catch (err) {
+      markError('Could not delete record.');
+      handleFirestoreError(err, OperationType.DELETE, path);
+    }
+  }, [assertStrictDeveloper, refreshData]);
 
   // ─── Full JSON Vault Export & Restore (Data Safety Guarantee) ────────────
   const exportFullBackup = useCallback(() => ({
@@ -1495,11 +1663,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     saveAiReview, deleteAiReview,
     saveGrowthSnapshot,
     saveSession, deleteSession,
-    saveWeeklyPlan,
+    saveWeeklyPlan, deleteWeeklyPlan,
     saveStrategy, deleteStrategy,
     saveCalendarDay,
     loadStarterWorkspace,
-    updateSystemStatus, addChangelogItem, deleteChangelogItem,
+    updateSystemStatus,
+    addChangelogItem, updateChangelogItem, deleteChangelogItem,
+    addSystemLog, updateSystemLog, deleteSystemLog,
+    devCreateRecord, devUpdateRecord, devDeleteRecord,
     exportFullBackup, importFullBackup,
   }), [
     user, authReady, authLoading, authError, isDeveloper, dbConnected,
@@ -1518,11 +1689,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     saveAiReview, deleteAiReview,
     saveGrowthSnapshot,
     saveSession, deleteSession,
-    saveWeeklyPlan,
+    saveWeeklyPlan, deleteWeeklyPlan,
     saveStrategy, deleteStrategy,
     saveCalendarDay,
     loadStarterWorkspace,
-    updateSystemStatus, addChangelogItem, deleteChangelogItem,
+    updateSystemStatus,
+    addChangelogItem, updateChangelogItem, deleteChangelogItem,
+    addSystemLog, updateSystemLog, deleteSystemLog,
+    devCreateRecord, devUpdateRecord, devDeleteRecord,
     exportFullBackup, importFullBackup,
   ]);
 

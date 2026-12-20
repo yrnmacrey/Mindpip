@@ -37,7 +37,8 @@ import { PsychologyView } from './components/PsychologyView';
 import { AnalyticsView } from './components/AnalyticsView';
 import { AiCoachView } from './components/AiCoachView';
 import { ChecklistsView } from './components/ChecklistsView';
-import { GuardrailsView, SessionsView, StrategiesView, WeeklyPrepView } from './components/PlanningView';
+import { GuardrailsView, SessionsView, StrategiesView } from './components/PlanningView';
+import { WeeklyPrepView } from './components/WeeklyPrepView';
 import { ReportsView, SettingsView } from './components/ReportsSettingsView';
 import { DeveloperConsole } from './components/DeveloperConsole';
 
@@ -281,7 +282,7 @@ function WorkspaceShell() {
       case 'settings':
         return <SettingsView />;
       case 'developer':
-        return <DeveloperConsole />;
+        return isDeveloper ? <DeveloperConsole /> : <JournalWorkspace />;
       default:
         return <JournalWorkspace />;
     }

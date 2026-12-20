@@ -249,6 +249,8 @@ interface NotebookPadProps {
   showWordCount?: boolean;
   /** Optional larger page styling for the main free-form personal reflection. */
   featured?: boolean;
+  /** Optional read-only state (e.g. locked Sunday snapshot pages). */
+  disabled?: boolean;
 }
 
 export function NotebookPad({
@@ -264,6 +266,7 @@ export function NotebookPad({
   padSize = 'standard',
   showWordCount = false,
   featured = false,
+  disabled = false,
 }: NotebookPadProps) {
   const [extraRows, setExtraRows] = useState(0);
   const [expanded, setExpanded] = useState(false);
@@ -372,12 +375,15 @@ export function NotebookPad({
         <textarea
           rows={computedRows}
           value={value}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder={placeholder}
+          readOnly={disabled}
+          onChange={(e) => {
+            if (!disabled) onChange(e.target.value);
+          }}
+          placeholder={disabled ? 'No note recorded before locking.' : placeholder}
           style={textareaStyle}
           className={`mp-pad-input w-full pr-5 block ${paperMeta.className} ${fontMeta.className} ${
             expanded ? 'flex-1 overflow-y-auto' : ''
-          }`}
+          } ${disabled ? 'opacity-80 cursor-default' : ''}`}
         />
       </div>
     </>
