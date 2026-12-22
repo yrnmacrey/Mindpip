@@ -27,6 +27,9 @@ import {
   Clock,
   FileText,
   Sparkles,
+  Maximize2,
+  LayoutGrid,
+  Rows2,
 } from 'lucide-react';
 import { useApp } from '../contexts/AppContext';
 import type {
@@ -50,6 +53,7 @@ import { getDailyQuote, getQuoteForBook } from '../lib/quotes';
 import { BookCoverFace } from './BookCoverFace';
 import { BookOpenOverlay, type OpeningBookData } from './BookOpenOverlay';
 import { InstrumentSelector, normalizeSymbol } from './InstrumentSelector';
+import { ScreenshotLightbox, type LightboxItem } from './ScreenshotLightbox';
 import {
   NOTEBOOK_FONT_SIZE_STORAGE_KEY,
   NOTEBOOK_FONT_STORAGE_KEY,
@@ -208,8 +212,9 @@ interface ScreenshotZoneProps {
   title: string;
   emptyHint: string;
   disabled?: boolean;
-  onOpenLightbox: (url: string, meta: AttachmentMeta) => void;
+  onOpenLightbox: (items: LightboxItem[], index: number) => void;
   allowPasteFocus?: boolean;
+  label?: string;
 }
 
 function ScreenshotZone({
@@ -221,11 +226,13 @@ function ScreenshotZone({
   disabled = false,
   onOpenLightbox,
   allowPasteFocus = false,
+  label,
 }: ScreenshotZoneProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [layout, setLayout] = useState<'wide' | 'grid'>('wide');
   const [urls, setUrls] = useState<Record<string, string>>({});
   const urlsRef = useRef<Record<string, string>>({});
 
@@ -364,17 +371,45 @@ function ScreenshotZone({
             <span className="font-mono text-[11px] mp-faint tabular-nums">({attachments.length})</span>
           )}
         </span>
-        {!disabled && (
-          <button
-            type="button"
-            onClick={() => inputRef.current?.click()}
-            disabled={uploading}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg mp-surface-2 hover:opacity-85 cursor-pointer disabled:opacity-50"
-          >
-            <Upload className="w-3.5 h-3.5" />
-            <span>{uploading ? 'Saving…' : 'Attach screenshot'}</span>
-          </button>
-        )}
+        <div className="flex items-center gap-2">
+          {attachments.length > 1 && (
+            <div className="inline-flex items-center rounded-lg border mp-border p-0.5 mp-surface">
+              <button
+                type="button"
+                onClick={() => setLayout('wide')}
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium cursor-pointer transition-colors ${
+                  layout === 'wide' ? 'mp-green-bg' : 'mp-muted hover:mp-text'
+                }`}
+                title="Full-width stacked view"
+              >
+                <Rows2 className="w-3 h-3" />
+                <span className="hidden sm:inline">Full width</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setLayout('grid')}
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium cursor-pointer transition-colors ${
+                  layout === 'grid' ? 'mp-green-bg' : 'mp-muted hover:mp-text'
+                }`}
+                title="Side-by-side grid view"
+              >
+                <LayoutGrid className="w-3 h-3" />
+                <span className="hidden sm:inline">2-col</span>
+              </button>
+            </div>
+          )}
+          {!disabled && (
+            <button
+              type="button"
+              onClick={() => inputRef.current?.click()}
+              disabled={uploading}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg mp-surface-2 hover:opacity-85 cursor-pointer disabled:opacity-50"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>{uploading ? 'Saving…' : 'Attach screenshot'}</span>
+            </button>
+          )}
+        </div>
         <input
           ref={inputRef}
           type="file"
@@ -440,32 +475,49 @@ function ScreenshotZone({
       )}
 
       {attachments.length > 0 && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div
+          className={
+            layout === 'wide'
+              ? 'grid grid-cols-1 gap-4'
+              : 'grid grid-cols-1 sm:grid-cols-2 gap-4'
+          }
+        >
           {attachments.map((att) => {
             const url = urls[att.id];
+            const loadedItems: LightboxItem[] = attachments
+              .filter((a) => Boolean(urls[a.id]))
+              .map((a) => ({ url: urls[a.id], meta: a, label }));
+            const openViewer = () => {
+              const idx = loadedItems.findIndex((item) => item.meta.id === att.id);
+              if (url && idx >= 0) onOpenLightbox(loadedItems, idx);
+            };
             return (
               <div
                 key={att.id}
                 className="group mp-surface border mp-border rounded-2xl overflow-hidden mp-shadow-sm flex flex-col"
               >
-                <div className="relative aspect-[16/10] mp-surface-2 overflow-hidden">
+                <div className="relative bg-black/5 dark:bg-black/40 overflow-hidden">
                   {url ? (
                     <button
                       type="button"
-                      onClick={() => onOpenLightbox(url, att)}
-                      className="w-full h-full block cursor-zoom-in relative"
+                      onClick={openViewer}
+                      className="w-full block cursor-zoom-in relative focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                      title="Click to open full-screen view"
                     >
                       <img
                         src={url}
                         alt={att.caption || att.name}
-                        className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+                        className={`w-full h-auto block mx-auto object-contain transition-transform duration-300 ${
+                          layout === 'wide' ? 'max-h-[78vh]' : 'max-h-[420px]'
+                        }`}
                       />
-                      <span className="absolute bottom-2 right-2 p-1.5 rounded-lg bg-black/55 text-white opacity-0 group-hover:opacity-100 transition-opacity">
+                      <span className="absolute top-3 right-3 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-black/70 text-white text-[11px] font-medium border border-white/15 backdrop-blur-sm opacity-90 group-hover:opacity-100 transition-opacity shadow-md">
                         <ZoomIn className="w-3.5 h-3.5" />
+                        <span>Full screen</span>
                       </span>
                     </button>
                   ) : (
-                    <div className="w-full h-full flex items-center justify-center text-xs mp-faint">
+                    <div className="w-full h-56 flex items-center justify-center text-xs mp-faint">
                       Loading preview…
                     </div>
                   )}
@@ -474,13 +526,13 @@ function ScreenshotZone({
                       type="button"
                       onClick={() => void handleRemove(att)}
                       aria-label={`Remove ${att.name}`}
-                      className="absolute top-2 right-2 p-1.5 rounded-lg bg-black/60 text-white hover:bg-red-600 transition-colors cursor-pointer"
+                      className="absolute top-3 left-3 p-1.5 rounded-lg bg-black/65 text-white border border-white/15 hover:bg-red-600 transition-colors cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   )}
                 </div>
-                <div className="px-3 py-2.5 flex items-center gap-2 border-t mp-border-subtle">
+                <div className="px-3.5 py-2.5 flex items-center gap-2 border-t mp-border-subtle">
                   {disabled ? (
                     <p className="text-xs mp-muted truncate flex-1">{att.caption || att.name}</p>
                   ) : (
@@ -490,6 +542,17 @@ function ScreenshotZone({
                       placeholder="Label area of interest (e.g. 4H demand zone)…"
                       className="flex-1 min-w-0 bg-transparent text-xs mp-text placeholder:mp-faint focus:outline-none"
                     />
+                  )}
+                  {url && (
+                    <button
+                      type="button"
+                      onClick={openViewer}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-md mp-surface-2 hover:opacity-85 text-[11px] font-medium mp-text shrink-0 cursor-pointer"
+                      aria-label="Expand screenshot"
+                    >
+                      <Maximize2 className="w-3 h-3" />
+                      <span className="hidden sm:inline">Expand</span>
+                    </button>
                   )}
                   <span className="text-[10px] font-mono mp-faint shrink-0">{formatBytes(att.sizeBytes)}</span>
                 </div>
@@ -502,13 +565,15 @@ function ScreenshotZone({
   );
 }
 
-/** Compact read-only thumbnail strip for Mid-Week timeline entries. */
+/** Larger uncropped screenshot gallery for Mid-Week timeline entries. */
 function MiniThumbStrip({
   attachments,
+  label,
   onOpenLightbox,
 }: {
   attachments: AttachmentMeta[];
-  onOpenLightbox: (url: string, meta: AttachmentMeta) => void;
+  label?: string;
+  onOpenLightbox: (items: LightboxItem[], index: number) => void;
 }) {
   const [urls, setUrls] = useState<Record<string, string>>({});
   const urlsRef = useRef<Record<string, string>>({});
@@ -542,21 +607,42 @@ function MiniThumbStrip({
   }, []);
 
   if (attachments.length === 0) return null;
+  const loadedItems: LightboxItem[] = attachments
+    .filter((a) => Boolean(urls[a.id]))
+    .map((a) => ({ url: urls[a.id], meta: a, label }));
+
   return (
-    <div className="flex flex-wrap gap-2 pt-2">
+    <div className={`grid gap-3 pt-2 ${attachments.length === 1 ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2'}`}>
       {attachments.map((att) => {
         const url = urls[att.id];
+        const openViewer = () => {
+          const idx = loadedItems.findIndex((item) => item.meta.id === att.id);
+          if (url && idx >= 0) onOpenLightbox(loadedItems, idx);
+        };
         return (
           <button
             key={att.id}
             type="button"
-            onClick={() => url && onOpenLightbox(url, att)}
-            className="relative w-28 h-18 rounded-xl overflow-hidden border mp-border mp-surface-2 cursor-zoom-in group"
+            onClick={openViewer}
+            className="relative w-full rounded-xl overflow-hidden border mp-border bg-black/5 dark:bg-black/40 cursor-zoom-in group text-left"
+            title="Click to open full-screen view"
           >
             {url ? (
-              <img src={url} alt={att.caption || att.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
+              <>
+                <img
+                  src={url}
+                  alt={att.caption || att.name}
+                  className={`w-full h-auto object-contain block mx-auto ${
+                    attachments.length === 1 ? 'max-h-[560px]' : 'max-h-[340px]'
+                  }`}
+                />
+                <span className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 px-2 py-1 rounded-full bg-black/70 text-white text-[11px] font-medium border border-white/15 backdrop-blur-sm opacity-85 group-hover:opacity-100 transition-opacity">
+                  <ZoomIn className="w-3 h-3" />
+                  <span className="hidden sm:inline">Full view</span>
+                </span>
+              </>
             ) : (
-              <span className="text-[10px] mp-faint flex items-center justify-center h-full">…</span>
+              <span className="text-xs mp-faint flex items-center justify-center h-40">Loading screenshot…</span>
             )}
           </button>
         );
@@ -662,22 +748,12 @@ export function WeeklyPrepView() {
   const [confirmLock, setConfirmLock] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
-  const [lightbox, setLightbox] = useState<{ url: string; meta: AttachmentMeta } | null>(null);
+  const [lightbox, setLightbox] = useState<{ items: LightboxItem[]; index: number } | null>(null);
 
   const flashBanner = (msg: string) => {
     setStatusBanner(msg);
     window.setTimeout(() => setStatusBanner((prev) => (prev === msg ? null : prev)), 2800);
   };
-
-  // Close lightbox on Escape
-  useEffect(() => {
-    if (!lightbox) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setLightbox(null);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [lightbox]);
 
   // Hydrate working draft when switching active Sunday book
   useEffect(() => {
@@ -1037,39 +1113,13 @@ export function WeeklyPrepView() {
     setConfirmDelete(false);
   };
 
-  // Lightbox overlay
+  // Full-screen edge-to-edge lightbox overlay
   const lightboxEl = lightbox && (
-    <div
-      role="dialog"
-      aria-modal="true"
-      onClick={() => setLightbox(null)}
-      className="fixed inset-0 z-[95] bg-black/85 backdrop-blur-sm flex items-center justify-center p-4 md:p-8 mp-backdrop-enter"
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="relative max-w-5xl w-full max-h-[90vh] flex flex-col gap-3"
-      >
-        <div className="flex items-center justify-between text-white text-xs px-1">
-          <div className="min-w-0">
-            <p className="font-semibold truncate">{lightbox.meta.caption || lightbox.meta.name}</p>
-            <p className="text-white/60 font-mono text-[11px]">{formatBytes(lightbox.meta.sizeBytes)}</p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setLightbox(null)}
-            className="p-2 rounded-full bg-white/10 hover:bg-white/20 text-white cursor-pointer"
-            aria-label="Close preview"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-        <img
-          src={lightbox.url}
-          alt={lightbox.meta.caption || lightbox.meta.name}
-          className="max-h-[80vh] w-full object-contain rounded-2xl border border-white/15 bg-black/40"
-        />
-      </div>
-    </div>
+    <ScreenshotLightbox
+      items={lightbox.items}
+      initialIndex={lightbox.index}
+      onClose={() => setLightbox(null)}
+    />
   );
 
   // ─── Render Single Pair Entity Card ───────────────────────────────────────
@@ -1197,7 +1247,8 @@ export function WeeklyPrepView() {
             emptyHint="Drag & drop chart screenshots here, click to upload, or press Ctrl+V to paste directly."
             disabled={locked}
             allowPasteFocus={isFocusedCard}
-            onOpenLightbox={(url, meta) => setLightbox({ url, meta })}
+            label={`${pair.instrument} AOI`}
+            onOpenLightbox={(items, index) => setLightbox({ items, index })}
           />
         </div>
 
@@ -1717,7 +1768,8 @@ export function WeeklyPrepView() {
                       title="Overview / DXY / Calendar screenshots"
                       emptyHint="Attach your economic calendar snapshot or macro chart (drag & drop or click)."
                       disabled={locked}
-                      onOpenLightbox={(url, meta) => setLightbox({ url, meta })}
+                      label="Sunday Overview"
+                      onOpenLightbox={(items, index) => setLightbox({ items, index })}
                     />
                   </div>
 
@@ -1812,7 +1864,8 @@ export function WeeklyPrepView() {
                       onChange={setMidAttachments}
                       title="Mid-week chart screenshots (optional)"
                       emptyHint="Attach an updated mid-week chart screenshot if structure shifted."
-                      onOpenLightbox={(url, meta) => setLightbox({ url, meta })}
+                      label="Mid-Week"
+                      onOpenLightbox={(items, index) => setLightbox({ items, index })}
                     />
                   </div>
 
@@ -1876,7 +1929,8 @@ export function WeeklyPrepView() {
                           {u.attachmentsMeta && u.attachmentsMeta.length > 0 && (
                             <MiniThumbStrip
                               attachments={u.attachmentsMeta}
-                              onOpenLightbox={(url, meta) => setLightbox({ url, meta })}
+                              label={u.pairTag ? `Mid-Week · ${u.pairTag}` : 'Mid-Week Update'}
+                              onOpenLightbox={(items, index) => setLightbox({ items, index })}
                             />
                           )}
                         </article>
@@ -1965,7 +2019,8 @@ export function WeeklyPrepView() {
                     onChange={setSatAttachments}
                     title="End-of-week chart comparison screenshots"
                     emptyHint="Attach Friday close screenshots to compare directly against your Sunday AOIs."
-                    onOpenLightbox={(url, meta) => setLightbox({ url, meta })}
+                    label="Saturday Review"
+                    onOpenLightbox={(items, index) => setLightbox({ items, index })}
                   />
                 </div>
 

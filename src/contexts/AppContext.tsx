@@ -102,6 +102,7 @@ interface AppContextValue {
   dataLoading: boolean;
   syncState: 'idle' | 'saving' | 'saved' | 'error';
   lastError: string | null;
+  clearLastError: () => void;
   accountFilter: AccountFilter;
   setAccountFilter: (f: AccountFilter) => void;
   preferences: UserPreferences | null;
@@ -169,6 +170,54 @@ interface AppContextValue {
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+/** Recursively removes `undefined` keys and converts NaN/Infinity to null so Firestore never rejects writes. */
+function sanitizeForFirestore<T>(value: T): T {
+  if (typeof value === 'number') {
+    return (Number.isFinite(value) ? value : null) as unknown as T;
+  }
+  if (Array.isArray(value)) {
+    return value
+      .filter((item) => item !== undefined)
+      .map((item) => sanitizeForFirestore(item)) as unknown as T;
+  }
+  if (isPlainObject(value)) {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (v === undefined) continue;
+      out[k] = sanitizeForFirestore(v);
+    }
+    return out as T;
+  }
+  return value;
+}
+
+function formatSaveError(err: unknown, fallback: string): string {
+  const raw = err instanceof Error ? err.message : String(err ?? '');
+  const lower = raw.toLowerCase();
+  if (lower.includes('quota exceeded') || lower.includes('resource-exhausted')) {
+    return 'Daily cloud write quota reached. Quotas reset at midnight Pacific time.';
+  }
+  if (lower.includes('client is offline') || lower.includes('network') || lower.includes('unavailable')) {
+    return 'You appear to be offline. Reconnect to the internet and retry saving.';
+  }
+  if (lower.includes('permission-denied') || lower.includes('missing or insufficient permissions')) {
+    return 'Cloud permission denied. Please verify your email, refresh the page, or sign in again.';
+  }
+  if (lower.includes('unsupported field value') || lower.includes('invalid data')) {
+    return `${fallback} (Invalid field data was blocked before saving.)`;
+  }
+  if (lower.includes('exceeds the maximum') || lower.includes('too large')) {
+    return 'This entry is too large to save to the cloud. Try removing extra attachments.';
+  }
+  return fallback;
+}
 
 function readInitialTheme(): ThemeMode {
   try {
@@ -275,6 +324,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setSyncState('error');
     setLastError(msg);
   };
+  const clearLastError = useCallback(() => {
+    setLastError(null);
+    setSyncState((prev) => (prev === 'error' ? 'idle' : prev));
+  }, []);
 
   const ensureUserProfile = useCallback(async (u: User) => {
     const profilePath = `users/${u.uid}/private/profile`;
@@ -553,14 +606,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       ownerId: uid,
     };
     try {
-      await setDoc(doc(db, 'users', uid, 'settings', 'preferences'), {
-        ...merged,
-        updatedAt: serverTimestamp(),
-      });
+      await setDoc(
+        doc(db, 'users', uid, 'settings', 'preferences'),
+        sanitizeForFirestore({
+          ...merged,
+          updatedAt: serverTimestamp(),
+        })
+      );
       setPreferences(merged);
       markSaved();
     } catch (err) {
-      markError('Failed to save preferences.');
+      markError(formatSaveError(err, 'Failed to save preferences.'));
       handleFirestoreError(err, OperationType.UPDATE, path);
     }
   }, [preferences, writeBlockedByReadOnly]);
@@ -775,14 +831,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (data.coverColor) cleanData.coverColor = clampStr(data.coverColor, 32);
     if (data.parentPageId) cleanData.parentPageId = clampStr(data.parentPageId, 128);
     if (data.checklistSnapshot) cleanData.checklistSnapshot = data.checklistSnapshot;
+    const sanitizedCreate = sanitizeForFirestore(cleanData);
 
+    const writeCreate = () => setDoc(doc(db, 'users', uid, 'entries', id), sanitizedCreate);
     try {
-      await setDoc(doc(db, 'users', uid, 'entries', id), cleanData);
-      setEntries((prev) => [{ id, ...(cleanData as unknown as Omit<JournalEntry, 'id'>), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }, ...prev]);
+      try {
+        await writeCreate();
+      } catch (firstErr) {
+        const msg = firstErr instanceof Error ? firstErr.message.toLowerCase() : '';
+        if (auth.currentUser && (msg.includes('permission') || msg.includes('insufficient'))) {
+          await auth.currentUser.getIdToken(true);
+          await writeCreate();
+        } else {
+          throw firstErr;
+        }
+      }
+      setEntries((prev) => [{ id, ...(sanitizedCreate as unknown as Omit<JournalEntry, 'id'>), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }, ...prev]);
       markSaved();
       return id;
     } catch (err) {
-      markError('Could not create journal entry.');
+      markError(formatSaveError(err, 'Could not create journal entry.'));
       handleFirestoreError(err, OperationType.CREATE, `users/${uid}/entries/${id}`);
     }
   }, [writeBlockedByReadOnly]);
@@ -808,25 +876,58 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     for (const k of allowedKeys) {
       if (k in patch && patch[k] !== undefined) {
         if (k === 'title') update[k] = clampStr(String(patch[k]).trim() || 'Untitled Entry', 200);
-        else if (k === 'reflection') update[k] = clampStr(String(patch[k]), 20000);
-        else if (k === 'instrument') update[k] = clampStr(String(patch[k]), 32);
-        else if (k === 'strategyName') update[k] = clampStr(String(patch[k]), 100);
-        else if (k === 'coverColor') update[k] = clampStr(String(patch[k]), 32);
-        else if (k === 'tags' && Array.isArray(patch[k])) update[k] = (patch[k] as string[]).slice(0, 20);
-        else if (k === 'voiceNotesMeta' && Array.isArray(patch[k])) update[k] = (patch[k] as unknown[]).slice(0, 20);
-        else if (k === 'attachmentsMeta' && Array.isArray(patch[k])) update[k] = (patch[k] as unknown[]).slice(0, 20);
-        else update[k] = patch[k];
+        else if (k === 'date') update[k] = clampStr(String(patch[k] || todayISO()), 20);
+        else if (k === 'time') update[k] = clampStr(String(patch[k] || ''), 16);
+        else if (k === 'reflection') update[k] = clampStr(String(patch[k] || ''), 20000);
+        else if (k === 'instrument') update[k] = clampStr(String(patch[k] || ''), 32);
+        else if (k === 'strategyName') update[k] = clampStr(String(patch[k] || ''), 100);
+        else if (k === 'sessionId') update[k] = clampStr(String(patch[k] || ''), 128);
+        else if (k === 'parentPageId') update[k] = clampStr(String(patch[k] || ''), 128);
+        else if (k === 'coverColor') update[k] = clampStr(String(patch[k] || ''), 32);
+        else if (k === 'direction') {
+          const d = String(patch[k]);
+          update[k] = ['Long', 'Short', 'N/A'].includes(d) ? d : 'N/A';
+        } else if (k === 'outcome') {
+          const o = String(patch[k]);
+          update[k] = ['Win', 'Loss', 'Breakeven', 'Open', 'No Trade', 'N/A'].includes(o) ? o : 'Open';
+        } else if (k === 'executionQuality') {
+          const q = String(patch[k]);
+          update[k] = ['A', 'B', 'C', 'D', 'Unrated'].includes(q) ? q : 'Unrated';
+        } else if (k === 'ruleAdherence') {
+          const r = String(patch[k]);
+          update[k] = ['Followed', 'Minor Deviation', 'Rule Break', 'Unrated'].includes(r) ? r : 'Unrated';
+        } else if (k === 'tags' && Array.isArray(patch[k])) {
+          update[k] = (patch[k] as unknown[]).slice(0, 20).map((t) => clampStr(String(t ?? ''), 40));
+        } else if (k === 'voiceNotesMeta' && Array.isArray(patch[k])) {
+          update[k] = (patch[k] as unknown[]).slice(0, 20);
+        } else if (k === 'attachmentsMeta' && Array.isArray(patch[k])) {
+          update[k] = (patch[k] as unknown[]).slice(0, 20);
+        } else {
+          update[k] = patch[k];
+        }
       }
     }
+    const sanitizedUpdate = sanitizeForFirestore(update);
+    const writeUpdate = () => updateDoc(doc(db, 'users', uid, 'entries', id), sanitizedUpdate);
     try {
-      await updateDoc(doc(db, 'users', uid, 'entries', id), update);
-      setEntries((prev) => prev.map((e) => (e.id === id ? { ...e, ...patch, updatedAt: new Date().toISOString() } : e)));
+      try {
+        await writeUpdate();
+      } catch (firstErr) {
+        const msg = firstErr instanceof Error ? firstErr.message.toLowerCase() : '';
+        if (auth.currentUser && (msg.includes('permission') || msg.includes('insufficient'))) {
+          await auth.currentUser.getIdToken(true);
+          await writeUpdate();
+        } else {
+          throw firstErr;
+        }
+      }
+      setEntries((prev) => prev.map((e) => (e.id === id ? { ...e, ...sanitizeForFirestore(patch), updatedAt: new Date().toISOString() } : e)));
       if (audit) {
         await logAudit('entry', id, 'field_update', audit.fieldChanged, audit.previousValue, audit.newValue, audit.reason);
       }
       markSaved();
     } catch (err) {
-      markError('Failed to save changes.');
+      markError(formatSaveError(err, 'Failed to save journal changes.'));
       handleFirestoreError(err, OperationType.UPDATE, `users/${uid}/entries/${id}`);
     }
   }, [writeBlockedByReadOnly, logAudit]);
@@ -1137,7 +1238,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     try {
       if (isUpdate) {
-        const upd = {
+        const upd = sanitizeForFirestore({
           weekLabel: clampStr(w.weekLabel, 80),
           originalSundayPlan: w.originalSundayPlan,
           midWeekUpdates: (w.midWeekUpdates || []).slice(0, 40),
@@ -1145,11 +1246,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           isSundayLocked: Boolean(w.isSundayLocked),
           ...optionalExtras,
           updatedAt: serverTimestamp(),
-        };
-        await updateDoc(doc(db, 'users', uid, 'weeklyPlans', id), upd);
+        });
+        const writeUpd = () => updateDoc(doc(db, 'users', uid, 'weeklyPlans', id), upd);
+        try {
+          await writeUpd();
+        } catch (firstErr) {
+          const msg = firstErr instanceof Error ? firstErr.message.toLowerCase() : '';
+          if (auth.currentUser && (msg.includes('permission') || msg.includes('insufficient'))) {
+            await auth.currentUser.getIdToken(true);
+            await writeUpd();
+          } else {
+            throw firstErr;
+          }
+        }
         setWeeklyPlans((prev) => prev.map((x) => (x.id === id ? { ...x, ...upd } : x)));
       } else {
-        const payload = {
+        const payload = sanitizeForFirestore({
           ownerId: uid,
           weekStart: clampStr(w.weekStart, 20),
           weekLabel: clampStr(w.weekLabel, 80),
@@ -1160,14 +1272,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           ...optionalExtras,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
-        };
-        await setDoc(doc(db, 'users', uid, 'weeklyPlans', id), payload);
+        });
+        const writeNew = () => setDoc(doc(db, 'users', uid, 'weeklyPlans', id), payload);
+        try {
+          await writeNew();
+        } catch (firstErr) {
+          const msg = firstErr instanceof Error ? firstErr.message.toLowerCase() : '';
+          if (auth.currentUser && (msg.includes('permission') || msg.includes('insufficient'))) {
+            await auth.currentUser.getIdToken(true);
+            await writeNew();
+          } else {
+            throw firstErr;
+          }
+        }
         setWeeklyPlans((prev) => [{ id, ...payload }, ...prev]);
       }
       markSaved();
       return id;
     } catch (err) {
-      markError('Could not save weekly plan.');
+      markError(formatSaveError(err, 'Could not save weekly plan.'));
       handleFirestoreError(err, isUpdate ? OperationType.UPDATE : OperationType.CREATE, `users/${uid}/weeklyPlans/${id}`);
     }
   }, [writeBlockedByReadOnly]);
@@ -1648,7 +1771,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<AppContextValue>(() => ({
     user, authReady, authLoading, authError, isDeveloper, dbConnected,
     theme, toggleTheme, setTheme,
-    systemStatus, changelog, systemLogs, dataLoading, syncState, lastError,
+    systemStatus, changelog, systemLogs, dataLoading, syncState, lastError, clearLastError,
     accountFilter, setAccountFilter,
     preferences, notebooks, sections, entries, checklists, pageTemplates,
     checkIns, aiReviews, growthSnapshots, sessions, weeklyPlans, strategies,
@@ -1675,7 +1798,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }), [
     user, authReady, authLoading, authError, isDeveloper, dbConnected,
     theme, toggleTheme, setTheme,
-    systemStatus, changelog, systemLogs, dataLoading, syncState, lastError,
+    systemStatus, changelog, systemLogs, dataLoading, syncState, lastError, clearLastError,
     accountFilter, preferences, notebooks, sections, entries, checklists,
     pageTemplates, checkIns, aiReviews, growthSnapshots, sessions, weeklyPlans,
     strategies, calendarDays, auditLogs,

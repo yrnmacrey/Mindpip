@@ -22,6 +22,8 @@ import {
   X,
   RefreshCw,
   Check,
+  Maximize2,
+  ZoomIn,
 } from 'lucide-react';
 import { useApp } from '../contexts/AppContext';
 import type {
@@ -56,6 +58,7 @@ import {
 import { recordPetActivity } from '../lib/streakPet';
 import { StreakPetWidget } from './StreakPetWidget';
 import { StickyNotesBoard } from './StickyNotesBoard';
+import { ScreenshotLightbox, type LightboxItem } from './ScreenshotLightbox';
 import {
   NotebookPad,
   NotebookStyleBar,
@@ -503,6 +506,7 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
   const [dragSlot, setDragSlot] = useState<'before' | 'close' | null>(null);
   const [uploadingSlot, setUploadingSlot] = useState<'before' | 'close' | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const beforeImgInputRef = useRef<HTMLInputElement | null>(null);
   const closeImgInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -1043,6 +1047,19 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
   const entryReviews = useMemo(() => aiReviews.filter((r) => r.entryId === draft?.id), [aiReviews, draft?.id]);
   const beforeAttachments = useMemo(() => (draft?.attachmentsMeta || []).filter((a) => a.caption === 'before'), [draft?.attachmentsMeta]);
   const closeAttachments = useMemo(() => (draft?.attachmentsMeta || []).filter((a) => a.caption !== 'before'), [draft?.attachmentsMeta]);
+  const journalLightboxItems = useMemo<LightboxItem[]>(() => {
+    const ordered = [
+      ...beforeAttachments.map((meta) => ({ meta, label: 'Before Entry' })),
+      ...closeAttachments.map((meta) => ({ meta, label: 'Final Close' })),
+    ];
+    return ordered
+      .filter((item) => Boolean(imgUrls[item.meta.id]))
+      .map((item) => ({ url: imgUrls[item.meta.id], meta: item.meta, label: item.label }));
+  }, [beforeAttachments, closeAttachments, imgUrls]);
+
+  useEffect(() => {
+    setLightboxIndex(null);
+  }, [draft?.id]);
 
   const shelfStats = useMemo(() => {
     const trades = entries.filter((e) => e.entryType === 'trade');
@@ -1173,41 +1190,86 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
       </div>
 
       {attachments.length > 0 && (
-        <div className={`grid grid-cols-1 ${slot === 'before' ? 'sm:grid-cols-2' : ''} gap-4`}>
-          {attachments.map((att) => (
-            <div key={att.id} className="mp-surface border mp-border rounded-2xl overflow-hidden mp-shadow-sm">
-              {imgUrls[att.id] ? (
-                <img
-                  src={imgUrls[att.id]}
-                  alt={att.name}
-                  className={`w-full ${slot === 'close' ? 'max-h-[460px] object-contain bg-black/5 dark:bg-black/30' : 'h-56 object-cover'}`}
-                  referrerPolicy="no-referrer"
-                />
-              ) : (
-                <div className="w-full h-44 mp-surface-2 flex items-center justify-center text-xs mp-faint">
-                  Restoring screenshot from cloud…
-                </div>
-              )}
-              <div className="px-3.5 py-2.5 border-t mp-border-subtle flex items-center justify-between gap-2 text-xs">
-                <span className="truncate mp-muted">{att.name}</span>
-                <div className="flex items-center gap-1 shrink-0">
-                  {imgUrls[att.id] && (
-                    <a href={imgUrls[att.id]} download={att.name} className="p-1.5 rounded-lg hover:mp-surface-2 mp-muted">
-                      <Download className="w-3.5 h-3.5" />
-                    </a>
-                  )}
+        <div
+          className="relative left-1/2 -translate-x-1/2 space-y-5 pt-2"
+          style={{ width: '100cqw' }}
+        >
+          {attachments.map((att) => {
+            const url = imgUrls[att.id];
+            const globalIndex = journalLightboxItems.findIndex((item) => item.meta.id === att.id);
+            const openViewer = () => {
+              if (url && globalIndex >= 0) setLightboxIndex(globalIndex);
+            };
+            return (
+              <div
+                key={att.id}
+                className="group mp-surface border-y mp-border overflow-hidden mp-shadow-sm"
+              >
+                {url ? (
                   <button
                     type="button"
-                    onClick={() => handleDeleteAttachment(att)}
-                    className="p-1.5 rounded-lg hover:mp-surface-2 mp-red cursor-pointer"
-                    aria-label="Remove screenshot"
+                    onClick={openViewer}
+                    className="relative w-full block bg-black/5 dark:bg-black/40 cursor-zoom-in focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                    title="Click to open full-screen view"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
+                    <img
+                      src={url}
+                      alt={att.name}
+                      className="w-full h-auto max-h-[82vh] object-contain block mx-auto"
+                      referrerPolicy="no-referrer"
+                    />
+                    <span className="absolute top-3 right-3 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/70 text-white text-xs font-medium border border-white/15 backdrop-blur-sm opacity-90 group-hover:opacity-100 transition-opacity shadow-md">
+                      <ZoomIn className="w-3.5 h-3.5" />
+                      <span>Full screen</span>
+                    </span>
                   </button>
+                ) : (
+                  <div className="w-full h-64 mp-surface-2 flex items-center justify-center text-xs mp-faint">
+                    Restoring screenshot from cloud…
+                  </div>
+                )}
+                <div className="max-w-4xl mx-auto px-4 md:px-10 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="px-2 py-0.5 rounded-md mp-surface-2 mp-muted text-[11px] font-medium shrink-0">
+                      {slot === 'before' ? 'Before Entry' : 'Final Close'}
+                    </span>
+                    <span className="truncate mp-muted">{att.name}</span>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {url && (
+                      <button
+                        type="button"
+                        onClick={openViewer}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg mp-surface-2 hover:opacity-85 mp-text cursor-pointer font-medium"
+                        aria-label="Open full-screen screenshot view"
+                      >
+                        <Maximize2 className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">Expand</span>
+                      </button>
+                    )}
+                    {url && (
+                      <a
+                        href={url}
+                        download={att.name}
+                        className="p-1.5 rounded-lg hover:mp-surface-2 mp-muted"
+                        aria-label="Download screenshot"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteAttachment(att)}
+                      className="p-1.5 rounded-lg hover:mp-surface-2 mp-red cursor-pointer"
+                      aria-label="Remove screenshot"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>
@@ -1668,9 +1730,19 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
-                      <span className="text-[11px] font-mono mp-faint hidden md:inline mr-1">
-                        {syncState === 'saving' ? 'Saving…' : dirty ? 'Unsaved' : 'Saved'}
-                      </span>
+                      {syncState === 'error' && draft ? (
+                        <button
+                          type="button"
+                          onClick={() => void flushSave(draftRef.current || draft).catch(() => {})}
+                          className="text-[11px] font-mono mp-red hover:underline mr-1 cursor-pointer"
+                        >
+                          Save failed · Retry
+                        </button>
+                      ) : (
+                        <span className="text-[11px] font-mono mp-faint hidden md:inline mr-1">
+                          {syncState === 'saving' ? 'Saving…' : dirty ? 'Unsaved' : 'Saved'}
+                        </span>
+                      )}
                       <button
                         type="button"
                         onClick={(e) => void toggleFavoriteBook(e, draft)}
@@ -1807,7 +1879,11 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
                 </div>
 
                 {/* Scrollable Writing Canvas */}
-                <div className="flex-1 overflow-y-auto px-4 md:px-10 py-7">
+                <div
+                  className="flex-1 overflow-y-auto overflow-x-hidden py-7"
+                  style={{ containerType: 'inline-size' }}
+                >
+                  <div className="px-4 md:px-10">
                   <div key={bookTab} className="max-w-4xl mx-auto space-y-9 pb-20 mp-panel-enter">
                     {bookTab === 'book' && (
                       <>
@@ -3047,6 +3123,7 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
                       </section>
                     )}
                   </div>
+                  </div>
                 </div>
               </div>
             );
@@ -3059,6 +3136,14 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
           book={openingBook}
           onRevealUnderlying={handleRevealOpeningBook}
           onComplete={handleFinishOpeningBook}
+        />
+      )}
+
+      {lightboxIndex !== null && journalLightboxItems.length > 0 && (
+        <ScreenshotLightbox
+          items={journalLightboxItems}
+          initialIndex={lightboxIndex}
+          onClose={() => setLightboxIndex(null)}
         />
       )}
     </div>

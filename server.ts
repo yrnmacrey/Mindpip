@@ -12,18 +12,37 @@ const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT || 3000);
 const isProduction = process.env.NODE_ENV === 'production';
 
-// Shared server-side Gemini client for AI Coach text & JSON reviews
-const ai = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY,
-  httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-});
+// Dynamic server-side Gemini clients (picks up GEMINI_API_KEY changes immediately)
+let cachedTextKey = '';
+let cachedTextClient: GoogleGenAI | null = null;
+let cachedAudioKey = '';
+let cachedAudioClient: GoogleGenAI | null = null;
+
+function getAiClient(): GoogleGenAI {
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+  if (!cachedTextClient || cachedTextKey !== apiKey) {
+    cachedTextKey = apiKey;
+    cachedTextClient = new GoogleGenAI({
+      apiKey,
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+    });
+  }
+  return cachedTextClient;
+}
 
 // Dedicated v1beta client for pre-recorded audio transcription (SDK >= 3.0 defaults to v1)
-const audioAi = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY,
-  apiVersion: 'v1beta',
-  httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-});
+function getAudioAiClient(): GoogleGenAI {
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+  if (!cachedAudioClient || cachedAudioKey !== apiKey) {
+    cachedAudioKey = apiKey;
+    cachedAudioClient = new GoogleGenAI({
+      apiKey,
+      apiVersion: 'v1beta',
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+    });
+  }
+  return cachedAudioClient;
+}
 
 const COACH_SYSTEM_INSTRUCTION = `You are the TradeMind Trading Psychology & Process Coach.
 Your philosophy: "The trader is the edge." You evaluate trading behavior strictly on process, discipline, emotional regulation, risk adherence, and patience—NEVER purely on whether a trade made or lost money.
@@ -87,13 +106,13 @@ function sanitizeApiError(err: unknown): { status: number; message: string } {
   if (/API_KEY_INVALID|invalid api key|PERMISSION_DENIED|403/i.test(raw)) {
     return {
       status: 403,
-      message: 'The server Gemini API key is missing or invalid. Check GEMINI_API_KEY in your environment settings.',
+      message: 'Please check your GEMINI_API_KEY in Settings > Secrets and try again.',
     };
   }
   if (/RESOURCE_EXHAUSTED|429|quota/i.test(raw)) {
     return {
       status: 429,
-      message: 'Gemini API quota reached. Please wait a moment and try again or check your billing tier.',
+      message: 'Gemini API quota reached. Wait a moment and try again, or select a billing-enabled API key in Settings > Secrets.',
     };
   }
   if (/NOT_FOUND|404/i.test(raw)) {
@@ -133,9 +152,9 @@ function parseJsonReview(rawText: string | undefined): Record<string, unknown> {
 }
 
 function ensureApiKey(res: Response): boolean {
-  if (!process.env.GEMINI_API_KEY) {
+  if (!(process.env.GEMINI_API_KEY || '').trim()) {
     res.status(503).json({
-      error: 'GEMINI_API_KEY is not configured on the server. Add it in your server environment variables to enable AI features.',
+      error: 'Add your GEMINI_API_KEY in Settings > Secrets to enable AI Coach reviews and voice transcription.',
     });
     return false;
   }
@@ -146,7 +165,7 @@ const app = express();
 app.use(express.json({ limit: '25mb' }));
 
 app.get('/api/health', (_req: Request, res: Response) => {
-  res.json({ ok: true, aiConfigured: Boolean(process.env.GEMINI_API_KEY) });
+  res.json({ ok: true, aiConfigured: Boolean((process.env.GEMINI_API_KEY || '').trim()) });
 });
 
 app.post('/api/ai/review-entry', async (req: Request, res: Response) => {
@@ -179,7 +198,7 @@ app.post('/api/ai/review-entry', async (req: Request, res: Response) => {
           : [],
     };
 
-    const interaction = await ai.interactions.create({
+    const interaction = await getAiClient().interactions.create({
       model: 'gemini-helium',
       system_instruction: COACH_SYSTEM_INSTRUCTION,
       input: [
@@ -243,7 +262,7 @@ app.post('/api/ai/audit-patterns', async (req: Request, res: Response) => {
       weeklyPlans: Array.isArray(body.weeklyPlans) ? body.weeklyPlans.slice(0, 12) : [],
     };
 
-    const interaction = await ai.interactions.create({
+    const interaction = await getAiClient().interactions.create({
       model: 'gemini-helium',
       system_instruction: `${COACH_SYSTEM_INSTRUCTION}\n\nAccount scope for this audit: ${accountScope}. Flag any differences between Live and Demo behavior if Combined is requested.`,
       input: [
@@ -294,7 +313,7 @@ app.post('/api/ai/transcribe', async (req: Request, res: Response) => {
     const rawMime = String(body.mimeType || 'audio/webm').split(';')[0].trim().toLowerCase();
     const safeMime = rawMime.startsWith('audio/') ? rawMime : 'audio/webm';
 
-    const interaction = await audioAi.interactions.create({
+    const interaction = await getAudioAiClient().interactions.create({
       model: 'gemini-3.5-transcribe',
       input: [
         {

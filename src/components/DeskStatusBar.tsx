@@ -30,7 +30,7 @@ function formatDeskDate(now: Date): string {
 }
 
 export function DeskStatusBar() {
-  const { entries, preferences, syncState } = useApp();
+  const { entries, preferences, syncState, lastError, refreshData } = useApp();
   const currency = preferences?.currency || 'USD';
   const [now, setNow] = useState(() => new Date());
 
@@ -81,10 +81,15 @@ export function DeskStatusBar() {
         {/* Quiet gentle save status */}
         <div className="flex items-center gap-1.5 whitespace-nowrap">
           {syncState === 'error' ? (
-            <>
-              <CloudOff className="w-3.5 h-3.5 mp-red" />
-              <span className="mp-red font-medium">Couldn&apos;t save</span>
-            </>
+            <button
+              type="button"
+              onClick={() => void refreshData()}
+              title={lastError || 'Cloud save failed — click to retry sync'}
+              className="inline-flex items-center gap-1.5 mp-red font-medium hover:underline cursor-pointer"
+            >
+              <CloudOff className="w-3.5 h-3.5" />
+              <span>Couldn&apos;t save · Retry</span>
+            </button>
           ) : (
             <>
               <Cloud className="w-3.5 h-3.5 mp-green" />

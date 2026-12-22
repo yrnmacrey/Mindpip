@@ -35,7 +35,7 @@ export function BookChecklistEditor({
   const pct = items.length > 0 ? Math.round((checked / items.length) * 100) : 0;
 
   const ensureSnapshot = (nextItems: ChecklistSnapshot['items']): ChecklistSnapshot => ({
-    templateId: snapshot?.templateId,
+    ...(snapshot?.templateId ? { templateId: snapshot.templateId } : {}),
     templateName: snapshot?.templateName || 'Entry Confirmations',
     capturedAt: snapshot?.capturedAt || new Date().toISOString(),
     items: nextItems,

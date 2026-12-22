@@ -81,6 +81,8 @@ function WorkspaceShell() {
     systemStatus,
     dataLoading,
     lastError,
+    clearLastError,
+    refreshData,
     signIn,
     signInWithEmail,
     signUpWithEmail,
@@ -310,8 +312,23 @@ function WorkspaceShell() {
         </div>
       )}
       {lastError && (
-        <div className="px-4 py-1.5 text-xs mp-red-bg border-b mp-border text-center shrink-0">
-          {lastError}
+        <div className="px-4 py-2 text-xs mp-red-bg border-b mp-border flex items-center justify-center gap-3 shrink-0">
+          <span className="truncate">{lastError}</span>
+          <button
+            type="button"
+            onClick={() => void refreshData()}
+            className="underline font-medium shrink-0 cursor-pointer hover:opacity-80"
+          >
+            Retry sync
+          </button>
+          <button
+            type="button"
+            onClick={clearLastError}
+            aria-label="Dismiss error"
+            className="p-0.5 rounded hover:bg-black/10 shrink-0 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 

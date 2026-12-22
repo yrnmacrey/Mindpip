@@ -162,29 +162,46 @@ async function uploadMediaToCloud(rawKey: string, blob: Blob): Promise<void> {
 
   const metaRef = doc(db, 'users', uid, 'media', mediaKey);
   try {
-    // Write parent metadata first so chunk rules can verify parent existence
-    await setDoc(metaRef, {
+    // Write parent metadata first so chunk rules can verify parent existence.
+    // Preserve createdAt if the key already exists to satisfy immutable field rules.
+    const existingMeta = await getDoc(metaRef);
+    const metaPayload: Record<string, unknown> = {
       ownerId: uid,
       mimeType: (blob.type || 'application/octet-stream').slice(0, 80),
       sizeBytes: blob.size,
       chunkCount: totalChunks,
-      createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
-
-    // Write chunks in batches (Firestore supports up to 500 writes per batch)
-    const batch = writeBatch(db);
-    for (let i = 0; i < totalChunks; i++) {
-      const slice = base64.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
-      const chunkRef = doc(db, 'users', uid, 'media', mediaKey, 'chunks', `c_${i}`);
-      batch.set(chunkRef, {
-        ownerId: uid,
-        index: i,
-        data: slice,
-        createdAt: serverTimestamp(),
-      });
+    };
+    if (!existingMeta.exists()) {
+      metaPayload.createdAt = serverTimestamp();
+      await setDoc(metaRef, metaPayload);
+    } else {
+      await setDoc(
+        metaRef,
+        {
+          ...metaPayload,
+          createdAt: existingMeta.data().createdAt ?? serverTimestamp(),
+        }
+      );
     }
-    await batch.commit();
+
+    // Write chunks in safe sub-batches (8 x 450KB ≈ 3.6MB per commit, well under 10MB limit)
+    const BATCH_MAX = 8;
+    for (let start = 0; start < totalChunks; start += BATCH_MAX) {
+      const end = Math.min(start + BATCH_MAX, totalChunks);
+      const batch = writeBatch(db);
+      for (let i = start; i < end; i++) {
+        const slice = base64.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
+        const chunkRef = doc(db, 'users', uid, 'media', mediaKey, 'chunks', `c_${i}`);
+        batch.set(chunkRef, {
+          ownerId: uid,
+          index: i,
+          data: slice,
+          createdAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `users/${uid}/media/${mediaKey}`);
   }
