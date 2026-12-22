@@ -736,4 +736,126 @@ textarea {
   background: radial-gradient(ellipse 68% 62% at 50% 62%, var(--mp-pet-glow) 0%, var(--mp-green-soft) 45%, transparent 78%);
 }
 
+/* ── Animated Hovering Dog Companion Keyframes ── */
+@keyframes mp-dog-wag {
+  0%, 100% { transform: rotate(-10deg); }
+  50% { transform: rotate(24deg); }
+}
 
+@keyframes mp-dog-wag-fast {
+  0%, 100% { transform: rotate(-18deg); }
+  50% { transform: rotate(34deg); }
+}
+
+@keyframes mp-dog-ear-l {
+  0%, 100% { transform: rotate(0deg); }
+  45% { transform: rotate(-6deg); }
+  75% { transform: rotate(2deg); }
+}
+
+@keyframes mp-dog-ear-r {
+  0%, 100% { transform: rotate(0deg); }
+  45% { transform: rotate(6deg); }
+  75% { transform: rotate(-2deg); }
+}
+
+@keyframes mp-dog-hover {
+  0%, 100% { transform: translateY(0px) rotate(-1deg); }
+  50% { transform: translateY(-9px) rotate(1.2deg); }
+}
+
+@keyframes mp-dog-shadow {
+  0%, 100% { transform: scaleX(1); opacity: 0.24; }
+  50% { transform: scaleX(0.76); opacity: 0.12; }
+}
+
+@keyframes mp-dog-tongue {
+  0%, 100% { transform: scaleY(1); }
+  50% { transform: scaleY(1.18); }
+}
+
+@keyframes mp-dog-heart {
+  0% { opacity: 0; transform: translateY(4px) scale(0.5); }
+  25% { opacity: 1; transform: translateY(-10px) scale(1.12); }
+  100% { opacity: 0; transform: translateY(-34px) scale(0.95); }
+}
+
+@keyframes mp-dog-wing-l {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(-12deg); }
+}
+
+@keyframes mp-dog-wing-r {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(12deg); }
+}
+
+.mp-dog-wag {
+  transform-box: fill-box;
+  transform-origin: left bottom;
+  animation: mp-dog-wag 900ms ease-in-out infinite;
+}
+
+.mp-dog-wag-fast {
+  transform-box: fill-box;
+  transform-origin: left bottom;
+  animation: mp-dog-wag-fast 260ms ease-in-out infinite;
+}
+
+.mp-dog-ear-l {
+  transform-box: fill-box;
+  transform-origin: right top;
+  animation: mp-dog-ear-l 2.8s ease-in-out infinite;
+}
+
+.mp-dog-ear-r {
+  transform-box: fill-box;
+  transform-origin: left top;
+  animation: mp-dog-ear-r 2.8s ease-in-out infinite 0.18s;
+}
+
+.mp-dog-hover {
+  animation: mp-dog-hover 3.1s ease-in-out infinite;
+}
+
+.mp-dog-shadow {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mp-dog-shadow 3.1s ease-in-out infinite;
+}
+
+.mp-dog-tongue {
+  transform-box: fill-box;
+  transform-origin: top center;
+  animation: mp-dog-tongue 620ms ease-in-out infinite;
+}
+
+.mp-dog-heart {
+  animation: mp-dog-heart 1.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.mp-dog-wing-l {
+  transform-box: fill-box;
+  transform-origin: right center;
+  animation: mp-dog-wing-l 950ms ease-in-out infinite;
+}
+
+.mp-dog-wing-r {
+  transform-box: fill-box;
+  transform-origin: left center;
+  animation: mp-dog-wing-r 950ms ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mp-dog-hover,
+  .mp-dog-shadow,
+  .mp-dog-wag,
+  .mp-dog-wag-fast,
+  .mp-dog-ear-l,
+  .mp-dog-ear-r,
+  .mp-dog-tongue,
+  .mp-dog-wing-l,
+  .mp-dog-wing-r {
+    animation: none !important;
+  }
+}

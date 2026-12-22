@@ -196,7 +196,7 @@ export function StreakPetWidget({ uid, entryDates = [], variant = 'card' }: Stre
 
         {/* Motion Preference Toggle */}
         <label className="flex items-center justify-between px-3 py-2.5 rounded-xl mp-surface-2 text-xs cursor-pointer">
-          <span className="mp-text font-medium">Animate {pet.petName} on Calendar</span>
+          <span className="mp-text font-medium">Animate {pet.petName} hovering around</span>
           <input
             type="checkbox"
             checked={pet.motionEnabled}

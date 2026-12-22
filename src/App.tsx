@@ -29,6 +29,7 @@ import { MaintenanceScreen } from './components/MaintenanceScreen';
 import { AuthGate } from './components/AuthGate';
 import { DeskStatusBar } from './components/DeskStatusBar';
 import { StreakPetWidget } from './components/StreakPetWidget';
+import { FloatingStreakDog } from './components/FloatingStreakDog';
 import { computeJournalingDates } from './lib/streakPet';
 import { JournalWorkspace } from './components/JournalWorkspace';
 import { OverviewView } from './components/OverviewView';
@@ -466,6 +467,7 @@ function WorkspaceShell() {
           </main>
         </div>
       </div>
+      <FloatingStreakDog uid={user?.uid} entryDates={entryDates} />
     </div>
   );
 }

@@ -20,11 +20,11 @@ export type PetMood = 'happy' | 'excited' | 'curious' | 'sleepy' | 'encouraging'
 export type PetActionType = 'login' | 'entry' | 'checklist' | 'sticky' | 'voice' | 'pet';
 
 export const PET_STAGES: PetStage[] = [
-  { stage: 1, name: 'Seed Bud', minStreak: 0, minXp: 0, tagline: 'A quiet promise ready to grow.', accent: '#6ee7b7' },
-  { stage: 2, name: 'Little Sprout', minStreak: 3, minXp: 40, tagline: 'Curiosity is turning into habit.', accent: '#34d399' },
-  { stage: 3, name: 'Leafy Cub', minStreak: 7, minXp: 110, tagline: 'Your calm rhythm is taking root.', accent: '#10b981' },
-  { stage: 4, name: 'Focus Guardian', minStreak: 14, minXp: 240, tagline: 'Disciplined, steady, and grounded.', accent: '#089981' },
-  { stage: 5, name: 'Sage Spirit', minStreak: 30, minXp: 500, tagline: 'Consistency mastered — shining bright.', accent: '#fbbf24' },
+  { stage: 1, name: 'Sleepy Pup', minStreak: 0, minXp: 0, tagline: 'Tiny paws ready to learn your rhythm.', accent: '#f5d0a9' },
+  { stage: 2, name: 'Curious Pup', minStreak: 3, minXp: 40, tagline: 'Tail wagging — habit is taking shape.', accent: '#f0b878' },
+  { stage: 3, name: 'Loyal Buddy', minStreak: 7, minXp: 110, tagline: 'Right beside you on every journal page.', accent: '#e09a52' },
+  { stage: 4, name: 'Golden Guardian', minStreak: 14, minXp: 240, tagline: 'Steady, calm, and always cheering you on.', accent: '#089981' },
+  { stage: 5, name: 'Cloud Spirit', minStreak: 30, minXp: 500, tagline: 'Consistency mastered — floating proud.', accent: '#fbbf24' },
 ];
 
 export const STREAK_MILESTONES: StreakMilestone[] = [
