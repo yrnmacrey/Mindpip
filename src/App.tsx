@@ -19,6 +19,7 @@ import {
   LogOut,
   Menu,
   X,
+  Users,
 } from 'lucide-react';
 import { AppProvider, useApp } from './contexts/AppContext';
 import type { NavSection } from './types/mindpip';
@@ -42,6 +43,7 @@ import { GuardrailsView, SessionsView, StrategiesView } from './components/Plann
 import { WeeklyPrepView } from './components/WeeklyPrepView';
 import { ReportsView, SettingsView } from './components/ReportsSettingsView';
 import { DeveloperConsole } from './components/DeveloperConsole';
+import { CommunityView } from './components/community/CommunityView';
 
 interface NavItem {
   id: NavSection;
@@ -58,6 +60,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'psychology', label: 'Psychology', icon: Brain, group: 'core' },
   { id: 'analytics', label: 'Analytics', icon: BarChart3, group: 'core' },
   { id: 'coach', label: 'AI Coach', icon: MessageSquare, group: 'core' },
+  { id: 'community', label: 'Community', icon: Users, group: 'core' },
   { id: 'checklists', label: 'Checklists', icon: CheckSquare, group: 'tools' },
   { id: 'sessions', label: 'Sessions', icon: Clock, group: 'tools' },
   { id: 'weekly', label: 'Weekly Prep', icon: CalendarClock, group: 'tools' },
@@ -284,6 +287,8 @@ function WorkspaceShell() {
         return <ReportsView />;
       case 'settings':
         return <SettingsView />;
+      case 'community':
+        return <CommunityView />;
       case 'developer':
         return isDeveloper ? <DeveloperConsole /> : <JournalWorkspace />;
       default:

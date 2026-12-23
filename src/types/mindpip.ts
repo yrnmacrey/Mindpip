@@ -26,6 +26,7 @@ export type NavSection =
   | 'strategies'
   | 'reports'
   | 'settings'
+  | 'community'
   | 'developer';
 
 export interface SystemStatus {

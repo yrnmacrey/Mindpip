@@ -450,6 +450,110 @@
     "/users/{userId}/media/{mediaKey}/chunks/{chunkId}": {
       "schema": { "$ref": "#/entities/MediaChunk" },
       "description": "Base64 chunks belonging to a user's cloud-backed media asset."
+    },
+    "/usernames/{usernameLower}": {
+      "schema": "object",
+      "description": "Globally unique lowercase username reservations enforced atomically via Firestore transactions."
+    },
+    "/communityProfiles/{userId}": {
+      "schema": "object",
+      "description": "Public or private social trading profile (no email or private journal data)."
+    },
+    "/communityPosts/{postId}": {
+      "schema": "object",
+      "description": "Social feed posts with visibility scoping (public, friends, community)."
+    },
+    "/communityPosts/{postId}/comments/{commentId}": {
+      "schema": "object",
+      "description": "Comments and threaded replies on community posts."
+    },
+    "/communityPosts/{postId}/likes/{uid}": {
+      "schema": "object",
+      "description": "Per-user post likes."
+    },
+    "/follows/{edgeId}": {
+      "schema": "object",
+      "description": "Directional follow relationships separate from friendships."
+    },
+    "/friendRequests/{reqId}": {
+      "schema": "object",
+      "description": "Incoming and outgoing friend requests."
+    },
+    "/friendships/{pairId}": {
+      "schema": "object",
+      "description": "Mutual friendships unlocking DMs and private trading sessions."
+    },
+    "/users/{userId}/blocked/{targetUid}": {
+      "schema": "object",
+      "description": "Users blocked by this account."
+    },
+    "/users/{userId}/savedPosts/{postId}": {
+      "schema": "object",
+      "description": "Personal saved post collections."
+    },
+    "/users/{userId}/communityNotifications/{notifId}": {
+      "schema": "object",
+      "description": "Real-time community notifications."
+    },
+    "/users/{userId}/communityPrefs/{docId}": {
+      "schema": "object",
+      "description": "Notification preferences for community activity."
+    },
+    "/conversations/{convId}": {
+      "schema": "object",
+      "description": "Friends-only direct message conversations."
+    },
+    "/conversations/{convId}/messages/{msgId}": {
+      "schema": "object",
+      "description": "Real-time private messages, reactions, replies, charts, and voice notes."
+    },
+    "/tradingSessions/{sessionId}": {
+      "schema": "object",
+      "description": "Private collaborative trading session rooms for friends."
+    },
+    "/tradingSessions/{sessionId}/invites/{uid}": {
+      "schema": "object",
+      "description": "Invitations to join a collaborative trading session."
+    },
+    "/tradingSessions/{sessionId}/messages/{msgId}": {
+      "schema": "object",
+      "description": "Session chat, observations, bias, AOI, entry/invalidation notes."
+    },
+    "/tradingSessions/{sessionId}/checklist/{itemId}": {
+      "schema": "object",
+      "description": "Shared collaborative trade preparation checklist items."
+    },
+    "/tradingSessions/{sessionId}/acks/{uid}": {
+      "schema": "object",
+      "description": "Per-participant checklist acknowledgements."
+    },
+    "/tradingSessions/{sessionId}/signals/{signalId}": {
+      "schema": "object",
+      "description": "WebRTC signaling channel for optional peer-to-peer session audio."
+    },
+    "/communities/{communityId}": {
+      "schema": "object",
+      "description": "Public or private interest-based trading communities."
+    },
+    "/communities/{communityId}/members/{uid}": {
+      "schema": "object",
+      "description": "Community membership roles (owner, mod, member)."
+    },
+    "/communities/{communityId}/messages/{msgId}": {
+      "schema": "object",
+      "description": "Community group chat messages."
+    },
+    "/contentReports/{reportId}": {
+      "schema": "object",
+      "description": "User safety reports reviewed strictly by developer admin."
+    },
+    "/sharedMedia/{mediaKey}": {
+      "schema": "object",
+      "description": "Metadata for scope-checked shared chart screenshots and voice notes."
+    },
+    "/sharedMedia/{mediaKey}/chunks/{chunkId}": {
+      "schema": "object",
+      "description": "Chunked base64 payloads for shared community media."
     }
   }
 }

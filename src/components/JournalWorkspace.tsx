@@ -24,6 +24,7 @@ import {
   Check,
   Maximize2,
   ZoomIn,
+  Share2,
 } from 'lucide-react';
 import { useApp } from '../contexts/AppContext';
 import type {
@@ -48,6 +49,7 @@ import { BookCoverFace } from './BookCoverFace';
 import { InstrumentSelector } from './InstrumentSelector';
 import { NotebookSidebar, type ShelfScope } from './NotebookSidebar';
 import { BookChecklistEditor } from './BookChecklistEditor';
+import { PublishJournalModal } from './community/PublishJournalModal';
 import { getDailyQuote, getQuoteForBook } from '../lib/quotes';
 import {
   COVER_ART_STORAGE_KEY,
@@ -369,6 +371,7 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
   });
   const [showExtraMetrics, setShowExtraMetrics] = useState(false);
   const [showOrganizeMenu, setShowOrganizeMenu] = useState(false);
+  const [showShareModal, setShowShareModal] = useState(false);
   const [completionBanner, setCompletionBanner] = useState<{ tone: 'green' | 'amber'; text: string } | null>(null);
 
   const shuffleBookQuote = (entryId: string) => {
@@ -1753,6 +1756,15 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
                         aria-label={draft.isFavorite ? 'Remove favourite' : 'Mark as favourite'}
                       >
                         <Star className="w-4 h-4" fill={draft.isFavorite ? 'currentColor' : 'none'} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowShareModal(true)}
+                        className="p-2 rounded-lg mp-muted hover:mp-surface-2 hover:mp-green cursor-pointer"
+                        title="Share reflection to TradeMind Community (with privacy preview)"
+                        aria-label="Share to Community"
+                      >
+                        <Share2 className="w-4 h-4" />
                       </button>
                       <button
                         type="button"
@@ -3144,6 +3156,14 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
           items={journalLightboxItems}
           initialIndex={lightboxIndex}
           onClose={() => setLightboxIndex(null)}
+        />
+      )}
+
+      {showShareModal && draft && user?.uid && (
+        <PublishJournalModal
+          entry={draft}
+          uid={user.uid}
+          onClose={() => setShowShareModal(false)}
         />
       )}
     </div>
