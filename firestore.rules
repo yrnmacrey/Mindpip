@@ -930,19 +930,19 @@ service cloud.firestore {
     // ─── TradeMind Community Collections ───────────────────────────────────
     match /usernames/{usernameLower} {
       allow get: if isVerified() && isValidId(usernameLower);
-      allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isVerified() && (isAdmin() || existing().ownerId == request.auth.uid);
       allow create: if isVerified() && isValidId(usernameLower)
         && usernameLower == usernameLower.lower()
         && isValidUsernameReservation(incoming(), usernameLower)
         && incoming().createdAt == request.time;
       allow update: if false;
-      allow delete: if isVerified() && isValidId(usernameLower) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow delete: if isVerified() && isValidId(usernameLower) && (isAdmin() || existing().ownerId == request.auth.uid);
     }
 
     match /communityProfiles/{userId} {
       allow get: if isVerified() && isValidId(userId)
-        && (existing().visibility == 'public' || existing().ownerId == request.auth.uid || isFriend(request.auth.uid, userId) || isAdmin());
-      allow list: if isVerified() && (existing().visibility == 'public' || existing().ownerId == request.auth.uid || isAdmin());
+        && (isAdmin() || existing().visibility == 'public' || existing().ownerId == request.auth.uid || isFriend(request.auth.uid, userId));
+      allow list: if isVerified() && (isAdmin() || existing().visibility == 'public' || existing().ownerId == request.auth.uid);
       allow create: if (isOwner(userId) || isAdmin()) && isValidId(userId)
         && isValidCommunityProfile(incoming(), userId)
         && incoming().createdAt == request.time && incoming().updatedAt == request.time;

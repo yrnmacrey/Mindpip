@@ -529,6 +529,42 @@ export async function listSearchableTraders(options?: {
 }
 
 /**
+ * Real-time subscription to searchable traders:
+ * - Developer (isAdmin=true): ALL community profiles (public + private)
+ * - Regular users: ALL public community profiles
+ */
+export function subscribeSearchableTraders(
+  options: { isAdmin?: boolean; maxCount?: number },
+  cb: (profiles: CommunityProfile[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const maxCount = options.maxCount ?? 250;
+  const q = options.isAdmin
+    ? query(collection(db, 'communityProfiles'), limit(maxCount))
+    : query(
+        collection(db, 'communityProfiles'),
+        where('visibility', '==', 'public'),
+        limit(maxCount)
+      );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs.map((d) => d.data() as CommunityProfile);
+      list.sort((a, b) => {
+        const aMs = toMs(a.lastActiveAt || a.updatedAt || a.createdAt);
+        const bMs = toMs(b.lastActiveAt || b.updatedAt || b.createdAt);
+        return bMs - aMs;
+      });
+      cb(list);
+    },
+    (err) => {
+      console.warn('Searchable traders listener error:', err);
+      onError?.(err instanceof Error ? err : new Error(String(err)));
+    }
+  );
+}
+
+/**
  * Developer/owner-only query returning ALL community profiles (both public and private).
  * Firestore security rules enforce isAdmin() strictly for verified macreygichiri08@gmail.com.
  */

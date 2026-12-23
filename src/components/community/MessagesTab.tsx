@@ -37,20 +37,20 @@ import {
   acceptFriendRequest,
   declineFriendRequest,
   deleteDirectMessage,
+  findTraderByExactUsername,
   followTrader,
   formatRelativeTime,
-  listSearchableTraders,
   markConversationRead,
   openOrCreateConversation,
   sendDirectMessage,
   sendFriendRequest,
-  smartSearchTraders,
   subscribeDirectMessages,
   toggleMessageReaction,
   togglePinDirectMessage,
   unfollowTrader,
 } from '../../lib/communityService';
-import { smartFuzzySearch, type SmartSearchOutcome } from '../../lib/fuzzySearch';
+import { smartFuzzySearch } from '../../lib/fuzzySearch';
+import { useTraderDirectory } from '../../lib/useTraderDirectory';
 import { uploadSharedMedia } from '../../lib/sharedMediaVault';
 import { ScreenshotLightbox, type LightboxItem } from '../ScreenshotLightbox';
 import {
@@ -158,14 +158,21 @@ export function MessagesTab({
   const [sending, setSending] = useState(false);
   const [lightbox, setLightbox] = useState<LightboxItem | null>(null);
 
-  // WhatsApp-style left sidebar username search state
+  // WhatsApp-style left sidebar username search state (live, loop-free)
   const [listFilter, setListFilter] = useState<ChatListFilter>('all');
   const [usernameQuery, setUsernameQuery] = useState('');
-  const [publicPool, setPublicPool] = useState<CommunityProfile[]>([]);
-  const [searchOutcome, setSearchOutcome] = useState<SmartSearchOutcome<CommunityProfile> | null>(null);
-  const [searchingUsers, setSearchingUsers] = useState(false);
+  const [exactMatch, setExactMatch] = useState<CommunityProfile | null>(null);
+  const [checkingExact, setCheckingExact] = useState(false);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [busyUid, setBusyUid] = useState<string | null>(null);
+
+  const {
+    traders: publicPool,
+    emailByUid,
+    loading: poolLoading,
+    error: searchError,
+    retry: retryPool,
+  } = useTraderDirectory(isAdmin);
 
   const [copiedHandle, setCopiedHandle] = useState(false);
   const [showToolsMenu, setShowToolsMenu] = useState(false);
@@ -194,74 +201,60 @@ export function MessagesTab({
     draftInputRef.current?.focus();
   };
 
-  const [searchError, setSearchError] = useState<string | null>(null);
-  const poolFetchedAtRef = useRef<number>(0);
-
-  const loadPool = async () => {
-    try {
-      const list = await listSearchableTraders({ isAdmin, maxCount: 250 });
-      setPublicPool(list);
-      poolFetchedAtRef.current = Date.now();
-      setSearchError(null);
-      return list;
-    } catch (err) {
-      setSearchError(
-        err instanceof Error ? err.message : 'Could not load trader directory right now.'
-      );
-      return publicPool;
-    }
-  };
-
-  useEffect(() => {
-    void loadPool();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAdmin]);
-
   const flashNotice = (msg: string) => {
     setActionNotice(msg);
     window.setTimeout(() => setActionNotice(null), 2600);
   };
 
-  // Debounced live typo-tolerant username search (auto-refreshes stale cache)
+  // Background exact / punctuation-normalized lookup ONLY for private/unlisted handles not yet in pool
   useEffect(() => {
-    const trimmed = usernameQuery.trim();
-    if (!trimmed) {
-      setSearchOutcome(null);
-      setSearchingUsers(false);
-      setSearchError(null);
+    const trimmed = usernameQuery.trim().replace(/^@+/, '');
+    if (trimmed.length < 3) {
+      setExactMatch(null);
+      setCheckingExact(false);
       return;
     }
     let active = true;
     const timer = window.setTimeout(async () => {
-      setSearchingUsers(true);
-      setSearchError(null);
+      setCheckingExact(true);
       try {
-        let pool = publicPool;
-        if (pool.length === 0 || Date.now() - poolFetchedAtRef.current > 45000) {
-          pool = await listSearchableTraders({ isAdmin, maxCount: 250 });
-          if (active) {
-            setPublicPool(pool);
-            poolFetchedAtRef.current = Date.now();
-          }
-        }
-        const outcome = await smartSearchTraders(trimmed, pool, myProfile.ownerId, {
-          isAdmin,
-          includeSelf: true,
-        });
-        if (active) setSearchOutcome(outcome);
-      } catch (err) {
-        if (active) {
-          setSearchError(err instanceof Error ? err.message : 'Search failed. Please try again.');
-        }
+        const hit = await findTraderByExactUsername(trimmed);
+        if (active) setExactMatch(hit);
+      } catch {
+        if (active) setExactMatch(null);
       } finally {
-        if (active) setSearchingUsers(false);
+        if (active) setCheckingExact(false);
       }
-    }, 200);
+    }, 260);
     return () => {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [usernameQuery, publicPool, myProfile.ownerId, isAdmin]);
+  }, [usernameQuery]);
+
+  // Synchronous, instant typo-tolerant search across live directory + exact hit (0ms lag, zero loops)
+  const searchOutcome = useMemo(() => {
+    const trimmed = usernameQuery.trim();
+    if (!trimmed) return null;
+    const map = new Map<string, CommunityProfile>();
+    for (const t of publicPool) map.set(t.ownerId, t);
+    if (exactMatch && !map.has(exactMatch.ownerId)) map.set(exactMatch.ownerId, exactMatch);
+    return smartFuzzySearch(
+      trimmed,
+      Array.from(map.values()),
+      (t) => [
+        t.username,
+        t.usernameLower,
+        t.displayName,
+        isAdmin ? emailByUid[t.ownerId] || '' : '',
+        t.tradingStyle,
+        ...(t.favoriteInstruments || []),
+      ],
+      10
+    );
+  }, [usernameQuery, publicPool, exactMatch, isAdmin, emailByUid]);
+
+  const searchingUsers = checkingExact || (poolLoading && publicPool.length === 0);
 
   const activeConv = conversations.find((c) => c.id === activeConvId) || null;
   const otherUid = activeConv?.participantIds.find((id) => id !== myProfile.ownerId) || '';
@@ -590,14 +583,28 @@ export function MessagesTab({
               )}
 
               {searchError && (
-                <div className="px-4 py-2 text-[11px] mp-red-bg border-b mp-border-subtle">
-                  {searchError}
+                <div className="px-4 py-2 text-[11px] mp-red-bg border-b mp-border-subtle flex items-center justify-between gap-2">
+                  <span className="truncate">{searchError}</span>
+                  <button
+                    type="button"
+                    onClick={retryPool}
+                    className="font-semibold underline shrink-0 cursor-pointer"
+                  >
+                    Retry
+                  </button>
                 </div>
               )}
 
               {!searchingUsers && visibleSearchResults.length === 0 ? (
-                <div className="px-4 py-4 text-xs mp-muted">
-                  No trader found for &ldquo;{usernameQuery.trim()}&rdquo;. Check spelling or try the exact @username.
+                <div className="px-4 py-4 text-xs mp-muted space-y-1">
+                  <p>
+                    No trader found for &ldquo;{usernameQuery.trim()}&rdquo; across{' '}
+                    <span className="font-mono mp-text">{publicPool.length}</span> loaded account
+                    {publicPool.length === 1 ? '' : 's'}.
+                  </p>
+                  <p className="text-[11px] mp-faint">
+                    Try another name, @username, or ask them to open Community once so their profile appears.
+                  </p>
                 </div>
               ) : (
                 visibleSearchResults.map(({ item: trader, result }) => {
@@ -845,11 +852,86 @@ export function MessagesTab({
               );
             })}
 
-          {/* Empty state when no chats or friends */}
+          {/* Discoverable people right in Chats so users never have to guess handles */}
+          {listFilter === 'all' && !usernameQuery.trim() && (() => {
+            const suggestedPeople = publicPool.filter(
+              (t) =>
+                t.ownerId !== myProfile.ownerId &&
+                !blockedSet.has(t.ownerId) &&
+                !existingPeerSet.has(t.ownerId) &&
+                !friendSet.has(t.ownerId)
+            );
+            if (suggestedPeople.length === 0) return null;
+            return (
+              <div>
+                <div className="px-4 py-2 text-[10.5px] font-medium uppercase tracking-wider mp-faint mp-surface-2/40">
+                  People in Community ({suggestedPeople.length})
+                </div>
+                {suggestedPeople.slice(0, 12).map((trader) => {
+                  const hasOutgoing = outReqSet.has(trader.ownerId);
+                  const incoming = inReqMap.get(trader.ownerId);
+                  const busy = busyUid === trader.ownerId;
+                  return (
+                    <div
+                      key={trader.ownerId}
+                      className="px-3.5 py-2.5 flex items-center gap-3 hover:mp-surface-2/60 transition-colors"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => onViewProfile?.(trader)}
+                        className="shrink-0 cursor-pointer"
+                        aria-label={`View ${trader.displayName}'s profile`}
+                      >
+                        <TraderAvatar
+                          displayName={trader.displayName}
+                          avatarUrl={trader.avatarUrl}
+                          preset={trader.avatarPreset}
+                          size="md"
+                        />
+                      </button>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[13px] font-medium mp-text truncate flex items-center gap-1">
+                          <span className="truncate">{trader.displayName}</span>
+                          {trader.visibility === 'private' && (
+                            <Lock className="w-3 h-3 mp-faint shrink-0" />
+                          )}
+                        </div>
+                        <div className="text-[11.5px] mp-muted truncate">@{trader.username}</div>
+                      </div>
+                      {incoming ? (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleAcceptRequest(incoming)}
+                          className="px-2.5 py-1 rounded-lg mp-green-bg mp-green-border border text-[11px] font-semibold cursor-pointer shrink-0"
+                        >
+                          Accept
+                        </button>
+                      ) : hasOutgoing ? (
+                        <span className="text-[11px] mp-faint shrink-0">Sent</span>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleSendFriendRequest(trader)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg mp-green-bg mp-green-border border text-[11px] font-semibold cursor-pointer shrink-0"
+                        >
+                          <UserPlus className="w-3 h-3" /> Add
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })()}
+
+          {/* Empty state when no chats, friends, or people */}
           {listFilter !== 'requests' &&
             !usernameQuery.trim() &&
             visibleConversations.length === 0 &&
-            friendships.length === 0 && (
+            friendships.length === 0 &&
+            publicPool.filter((t) => t.ownerId !== myProfile.ownerId && !blockedSet.has(t.ownerId)).length === 0 && (
               <div className="px-6 py-12 text-center space-y-2">
                 <MessageCircle className="w-8 h-8 mp-faint mx-auto" />
                 <p className="text-sm font-medium mp-text">No chats yet</p>

@@ -26,17 +26,17 @@ import {
   blockUser,
   cancelFriendRequest,
   declineFriendRequest,
+  findTraderByExactUsername,
   followTrader,
   formatRelativeTime,
   listPostsByAuthor,
-  listSearchableTraders,
   removeFriend,
   sendFriendRequest,
-  smartSearchTraders,
   unblockUser,
   unfollowTrader,
 } from '../../lib/communityService';
-import type { SmartSearchOutcome } from '../../lib/fuzzySearch';
+import { smartFuzzySearch } from '../../lib/fuzzySearch';
+import { useTraderDirectory } from '../../lib/useTraderDirectory';
 import { ReportModal, TraderAvatar } from './CommunityShared';
 
 export function TraderCard({
@@ -208,32 +208,17 @@ export function ExploreTradersTab({
   isAdmin?: boolean;
 }) {
   const [searchInput, setSearchInput] = useState('');
-  const [searchOutcome, setSearchOutcome] = useState<SmartSearchOutcome<CommunityProfile> | null>(null);
-  const [searching, setSearching] = useState(false);
-  const [traders, setTraders] = useState<CommunityProfile[]>([]);
-  const [loadingTraders, setLoadingTraders] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [exactMatch, setExactMatch] = useState<CommunityProfile | null>(null);
+  const [checkingExact, setCheckingExact] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
-  const fetchTraders = async () => {
-    setLoadingTraders(true);
-    setLoadError(null);
-    try {
-      const list = await listSearchableTraders({ isAdmin, maxCount: 250 });
-      setTraders(list);
-      return list;
-    } catch (err) {
-      setLoadError(err instanceof Error ? err.message : 'Could not load trader accounts.');
-      return [];
-    } finally {
-      setLoadingTraders(false);
-    }
-  };
-
-  useEffect(() => {
-    void fetchTraders();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isAdmin]);
+  const {
+    traders,
+    emailByUid,
+    loading: loadingTraders,
+    error: loadError,
+    retry: retryTraders,
+  } = useTraderDirectory(isAdmin);
 
   const followingSet = new Set(following.map((f) => f.followeeId));
   const friendSet = new Set<string>();
@@ -242,56 +227,69 @@ export function ExploreTradersTab({
   const inSet = new Set(incomingReqs.map((r) => r.fromUid));
   const blockedSet = new Set(blocked.map((b) => b.blockedUid));
 
-  // Automatic live typo-tolerant search as you type
+  // Background exact / normalized lookup for private handles not yet in the live pool
   useEffect(() => {
-    const cleaned = searchInput.trim();
-    if (!cleaned) {
-      setSearchOutcome(null);
-      setSearching(false);
+    const cleaned = searchInput.trim().replace(/^@+/, '');
+    if (cleaned.length < 3) {
+      setExactMatch(null);
+      setCheckingExact(false);
       return;
     }
     let active = true;
     const timer = window.setTimeout(async () => {
-      setSearching(true);
-      setLoadError(null);
+      setCheckingExact(true);
       try {
-        const res = await smartSearchTraders(cleaned, traders, myProfile.ownerId, {
-          isAdmin,
-          includeSelf: true,
-        });
-        if (active) setSearchOutcome(res);
-      } catch (err) {
-        if (active) setLoadError(err instanceof Error ? err.message : 'Search failed.');
+        const hit = await findTraderByExactUsername(cleaned);
+        if (active) setExactMatch(hit);
+      } catch {
+        if (active) setExactMatch(null);
       } finally {
-        if (active) setSearching(false);
+        if (active) setCheckingExact(false);
       }
-    }, 200);
+    }, 260);
     return () => {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [searchInput, traders, myProfile.ownerId, isAdmin]);
+  }, [searchInput]);
+
+  // Instant synchronous typo-tolerant search across live pool + exact hit
+  const searchOutcome = (() => {
+    const cleaned = searchInput.trim();
+    if (!cleaned) return null;
+    const map = new Map<string, CommunityProfile>();
+    for (const t of traders) map.set(t.ownerId, t);
+    if (exactMatch && !map.has(exactMatch.ownerId)) map.set(exactMatch.ownerId, exactMatch);
+    return smartFuzzySearch(
+      cleaned,
+      Array.from(map.values()),
+      (t) => [
+        t.username,
+        t.usernameLower,
+        t.displayName,
+        isAdmin ? emailByUid[t.ownerId] || '' : '',
+        t.tradingStyle,
+        ...(t.favoriteInstruments || []),
+      ],
+      10
+    );
+  })();
+
+  const searching = checkingExact || (loadingTraders && traders.length === 0);
 
   const runSmartSearch = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleaned = searchInput.trim();
+    const cleaned = searchInput.trim().replace(/^@+/, '');
     if (!cleaned) {
-      void fetchTraders();
+      retryTraders();
       return;
     }
-    setSearching(true);
-    setLoadError(null);
+    setCheckingExact(true);
     try {
-      const freshPool = await fetchTraders();
-      const res = await smartSearchTraders(cleaned, freshPool, myProfile.ownerId, {
-        isAdmin,
-        includeSelf: true,
-      });
-      setSearchOutcome(res);
-    } catch (err) {
-      setLoadError(err instanceof Error ? err.message : 'Search failed.');
+      const hit = await findTraderByExactUsername(cleaned);
+      setExactMatch(hit);
     } finally {
-      setSearching(false);
+      setCheckingExact(false);
     }
   };
 
@@ -342,7 +340,14 @@ export function ExploreTradersTab({
             {searching ? 'Searching…' : 'Search'}
           </button>
         </form>
-        {loadError && <div className="px-3 py-2 rounded-xl mp-red-bg text-xs">{loadError}</div>}
+        {loadError && (
+          <div className="px-3 py-2 rounded-xl mp-red-bg text-xs flex items-center justify-between gap-2">
+            <span>{loadError}</span>
+            <button type="button" onClick={retryTraders} className="font-semibold underline cursor-pointer">
+              Retry
+            </button>
+          </div>
+        )}
         {statusMsg && <p className="text-xs mp-green">{statusMsg}</p>}
 
         {searchOutcome?.didAutoCorrect && searchOutcome.suggestions[0] && (
@@ -365,7 +370,7 @@ export function ExploreTradersTab({
 
         {searchInput.trim() && !searching && searchOutcome && visibleMatches.length === 0 && (
           <p className="text-xs mp-muted">
-            No close match found for &ldquo;{searchInput.trim()}&rdquo;. Check the spelling or try a shorter name.
+            No close match found for &ldquo;{searchInput.trim()}&rdquo; across {traders.length} loaded account{traders.length === 1 ? '' : 's'}. Check the spelling or try a shorter name.
           </p>
         )}
 
@@ -402,7 +407,7 @@ export function ExploreTradersTab({
             <button
               type="button"
               disabled={loadingTraders}
-              onClick={() => void fetchTraders()}
+              onClick={retryTraders}
               className="p-1 rounded-lg mp-muted hover:mp-text hover:mp-surface-2 cursor-pointer disabled:opacity-50"
               title="Refresh traders"
               aria-label="Refresh traders"
