@@ -364,6 +364,24 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerId", "index", "data", "createdAt"]
+    },
+    "UserDirectoryEntry": {
+      "title": "UserDirectoryEntry",
+      "description": "Owner-only live presence and account directory record for signed-in TradeMind users (no journal or P&L data).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 200 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "username": { "type": "string", "maxLength": 40 },
+        "hasCommunityProfile": { "type": "boolean" },
+        "communityVisibility": { "type": "string", "enum": ["public", "private"] },
+        "lastView": { "type": "string", "maxLength": 40 },
+        "lastSeenAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "hasCommunityProfile", "lastSeenAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -554,6 +572,10 @@
     "/sharedMedia/{mediaKey}/chunks/{chunkId}": {
       "schema": "object",
       "description": "Chunked base64 payloads for shared community media."
+    },
+    "/userDirectory/{userId}": {
+      "schema": { "$ref": "#/entities/UserDirectoryEntry" },
+      "description": "Owner-only live presence directory for all signed-in TradeMind accounts (strictly restricted to owner self-write and verified macreygichiri08@gmail.com listing)."
     }
   }
 }

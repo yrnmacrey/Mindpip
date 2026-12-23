@@ -375,6 +375,7 @@ export function CommunityView() {
             onViewProfile={setViewedTrader}
             onOpenUpdates={() => setActiveTab('feed')}
             onOpenSessions={() => setActiveTab('sessions')}
+            isAdmin={strictOwnerVerified}
           />
         )}
 
@@ -403,6 +404,7 @@ export function CommunityView() {
               blocked={blocked}
               onStartMessage={handleStartMessage}
               onViewProfile={setViewedTrader}
+              isAdmin={strictOwnerVerified}
             />
           </div>
         )}

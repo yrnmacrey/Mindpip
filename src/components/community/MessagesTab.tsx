@@ -39,7 +39,7 @@ import {
   deleteDirectMessage,
   followTrader,
   formatRelativeTime,
-  listPublicTraders,
+  listSearchableTraders,
   markConversationRead,
   openOrCreateConversation,
   sendDirectMessage,
@@ -129,6 +129,7 @@ export function MessagesTab({
   onViewProfile,
   onOpenUpdates,
   onOpenSessions,
+  isAdmin = false,
 }: {
   myProfile: CommunityProfile;
   conversations: Conversation[];
@@ -143,6 +144,7 @@ export function MessagesTab({
   onViewProfile?: (trader: CommunityProfile) => void;
   onOpenUpdates?: () => void;
   onOpenSessions?: () => void;
+  isAdmin?: boolean;
 }) {
   const [messages, setMessages] = useState<DirectMessage[]>([]);
   const [draft, setDraft] = useState('');
@@ -192,31 +194,65 @@ export function MessagesTab({
     draftInputRef.current?.focus();
   };
 
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const poolFetchedAtRef = useRef<number>(0);
+
+  const loadPool = async () => {
+    try {
+      const list = await listSearchableTraders({ isAdmin, maxCount: 250 });
+      setPublicPool(list);
+      poolFetchedAtRef.current = Date.now();
+      setSearchError(null);
+      return list;
+    } catch (err) {
+      setSearchError(
+        err instanceof Error ? err.message : 'Could not load trader directory right now.'
+      );
+      return publicPool;
+    }
+  };
+
   useEffect(() => {
-    listPublicTraders(60)
-      .then(setPublicPool)
-      .catch(() => {});
-  }, []);
+    void loadPool();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAdmin]);
 
   const flashNotice = (msg: string) => {
     setActionNotice(msg);
     window.setTimeout(() => setActionNotice(null), 2600);
   };
 
-  // Debounced live typo-tolerant username search
+  // Debounced live typo-tolerant username search (auto-refreshes stale cache)
   useEffect(() => {
     const trimmed = usernameQuery.trim();
     if (!trimmed) {
       setSearchOutcome(null);
       setSearchingUsers(false);
+      setSearchError(null);
       return;
     }
     let active = true;
     const timer = window.setTimeout(async () => {
       setSearchingUsers(true);
+      setSearchError(null);
       try {
-        const outcome = await smartSearchTraders(trimmed, publicPool, myProfile.ownerId);
+        let pool = publicPool;
+        if (pool.length === 0 || Date.now() - poolFetchedAtRef.current > 45000) {
+          pool = await listSearchableTraders({ isAdmin, maxCount: 250 });
+          if (active) {
+            setPublicPool(pool);
+            poolFetchedAtRef.current = Date.now();
+          }
+        }
+        const outcome = await smartSearchTraders(trimmed, pool, myProfile.ownerId, {
+          isAdmin,
+          includeSelf: true,
+        });
         if (active) setSearchOutcome(outcome);
+      } catch (err) {
+        if (active) {
+          setSearchError(err instanceof Error ? err.message : 'Search failed. Please try again.');
+        }
       } finally {
         if (active) setSearchingUsers(false);
       }
@@ -225,7 +261,7 @@ export function MessagesTab({
       active = false;
       window.clearTimeout(timer);
     };
-  }, [usernameQuery, publicPool, myProfile.ownerId]);
+  }, [usernameQuery, publicPool, myProfile.ownerId, isAdmin]);
 
   const activeConv = conversations.find((c) => c.id === activeConvId) || null;
   const otherUid = activeConv?.participantIds.find((id) => id !== myProfile.ownerId) || '';
@@ -553,12 +589,19 @@ export function MessagesTab({
                 </button>
               )}
 
+              {searchError && (
+                <div className="px-4 py-2 text-[11px] mp-red-bg border-b mp-border-subtle">
+                  {searchError}
+                </div>
+              )}
+
               {!searchingUsers && visibleSearchResults.length === 0 ? (
                 <div className="px-4 py-4 text-xs mp-muted">
                   No trader found for &ldquo;{usernameQuery.trim()}&rdquo;. Check spelling or try the exact @username.
                 </div>
               ) : (
                 visibleSearchResults.map(({ item: trader, result }) => {
+                  const isMe = trader.ownerId === myProfile.ownerId;
                   const isFriend = friendSet.has(trader.ownerId);
                   const isFollowing = followingSet.has(trader.ownerId);
                   const hasOutgoing = outReqSet.has(trader.ownerId);
@@ -589,6 +632,9 @@ export function MessagesTab({
                           <span className="text-[13px] font-semibold mp-text truncate">
                             {trader.displayName}
                           </span>
+                          {isMe && (
+                            <span className="text-[10px] font-mono mp-green shrink-0">You</span>
+                          )}
                           {trader.visibility === 'private' && (
                             <Lock className="w-3 h-3 mp-faint shrink-0" />
                           )}
@@ -604,7 +650,9 @@ export function MessagesTab({
                       </div>
 
                       <div className="flex items-center gap-1.5 shrink-0">
-                        {isFriend ? (
+                        {isMe ? (
+                          <span className="px-2 py-1 text-[11px] mp-faint font-mono">Your handle</span>
+                        ) : isFriend ? (
                           <button
                             type="button"
                             onClick={() =>

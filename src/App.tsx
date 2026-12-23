@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   BookOpen,
   LayoutDashboard,
@@ -44,6 +44,7 @@ import { WeeklyPrepView } from './components/WeeklyPrepView';
 import { ReportsView, SettingsView } from './components/ReportsSettingsView';
 import { DeveloperConsole } from './components/DeveloperConsole';
 import { CommunityView } from './components/community/CommunityView';
+import { upsertUserDirectoryHeartbeat } from './lib/communityService';
 
 interface NavItem {
   id: NavSection;
@@ -104,6 +105,32 @@ function WorkspaceShell() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [deepLinkEntryId, setDeepLinkEntryId] = useState<string | null>(null);
   const [verifyMessage, setVerifyMessage] = useState<string | null>(null);
+
+  // Quietly publish signed-in presence to owner-only /userDirectory/{uid} across the whole app
+  useEffect(() => {
+    if (!authReady || !user || !user.emailVerified || !user.email) return;
+    const beat = (force = false) => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void upsertUserDirectoryHeartbeat({
+        uid: user.uid,
+        displayName: user.displayName || user.email?.split('@')[0] || 'Trader',
+        email: user.email || '',
+        photoURL: user.photoURL,
+        lastView: activeNav,
+        force,
+      });
+    };
+    beat(false);
+    const interval = window.setInterval(() => beat(false), 3 * 60 * 1000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') beat(false);
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [authReady, user, activeNav]);
 
   if (!authReady) {
     return (

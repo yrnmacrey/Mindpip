@@ -4,6 +4,7 @@ import {
   Check,
   Flag,
   MessageSquare,
+  RefreshCw,
   Search,
   Sparkles,
   UserCheck,
@@ -28,7 +29,7 @@ import {
   followTrader,
   formatRelativeTime,
   listPostsByAuthor,
-  listPublicTraders,
+  listSearchableTraders,
   removeFriend,
   sendFriendRequest,
   smartSearchTraders,
@@ -194,6 +195,7 @@ export function ExploreTradersTab({
   blocked,
   onStartMessage,
   onViewProfile,
+  isAdmin = false,
 }: {
   myProfile: CommunityProfile;
   following: FollowEdge[];
@@ -203,16 +205,35 @@ export function ExploreTradersTab({
   blocked: BlockEdge[];
   onStartMessage: (uid: string, username: string, displayName: string) => void;
   onViewProfile: (trader: CommunityProfile) => void;
+  isAdmin?: boolean;
 }) {
   const [searchInput, setSearchInput] = useState('');
   const [searchOutcome, setSearchOutcome] = useState<SmartSearchOutcome<CommunityProfile> | null>(null);
   const [searching, setSearching] = useState(false);
   const [traders, setTraders] = useState<CommunityProfile[]>([]);
+  const [loadingTraders, setLoadingTraders] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
+  const fetchTraders = async () => {
+    setLoadingTraders(true);
+    setLoadError(null);
+    try {
+      const list = await listSearchableTraders({ isAdmin, maxCount: 250 });
+      setTraders(list);
+      return list;
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Could not load trader accounts.');
+      return [];
+    } finally {
+      setLoadingTraders(false);
+    }
+  };
+
   useEffect(() => {
-    listPublicTraders(80).then(setTraders).catch(() => {});
-  }, []);
+    void fetchTraders();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAdmin]);
 
   const followingSet = new Set(following.map((f) => f.followeeId));
   const friendSet = new Set<string>();
@@ -232,27 +253,43 @@ export function ExploreTradersTab({
     let active = true;
     const timer = window.setTimeout(async () => {
       setSearching(true);
+      setLoadError(null);
       try {
-        const res = await smartSearchTraders(cleaned, traders, myProfile.ownerId);
+        const res = await smartSearchTraders(cleaned, traders, myProfile.ownerId, {
+          isAdmin,
+          includeSelf: true,
+        });
         if (active) setSearchOutcome(res);
+      } catch (err) {
+        if (active) setLoadError(err instanceof Error ? err.message : 'Search failed.');
       } finally {
         if (active) setSearching(false);
       }
-    }, 220);
+    }, 200);
     return () => {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [searchInput, traders, myProfile.ownerId]);
+  }, [searchInput, traders, myProfile.ownerId, isAdmin]);
 
   const runSmartSearch = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = searchInput.trim();
-    if (!cleaned) return;
+    if (!cleaned) {
+      void fetchTraders();
+      return;
+    }
     setSearching(true);
+    setLoadError(null);
     try {
-      const res = await smartSearchTraders(cleaned, traders, myProfile.ownerId);
+      const freshPool = await fetchTraders();
+      const res = await smartSearchTraders(cleaned, freshPool, myProfile.ownerId, {
+        isAdmin,
+        includeSelf: true,
+      });
       setSearchOutcome(res);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Search failed.');
     } finally {
       setSearching(false);
     }
@@ -305,6 +342,7 @@ export function ExploreTradersTab({
             {searching ? 'Searching…' : 'Search'}
           </button>
         </form>
+        {loadError && <div className="px-3 py-2 rounded-xl mp-red-bg text-xs">{loadError}</div>}
         {statusMsg && <p className="text-xs mp-green">{statusMsg}</p>}
 
         {searchOutcome?.didAutoCorrect && searchOutcome.suggestions[0] && (
@@ -353,13 +391,33 @@ export function ExploreTradersTab({
       </div>
 
       <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h3 className="text-xs font-semibold uppercase tracking-wider mp-muted">Discover public traders</h3>
-          <span className="text-[11px] mp-faint">{traders.filter((t) => !blockedSet.has(t.ownerId)).length} profiles</span>
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-xs font-semibold uppercase tracking-wider mp-muted">
+            {isAdmin ? 'All community traders (owner view)' : 'Discover public traders'}
+          </h3>
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] mp-faint">
+              {traders.filter((t) => !blockedSet.has(t.ownerId)).length} profiles
+            </span>
+            <button
+              type="button"
+              disabled={loadingTraders}
+              onClick={() => void fetchTraders()}
+              className="p-1 rounded-lg mp-muted hover:mp-text hover:mp-surface-2 cursor-pointer disabled:opacity-50"
+              title="Refresh traders"
+              aria-label="Refresh traders"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingTraders ? 'animate-spin' : ''}`} />
+            </button>
+          </div>
         </div>
-        {traders.filter((t) => !blockedSet.has(t.ownerId)).length === 0 ? (
+        {loadingTraders && traders.length === 0 ? (
           <div className="mp-surface border mp-border rounded-2xl p-8 text-center text-xs mp-muted">
-            No public profiles found yet. Share your @username so friends can connect with you!
+            Loading traders…
+          </div>
+        ) : traders.filter((t) => !blockedSet.has(t.ownerId)).length === 0 ? (
+          <div className="mp-surface border mp-border rounded-2xl p-8 text-center text-xs mp-muted">
+            No {isAdmin ? '' : 'public '}profiles found yet. Share your @username so friends can connect with you!
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">

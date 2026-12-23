@@ -269,17 +269,146 @@ export async function saveCommunityProfileAtomic(params: {
   });
 
   const saved = await getDoc(profileRef);
-  return saved.data() as CommunityProfile;
+  const savedProfile = saved.data() as CommunityProfile;
+
+  // Keep owner-only live directory synced immediately so new/updated accounts appear right away
+  try {
+    const known = userDirectoryProfileCache.get(params.uid);
+    userDirectoryProfileCache.set(params.uid, {
+      hasCommunityProfile: true,
+      username: savedProfile.username,
+      communityVisibility: savedProfile.visibility,
+      email: known?.email,
+      displayName: savedProfile.displayName,
+      photoURL: known?.photoURL,
+    });
+    if (known?.email !== undefined) {
+      await setDoc(
+        doc(db, 'userDirectory', params.uid),
+        clean({
+          uid: params.uid,
+          displayName: (savedProfile.displayName || 'Trader').slice(0, 120),
+          email: (known.email || '').slice(0, 200),
+          photoURL: known.photoURL ? known.photoURL.slice(0, 500) : undefined,
+          username: savedProfile.username.slice(0, 40),
+          hasCommunityProfile: true,
+          communityVisibility: savedProfile.visibility,
+          lastView: 'community',
+          lastSeenAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        }),
+        { merge: true }
+      );
+    }
+  } catch {
+    // Non-fatal if offline or missing email in cache
+  }
+
+  return savedProfile;
+}
+
+export interface UserDirectoryEntry {
+  uid: string;
+  displayName: string;
+  email: string;
+  photoURL?: string;
+  username?: string;
+  hasCommunityProfile: boolean;
+  communityVisibility?: ProfileVisibility;
+  lastView?: string;
+  lastSeenAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface UsernameReservation {
+  ownerId: string;
+  username: string;
+  usernameLower: string;
+  createdAt?: unknown;
 }
 
 const lastActivityTouchMs = new Map<string, number>();
+const lastDirectoryBeatMs = new Map<string, number>();
+const userDirectoryProfileCache = new Map<
+  string,
+  {
+    hasCommunityProfile: boolean;
+    username?: string;
+    communityVisibility?: ProfileVisibility;
+    email?: string;
+    displayName?: string;
+    photoURL?: string;
+  }
+>();
 
-/** Quietly records Community activity at most once every 5 minutes per browser session. */
+/**
+ * Quietly updates owner-only live presence record in /userDirectory/{uid}.
+ * Readable ONLY by the user themselves and verified macreygichiri08@gmail.com.
+ */
+export async function upsertUserDirectoryHeartbeat(params: {
+  uid: string;
+  displayName: string;
+  email: string;
+  photoURL?: string | null;
+  lastView?: string;
+  force?: boolean;
+}): Promise<void> {
+  if (!params.uid || !params.email) return;
+  const now = Date.now();
+  const prev = lastDirectoryBeatMs.get(params.uid) || 0;
+  if (!params.force && now - prev < 2 * 60 * 1000) return;
+  lastDirectoryBeatMs.set(params.uid, now);
+
+  try {
+    let cached = userDirectoryProfileCache.get(params.uid);
+    if (!cached) {
+      const profSnap = await getDoc(doc(db, 'communityProfiles', params.uid)).catch(() => null);
+      if (profSnap?.exists()) {
+        const pd = profSnap.data() as CommunityProfile;
+        cached = {
+          hasCommunityProfile: true,
+          username: pd.username,
+          communityVisibility: pd.visibility,
+        };
+      } else {
+        cached = { hasCommunityProfile: false };
+      }
+    }
+    cached = {
+      ...cached,
+      email: params.email,
+      displayName: params.displayName || cached.displayName || 'Trader',
+      photoURL: params.photoURL || cached.photoURL,
+    };
+    userDirectoryProfileCache.set(params.uid, cached);
+
+    await setDoc(
+      doc(db, 'userDirectory', params.uid),
+      clean({
+        uid: params.uid,
+        displayName: (params.displayName || 'Trader').slice(0, 120),
+        email: params.email.slice(0, 200),
+        photoURL: params.photoURL ? params.photoURL.slice(0, 500) : undefined,
+        username: cached.username ? cached.username.slice(0, 40) : undefined,
+        hasCommunityProfile: cached.hasCommunityProfile,
+        communityVisibility: cached.communityVisibility,
+        lastView: params.lastView ? params.lastView.slice(0, 40) : undefined,
+        lastSeenAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }),
+      { merge: true }
+    );
+  } catch {
+    // Non-fatal if offline or rules not yet active
+  }
+}
+
+/** Quietly records Community activity at most once every 3 minutes per browser session. */
 export async function touchCommunityActivity(uid: string): Promise<void> {
   if (!uid) return;
   const now = Date.now();
   const prev = lastActivityTouchMs.get(uid) || 0;
-  if (now - prev < 5 * 60 * 1000) return;
+  if (now - prev < 3 * 60 * 1000) return;
   lastActivityTouchMs.set(uid, now);
   try {
     await updateDoc(doc(db, 'communityProfiles', uid), {
@@ -315,51 +444,95 @@ export function subscribeMyProfile(
   );
 }
 
-/** Exact case-insensitive username lookup via /usernames/{lower}. */
-export async function findTraderByExactUsername(raw: string): Promise<CommunityProfile | null> {
-  const lower = raw.trim().replace(/^@/, '').toLowerCase();
-  if (!lower || !/^[a-z0-9_]{3,30}$/.test(lower)) return null;
-  const resSnap = await getDoc(doc(db, 'usernames', lower));
-  if (!resSnap.exists()) return null;
-  const resData = resSnap.data() as { ownerId?: string; username?: string };
-  const ownerId = String(resData.ownerId || '');
-  if (!ownerId) return null;
-  const profile = await getCommunityProfile(ownerId);
-  if (profile) return profile;
-  // Account exists with a private profile — return minimal non-PII shell so user can send a friend request
-  const displayHandle = String(resData.username || lower);
-  return {
-    ownerId,
-    username: displayHandle,
-    usernameLower: lower,
-    displayName: displayHandle,
-    bio: 'Private profile — send a friend request to connect.',
-    favoriteInstruments: [],
-    tradingInterests: [],
-    tradingStyle: 'Private Trader',
-    visibility: 'private',
-    followersCount: 0,
-    followingCount: 0,
-    friendsCount: 0,
-    postsCount: 0,
-  };
+/** Builds normalized handle variants so spaces, dots, dashes, and underscores all resolve. */
+function buildUsernameCandidates(raw: string): string[] {
+  const base = raw.trim().replace(/^@+/, '').toLowerCase();
+  if (!base) return [];
+  const underscored = base.replace(/[\s.\-]+/g, '_').replace(/_+/g, '_').replace(/^_+|_+$/g, '');
+  const compact = base.replace(/[\s._\-]+/g, '');
+  const unique = new Set<string>();
+  for (const c of [base, underscored, compact]) {
+    if (/^[a-z0-9_]{3,30}$/.test(c)) unique.add(c);
+  }
+  return Array.from(unique);
 }
 
-export async function listPublicTraders(maxCount = 80): Promise<CommunityProfile[]> {
+/** Exact case-insensitive (plus punctuation-normalized) username lookup via /usernames/{lower}. */
+export async function findTraderByExactUsername(raw: string): Promise<CommunityProfile | null> {
+  const candidates = buildUsernameCandidates(raw);
+  if (candidates.length === 0) return null;
+
+  for (const lower of candidates) {
+    let resSnap;
+    try {
+      resSnap = await getDoc(doc(db, 'usernames', lower));
+    } catch {
+      continue;
+    }
+    if (!resSnap.exists()) continue;
+    const resData = resSnap.data() as { ownerId?: string; username?: string };
+    const ownerId = String(resData.ownerId || '');
+    if (!ownerId) continue;
+    const profile = await getCommunityProfile(ownerId);
+    if (profile) return profile;
+    // Account exists with a private profile — return minimal non-PII shell so user can send a friend request
+    const displayHandle = String(resData.username || lower);
+    return {
+      ownerId,
+      username: displayHandle,
+      usernameLower: lower,
+      displayName: displayHandle,
+      bio: 'Private profile — send a friend request to connect.',
+      favoriteInstruments: [],
+      tradingInterests: [],
+      tradingStyle: 'Private Trader',
+      visibility: 'private',
+      followersCount: 0,
+      followingCount: 0,
+      friendsCount: 0,
+      postsCount: 0,
+    };
+  }
+  return null;
+}
+
+export async function listPublicTraders(maxCount = 200): Promise<CommunityProfile[]> {
   const q = query(
     collection(db, 'communityProfiles'),
     where('visibility', '==', 'public'),
     limit(maxCount)
   );
   const snap = await getDocs(q);
-  return snap.docs.map((d) => d.data() as CommunityProfile);
+  const list = snap.docs.map((d) => d.data() as CommunityProfile);
+  list.sort((a, b) => {
+    const aMs = toMs(a.lastActiveAt || a.updatedAt || a.createdAt);
+    const bMs = toMs(b.lastActiveAt || b.updatedAt || b.createdAt);
+    return bMs - aMs;
+  });
+  return list;
+}
+
+/**
+ * Loads the searchable trader pool:
+ * - Developer (isAdmin=true): ALL community profiles (public + private)
+ * - Regular users: ALL public community profiles
+ */
+export async function listSearchableTraders(options?: {
+  isAdmin?: boolean;
+  maxCount?: number;
+}): Promise<CommunityProfile[]> {
+  const maxCount = options?.maxCount ?? 250;
+  if (options?.isAdmin) {
+    return listAllCommunityProfilesForAdmin(maxCount);
+  }
+  return listPublicTraders(maxCount);
 }
 
 /**
  * Developer/owner-only query returning ALL community profiles (both public and private).
  * Firestore security rules enforce isAdmin() strictly for verified macreygichiri08@gmail.com.
  */
-export async function listAllCommunityProfilesForAdmin(maxCount = 200): Promise<CommunityProfile[]> {
+export async function listAllCommunityProfilesForAdmin(maxCount = 250): Promise<CommunityProfile[]> {
   const q = query(collection(db, 'communityProfiles'), limit(maxCount));
   const snap = await getDocs(q);
   const list = snap.docs.map((d) => d.data() as CommunityProfile);
@@ -369,6 +542,69 @@ export async function listAllCommunityProfilesForAdmin(maxCount = 200): Promise<
     return bMs - aMs;
   });
   return list;
+}
+
+/** Real-time developer-only listener for ALL community profiles (public + private). */
+export function subscribeAllCommunityProfilesForAdmin(
+  cb: (profiles: CommunityProfile[]) => void,
+  onError?: (err: Error) => void,
+  maxCount = 250
+): Unsubscribe {
+  const q = query(collection(db, 'communityProfiles'), limit(maxCount));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs.map((d) => d.data() as CommunityProfile);
+      list.sort((a, b) => {
+        const aMs = toMs(a.lastActiveAt || a.updatedAt || a.createdAt);
+        const bMs = toMs(b.lastActiveAt || b.updatedAt || b.createdAt);
+        return bMs - aMs;
+      });
+      cb(list);
+    },
+    (err) => {
+      console.warn('Admin communityProfiles listener error:', err);
+      onError?.(err instanceof Error ? err : new Error(String(err)));
+    }
+  );
+}
+
+/** Real-time developer-only listener for ALL signed-in TradeMind accounts in /userDirectory. */
+export function subscribeUserDirectoryForAdmin(
+  cb: (entries: UserDirectoryEntry[]) => void,
+  onError?: (err: Error) => void,
+  maxCount = 250
+): Unsubscribe {
+  const q = query(collection(db, 'userDirectory'), limit(maxCount));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs.map((d) => d.data() as UserDirectoryEntry);
+      list.sort((a, b) => toMs(b.lastSeenAt || b.updatedAt) - toMs(a.lastSeenAt || a.updatedAt));
+      cb(list);
+    },
+    (err) => {
+      console.warn('Admin userDirectory listener error:', err);
+      onError?.(err instanceof Error ? err : new Error(String(err)));
+    }
+  );
+}
+
+/** Real-time developer-only listener for ALL reserved @usernames (catches orphaned/private handles). */
+export function subscribeAllUsernamesForAdmin(
+  cb: (entries: UsernameReservation[]) => void,
+  onError?: (err: Error) => void,
+  maxCount = 250
+): Unsubscribe {
+  const q = query(collection(db, 'usernames'), limit(maxCount));
+  return onSnapshot(
+    q,
+    (snap) => cb(snap.docs.map((d) => d.data() as UsernameReservation)),
+    (err) => {
+      console.warn('Admin usernames listener error:', err);
+      onError?.(err instanceof Error ? err : new Error(String(err)));
+    }
+  );
 }
 
 /** Developer/owner-only helper to remove a community profile and release its @username reservation. */
@@ -387,13 +623,16 @@ export async function deleteCommunityProfileForAdmin(
 }
 
 /**
- * Typo-tolerant smart search across public traders plus exact case-insensitive Firestore lookup.
- * Automatically detects spelling errors and returns closest suggestions ("Did you mean @...?").
+ * Typo-tolerant smart search across searchable traders plus normalized Firestore /usernames lookup.
+ * - Automatically detects spelling errors and returns closest suggestions ("Did you mean @...?").
+ * - Refreshes from Firestore if the cached pool is empty so new accounts show up reliably.
+ * - When called by the developer (isAdmin=true), searches BOTH public and private profiles.
  */
 export async function smartSearchTraders(
   rawQuery: string,
   publicPool: CommunityProfile[],
-  myUid: string
+  myUid: string,
+  options?: { isAdmin?: boolean; includeSelf?: boolean }
 ): Promise<SmartSearchOutcome<CommunityProfile>> {
   const qClean = rawQuery.trim().replace(/^@+/, '');
   const qLower = qClean.toLowerCase();
@@ -407,38 +646,47 @@ export async function smartSearchTraders(
     };
   }
 
-  const candidateMap = new Map<string, CommunityProfile>();
-  for (const t of publicPool) {
-    if (t.ownerId !== myUid) candidateMap.set(t.ownerId, t);
+  let pool = publicPool;
+  if (pool.length === 0) {
+    pool = await listSearchableTraders({ isAdmin: options?.isAdmin, maxCount: 250 });
   }
 
-  // Exact handle lookup hits /usernames/{lower} so unlisted or private profiles can still be found
-  if (/^[a-z0-9_]{3,30}$/.test(qLower)) {
-    try {
-      const exact = await findTraderByExactUsername(qClean);
-      if (exact && exact.ownerId !== myUid) {
-        candidateMap.set(exact.ownerId, exact);
-      }
-    } catch {
-      // ignore transient lookup error
+  const candidateMap = new Map<string, CommunityProfile>();
+  for (const t of pool) {
+    if (!options?.includeSelf && t.ownerId === myUid) continue;
+    candidateMap.set(t.ownerId, t);
+  }
+
+  // Exact + punctuation-normalized lookup hits /usernames/{lower} so private/unlisted accounts are found
+  if (buildUsernameCandidates(qClean).length > 0) {
+    const exact = await findTraderByExactUsername(qClean);
+    if (exact && (options?.includeSelf || exact.ownerId !== myUid)) {
+      candidateMap.set(exact.ownerId, exact);
     }
   }
 
   return smartFuzzySearch(
     qClean,
     Array.from(candidateMap.values()),
-    (t) => [t.username, t.displayName, t.tradingStyle, ...(t.favoriteInstruments || [])],
-    6
+    (t) => [
+      t.username,
+      t.usernameLower,
+      t.displayName,
+      t.tradingStyle,
+      ...(t.favoriteInstruments || []),
+    ],
+    8
   );
 }
 
-/** Searches cached public traders with exact Firestore lookup and typo-tolerant fallback. */
+/** Searches cached traders with normalized Firestore lookup and typo-tolerant fallback. */
 export async function searchTradersByUsername(
   rawQuery: string,
   publicPool: CommunityProfile[],
-  myUid: string
+  myUid: string,
+  options?: { isAdmin?: boolean; includeSelf?: boolean }
 ): Promise<CommunityProfile[]> {
-  const res = await smartSearchTraders(rawQuery, publicPool, myUid);
+  const res = await smartSearchTraders(rawQuery, publicPool, myUid, options);
   return res.all.map((entry) => entry.item);
 }
 

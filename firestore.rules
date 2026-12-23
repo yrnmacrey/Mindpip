@@ -666,6 +666,27 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidUserDirectoryEntry(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'email', 'hasCommunityProfile', 'lastSeenAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'email', 'photoURL', 'username',
+          'hasCommunityProfile', 'communityVisibility', 'lastView',
+          'lastSeenAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() <= 120
+        && data.email is string && data.email.size() <= 200
+        && optStr(data, 'photoURL', 500)
+        && optStr(data, 'username', 40)
+        && data.hasCommunityProfile is bool
+        && (!('communityVisibility' in data) || data.communityVisibility in ['public', 'private'])
+        && optStr(data, 'lastView', 40)
+        && data.lastSeenAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidCommunityProfile(data, userId) {
       return data.keys().hasAll([
           'ownerId', 'username', 'usernameLower', 'displayName', 'bio',
@@ -895,10 +916,21 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    // ─── Owner-only Live User Directory & Presence ─────────────────────────
+    match /userDirectory/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isOwner(userId) && isValidId(userId)
+        && isValidUserDirectoryEntry(incoming(), userId)
+        && incoming().lastSeenAt == request.time
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
     // ─── TradeMind Community Collections ───────────────────────────────────
     match /usernames/{usernameLower} {
       allow get: if isVerified() && isValidId(usernameLower);
-      allow list: if isVerified() && existing().ownerId == request.auth.uid;
+      allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
       allow create: if isVerified() && isValidId(usernameLower)
         && usernameLower == usernameLower.lower()
         && isValidUsernameReservation(incoming(), usernameLower)
