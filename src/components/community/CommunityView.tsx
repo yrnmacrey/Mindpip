@@ -4,11 +4,14 @@ import {
   Compass,
   Hash,
   MessageCircle,
+  RefreshCw,
   Search,
+  Shield,
   UserCheck,
   Users,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
+import { DEVELOPER_EMAIL } from '../../types/mindpip';
 import type {
   BlockEdge,
   CommunityGroup,
@@ -37,6 +40,7 @@ import {
   subscribePublicPosts,
   subscribeSavedPosts,
   subscribeTradingSessions,
+  touchCommunityActivity,
 } from '../../lib/communityService';
 import { ProfileEditorPanel } from './ProfilePanel';
 import { HomeFeedTab } from './HomeFeedTab';
@@ -45,6 +49,7 @@ import { MessagesTab } from './MessagesTab';
 import { TradingSessionsTab } from './TradingSessionsTab';
 import { CommunitiesTab } from './CommunitiesTab';
 import { NotificationsDrawer } from './NotificationsDrawer';
+import { AdminActiveUsersPanel } from './AdminActiveUsersPanel';
 import { TraderAvatar } from './CommunityShared';
 
 const RAIL_ITEMS: Array<{ id: CommunityTab; label: string; icon: typeof MessageCircle }> = [
@@ -53,15 +58,23 @@ const RAIL_ITEMS: Array<{ id: CommunityTab; label: string; icon: typeof MessageC
   { id: 'communities', label: 'Groups', icon: Hash },
   { id: 'sessions', label: 'Sessions', icon: Users },
   { id: 'friends', label: 'Friends', icon: UserCheck },
-  { id: 'explore', label: 'Search', icon: Search },
+  { id: 'explore', label: 'Discover', icon: Search },
 ];
 
 export function CommunityView() {
-  const { user } = useApp();
+  const { user, isDeveloper } = useApp();
   const uid = user?.uid || '';
+  const strictOwnerVerified = Boolean(
+    isDeveloper &&
+      user &&
+      user.emailVerified &&
+      (user.email || '').trim().toLowerCase() === DEVELOPER_EMAIL.toLowerCase()
+  );
 
   const [profile, setProfile] = useState<CommunityProfile | null | undefined>(undefined);
-  // Default directly to WhatsApp-style Chats view with live @username search
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [retryKey, setRetryKey] = useState(0);
+  // Default directly to simple WhatsApp-style Chats view with smart @username search
   const [activeTab, setActiveTab] = useState<CommunityTab>('messages');
   const [showNotifs, setShowNotifs] = useState(false);
   const [viewedTrader, setViewedTrader] = useState<CommunityProfile | null>(null);
@@ -80,10 +93,63 @@ export function CommunityView() {
   const [communities, setCommunities] = useState<CommunityGroup[]>([]);
   const [notifications, setNotifications] = useState<CommunityNotification[]>([]);
 
+  // Step 1: Load ONLY the user's profile first so Community opens fast and never hangs silently.
   useEffect(() => {
     if (!uid) return;
+    let active = true;
+    setLoadError(null);
+    setProfile(undefined);
+
+    const timeoutId = window.setTimeout(() => {
+      if (active) {
+        setLoadError('Connection is taking longer than expected. Please check your network and retry.');
+      }
+    }, 6500);
+
+    // Fast one-shot read to avoid waiting on initial listener handshake
+    getCommunityProfile(uid)
+      .then((found) => {
+        if (!active) return;
+        window.clearTimeout(timeoutId);
+        setProfile(found);
+      })
+      .catch(() => {
+        // Let onSnapshot error handler decide final error if needed
+      });
+
+    const unsubProfile = subscribeMyProfile(
+      uid,
+      (p) => {
+        if (!active) return;
+        window.clearTimeout(timeoutId);
+        setLoadError(null);
+        setProfile(p);
+      },
+      (err) => {
+        if (!active) return;
+        window.clearTimeout(timeoutId);
+        setLoadError(
+          err.message.toLowerCase().includes('permission')
+            ? 'Please verify your email address and sign in again to open Community.'
+            : 'Could not connect to TradeMind Community right now.'
+        );
+      }
+    );
+
+    return () => {
+      active = false;
+      window.clearTimeout(timeoutId);
+      unsubProfile();
+    };
+  }, [uid, retryKey]);
+
+  const hasProfile = Boolean(profile?.ownerId);
+
+  // Step 2: Only attach live social listeners AFTER the user has a profile (dramatically faster startup).
+  useEffect(() => {
+    if (!uid || !hasProfile) return;
+    void touchCommunityActivity(uid);
     const unsubs = [
-      subscribeMyProfile(uid, setProfile),
       subscribePublicPosts(setPosts),
       subscribeFollowing(uid, setFollowing),
       subscribeFriendships(uid, setFriendships),
@@ -99,7 +165,7 @@ export function CommunityView() {
       subscribeNotifications(uid, setNotifications),
     ];
     return () => unsubs.forEach((u) => u());
-  }, [uid]);
+  }, [uid, hasProfile]);
 
   const unreadNotifCount = useMemo(
     () => notifications.filter((n) => !n.read).length,
@@ -143,8 +209,36 @@ export function CommunityView() {
 
   if (profile === undefined) {
     return (
-      <div className="h-full flex items-center justify-center p-6 text-sm font-book italic mp-muted">
-        Opening TradeMind Community…
+      <div className="h-full flex flex-col items-center justify-center p-6 text-center gap-3 mp-bg">
+        {loadError ? (
+          <>
+            <p className="text-sm font-medium mp-text max-w-sm">{loadError}</p>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setRetryKey((k) => k + 1)}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full mp-green-bg mp-green-border border text-xs font-semibold cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" /> Retry
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setLoadError(null);
+                  setProfile(null);
+                }}
+                className="px-4 py-2 rounded-full mp-surface border mp-border text-xs mp-muted hover:mp-text cursor-pointer"
+              >
+                Set up handle
+              </button>
+            </div>
+          </>
+        ) : (
+          <div className="flex flex-col items-center gap-3">
+            <div className="w-6 h-6 rounded-full border-2 border-emerald-500/30 border-t-emerald-500 animate-spin" />
+            <p className="text-xs mp-muted">Loading Community…</p>
+          </div>
+        )}
       </div>
     );
   }
@@ -165,8 +259,8 @@ export function CommunityView() {
 
   return (
     <div className="h-full flex flex-col md:flex-row min-h-0 mp-bg overflow-hidden">
-      {/* ─── WhatsApp-style slim icon rail (Desktop left / Mobile top) ─── */}
-      <aside className="md:w-[60px] mp-wa-header border-b md:border-b-0 md:border-r mp-border-subtle flex md:flex-col items-center justify-between px-2 py-1.5 md:py-3 shrink-0">
+      {/* ─── Clean labeled navigation rail (Desktop left / Mobile top) ─── */}
+      <aside className="md:w-[70px] mp-wa-header border-b md:border-b-0 md:border-r mp-border-subtle flex md:flex-col items-center justify-between px-1.5 py-1.5 md:py-2.5 shrink-0 z-20">
         <nav className="flex md:flex-col items-center gap-1 overflow-x-auto md:overflow-visible">
           {RAIL_ITEMS.map((item) => {
             const Icon = item.icon;
@@ -184,16 +278,19 @@ export function CommunityView() {
                 onClick={() => setActiveTab(item.id)}
                 title={item.label}
                 aria-label={item.label}
-                className={`relative w-10 h-10 rounded-full flex items-center justify-center cursor-pointer transition-colors shrink-0 ${
+                className={`relative px-2 py-1.5 md:w-[56px] rounded-xl flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors shrink-0 ${
                   active
                     ? 'mp-green-bg mp-green'
                     : 'mp-muted hover:mp-text hover:bg-black/5 dark:hover:bg-white/5'
                 }`}
               >
-                <Icon className="w-5 h-5" />
+                <Icon className="w-[18px] h-[18px]" />
+                <span className="text-[9.5px] font-medium leading-none whitespace-nowrap">
+                  {item.label}
+                </span>
                 {badge > 0 && (
                   <span
-                    className="absolute top-0.5 right-0.5 min-w-[16px] h-4 px-1 rounded-full text-[10px] font-bold text-white flex items-center justify-center tabular-nums"
+                    className="absolute top-0.5 right-1 min-w-[15px] h-[15px] px-1 rounded-full text-[9px] font-mono font-bold text-white flex items-center justify-center tabular-nums"
                     style={{ backgroundColor: 'var(--mp-green)' }}
                   >
                     {badge > 9 ? '9+' : badge}
@@ -202,19 +299,38 @@ export function CommunityView() {
               </button>
             );
           })}
+
+          {strictOwnerVerified && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('admin_users')}
+              title="Active Users (Owner only)"
+              aria-label="Active Users"
+              className={`relative px-2 py-1.5 md:w-[56px] rounded-xl flex flex-col items-center justify-center gap-0.5 cursor-pointer transition-colors shrink-0 ${
+                activeTab === 'admin_users'
+                  ? 'mp-green-bg mp-green'
+                  : 'mp-muted hover:mp-text hover:bg-black/5 dark:hover:bg-white/5'
+              }`}
+            >
+              <Shield className="w-[18px] h-[18px]" />
+              <span className="text-[9.5px] font-medium leading-none whitespace-nowrap">
+                Users
+              </span>
+            </button>
+          )}
         </nav>
 
-        <div className="flex md:flex-col items-center gap-1.5 shrink-0 pl-1 md:pl-0">
+        <div className="flex md:flex-col items-center gap-1.5 shrink-0 pl-1 md:pl-0 md:pt-2 md:border-t mp-border-subtle">
           <button
             type="button"
             onClick={() => setShowNotifs(true)}
-            className="relative w-10 h-10 rounded-full flex items-center justify-center mp-muted hover:mp-text hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer"
+            className="relative w-9 h-9 rounded-xl flex items-center justify-center mp-muted hover:mp-text hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer transition-colors"
             aria-label="Notifications"
             title="Notifications"
           >
-            <Bell className="w-5 h-5" />
+            <Bell className="w-[18px] h-[18px]" />
             {unreadNotifCount > 0 && (
-              <span className="absolute top-0.5 right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
+              <span className="absolute top-0.5 right-0.5 min-w-[15px] h-[15px] px-1 rounded-full bg-rose-600 text-white text-[9px] font-mono font-bold flex items-center justify-center tabular-nums">
                 {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
               </span>
             )}
@@ -240,7 +356,7 @@ export function CommunityView() {
       </aside>
 
       {/* ─── Main Community Workspace ─── */}
-      <div className="flex-1 min-w-0 min-h-0 overflow-hidden">
+      <div key={activeTab} className="flex-1 min-w-0 min-h-0 overflow-hidden mp-view-enter">
         {activeTab === 'messages' && (
           <MessagesTab
             myProfile={profile}
@@ -258,6 +374,7 @@ export function CommunityView() {
             }}
             onViewProfile={setViewedTrader}
             onOpenUpdates={() => setActiveTab('feed')}
+            onOpenSessions={() => setActiveTab('sessions')}
           />
         )}
 
@@ -337,6 +454,15 @@ export function CommunityView() {
                 setActiveTab('messages');
               }}
               onCancel={() => setActiveTab('messages')}
+            />
+          </div>
+        )}
+
+        {activeTab === 'admin_users' && strictOwnerVerified && (
+          <div className="h-full overflow-y-auto">
+            <AdminActiveUsersPanel
+              compact
+              onSelectTrader={(trader) => setViewedTrader(trader)}
             />
           </div>
         )}

@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import {
   Camera,
   Check,
+  ChevronDown,
+  ChevronUp,
   Globe,
   Lock,
   Save,
@@ -54,6 +56,7 @@ export function ProfileEditorPanel({
   const [availabilityMsg, setAvailabilityMsg] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showMore, setShowMore] = useState(!onboarding);
 
   useEffect(() => {
     const cleaned = username.trim().replace(/^@/, '');
@@ -161,63 +164,18 @@ export function ProfileEditorPanel({
 
   return (
     <form onSubmit={handleSubmit} className="max-w-2xl mx-auto space-y-6 p-4 md:p-6">
-      <div className="space-y-1.5">
+      <div className="space-y-1">
         <h2 className="text-xl font-semibold tracking-tight">
-          {onboarding ? 'Create your TradeMind Community profile' : 'Edit community profile'}
+          {onboarding ? 'Set up your handle' : 'Edit community profile'}
         </h2>
         <p className="text-xs mp-muted leading-relaxed">
-          Your private journal entries, psychology check-ins, account numbers, and email are never exposed on your public profile.
+          {onboarding
+            ? 'Pick a unique @username to start chatting. Everything else is optional and can be added later.'
+            : 'Your private journal, psychology notes, account details, and email are never shared publicly.'}
         </p>
       </div>
 
-      {/* Avatar row */}
-      <div className="mp-surface border mp-border rounded-2xl p-4 flex flex-wrap items-center gap-4">
-        <TraderAvatar
-          displayName={displayName || username || 'Trader'}
-          avatarUrl={avatarUrl}
-          preset={avatarPreset}
-          size="xl"
-        />
-        <div className="space-y-2 flex-1 min-w-[200px]">
-          <div className="flex flex-wrap items-center gap-2">
-            <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border mp-border mp-surface-2 text-xs font-medium cursor-pointer hover:mp-text mp-muted">
-              <Camera className="w-3.5 h-3.5" />
-              <span>Upload photo</span>
-              <input
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={(e) => handleAvatarUpload(e.target.files?.[0])}
-              />
-            </label>
-            {avatarUrl && (
-              <button
-                type="button"
-                onClick={() => setAvatarUrl(undefined)}
-                className="px-2.5 py-1.5 rounded-xl border mp-border text-xs mp-muted hover:mp-text cursor-pointer"
-              >
-                Remove
-              </button>
-            )}
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="text-[11px] mp-faint mr-1">Color badge:</span>
-            {AVATAR_PRESETS.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => setAvatarPreset(p.id)}
-                className={`w-5 h-5 rounded-full ${p.bg} cursor-pointer transition-transform ${
-                  avatarPreset === p.id ? 'ring-2 ring-offset-2 ring-emerald-500 scale-110' : 'opacity-70'
-                }`}
-                aria-label={p.label}
-              />
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Identity */}
+      {/* Identity (Primary fast-start fields) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div className="space-y-1.5">
           <label className="block text-xs font-medium mp-text">
@@ -264,38 +222,99 @@ export function ProfileEditorPanel({
         </div>
       </div>
 
-      {/* Bio */}
-      <div className="space-y-1.5">
-        <label className="block text-xs font-medium mp-text">Short bio</label>
-        <textarea
-          rows={3}
-          maxLength={500}
-          value={bio}
-          onChange={(e) => setBio(e.target.value)}
-          placeholder="What markets do you focus on, and what trading principles guide your process?"
-          className="w-full px-3 py-2 rounded-xl border mp-border mp-surface-2 text-xs mp-text resize-none focus:outline-none"
-        />
-      </div>
+      {/* Optional profile details toggle during onboarding */}
+      {onboarding && (
+        <button
+          type="button"
+          onClick={() => setShowMore((v) => !v)}
+          className="inline-flex items-center gap-1.5 text-xs font-medium mp-muted hover:mp-text cursor-pointer"
+        >
+          {showMore ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+          <span>{showMore ? 'Hide optional details' : 'Customize photo, bio & trading style (optional)'}</span>
+        </button>
+      )}
 
-      {/* Style & Privacy */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div className="space-y-1.5">
-          <label className="block text-xs font-medium mp-text">Trading style</label>
-          <select
-            value={tradingStyle}
-            onChange={(e) => setTradingStyle(e.target.value)}
-            className="w-full px-3 py-2 rounded-xl border mp-border mp-surface-2 text-xs mp-text focus:outline-none"
-          >
-            {TRADING_STYLES.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
-        </div>
+      {showMore && (
+        <div className="space-y-5">
+          {/* Avatar row */}
+          <div className="mp-surface border mp-border rounded-2xl p-4 flex flex-wrap items-center gap-4">
+            <TraderAvatar
+              displayName={displayName || username || 'Trader'}
+              avatarUrl={avatarUrl}
+              preset={avatarPreset}
+              size="xl"
+            />
+            <div className="space-y-2 flex-1 min-w-[200px]">
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border mp-border mp-surface-2 text-xs font-medium cursor-pointer hover:mp-text mp-muted">
+                  <Camera className="w-3.5 h-3.5" />
+                  <span>Upload photo</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => handleAvatarUpload(e.target.files?.[0])}
+                  />
+                </label>
+                {avatarUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setAvatarUrl(undefined)}
+                    className="px-2.5 py-1.5 rounded-xl border mp-border text-xs mp-muted hover:mp-text cursor-pointer"
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11px] mp-faint mr-1">Color badge:</span>
+                {AVATAR_PRESETS.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => setAvatarPreset(p.id)}
+                    className={`w-5 h-5 rounded-full ${p.bg} cursor-pointer transition-transform ${
+                      avatarPreset === p.id ? 'ring-2 ring-offset-2 ring-emerald-500 scale-110' : 'opacity-70'
+                    }`}
+                    aria-label={p.label}
+                  />
+                ))}
+              </div>
+            </div>
+          </div>
 
-        <div className="space-y-1.5">
-          <label className="block text-xs font-medium mp-text">Profile visibility</label>
+          {/* Bio */}
+          <div className="space-y-1.5">
+            <label className="block text-xs font-medium mp-text">Short bio</label>
+            <textarea
+              rows={3}
+              maxLength={500}
+              value={bio}
+              onChange={(e) => setBio(e.target.value)}
+              placeholder="What markets do you focus on, and what trading principles guide your process?"
+              className="w-full px-3 py-2 rounded-xl border mp-border mp-surface-2 text-xs mp-text resize-none focus:outline-none"
+            />
+          </div>
+
+          {/* Style & Privacy */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium mp-text">Trading style</label>
+              <select
+                value={tradingStyle}
+                onChange={(e) => setTradingStyle(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border mp-border mp-surface-2 text-xs mp-text focus:outline-none"
+              >
+                {TRADING_STYLES.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-xs font-medium mp-text">Profile visibility</label>
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
@@ -392,6 +411,8 @@ export function ProfileEditorPanel({
           className="w-full px-3 py-2 rounded-xl border mp-border mp-surface-2 text-xs mp-text focus:outline-none"
         />
       </div>
+        </div>
+      )}
 
       <div className="rounded-xl border mp-border mp-surface-2 px-3 py-2.5 flex items-start gap-2.5 text-[11px] mp-muted">
         <ShieldCheck className="w-4 h-4 mp-green shrink-0 mt-0.5" />

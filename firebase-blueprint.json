@@ -457,7 +457,7 @@
     },
     "/communityProfiles/{userId}": {
       "schema": "object",
-      "description": "Public or private social trading profile (no email or private journal data)."
+      "description": "Public or private social trading profile (no email or private journal data). Includes optional lastActiveAt timestamp; full public+private listing restricted strictly to verified owner/developer admin."
     },
     "/communityPosts/{postId}": {
       "schema": "object",

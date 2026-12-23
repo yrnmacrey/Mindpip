@@ -36,6 +36,41 @@ import { makeId } from '../../lib/firebase';
 import { ScreenshotLightbox, type LightboxItem } from '../ScreenshotLightbox';
 import { PostCard, PostComposer } from './HomeFeedTab';
 
+function getGroupMsgMillis(ts: unknown): number {
+  if (!ts) return 0;
+  if (typeof ts === 'number') return ts;
+  if (typeof ts === 'string') return Date.parse(ts) || 0;
+  if (typeof ts === 'object' && 'toMillis' in (ts as Record<string, unknown>)) {
+    return (ts as { toMillis: () => number }).toMillis();
+  }
+  return 0;
+}
+
+function getGroupDayKey(ms: number): string {
+  if (!ms) return '';
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+}
+
+function formatGroupDateDivider(ms: number): string {
+  if (!ms) return '';
+  const target = new Date(ms);
+  const now = new Date();
+  const todayKey = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}`;
+  const yest = new Date(now);
+  yest.setDate(now.getDate() - 1);
+  const yestKey = `${yest.getFullYear()}-${yest.getMonth()}-${yest.getDate()}`;
+  const key = `${target.getFullYear()}-${target.getMonth()}-${target.getDate()}`;
+  if (key === todayKey) return 'Today';
+  if (key === yestKey) return 'Yesterday';
+  return target.toLocaleDateString(undefined, {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: target.getFullYear() !== now.getFullYear() ? 'numeric' : undefined,
+  });
+}
+
 export function CommunitiesTab({
   profile,
   communities,
@@ -362,38 +397,57 @@ export function CommunitiesTab({
 
             {subTab === 'chat' && (
               <div className="flex-1 flex flex-col min-h-0">
-                <div className="flex-1 overflow-y-auto mp-wa-canvas px-3 sm:px-6 lg:px-10 py-4 space-y-1.5">
+                <div className="flex-1 overflow-y-auto mp-wa-canvas px-4 sm:px-6 lg:px-12 py-4">
                   {chatMsgs.length === 0 ? (
                     <div className="text-center py-8">
-                      <span className="inline-block px-3 py-1 rounded-lg mp-surface text-xs mp-muted mp-shadow-sm">
+                      <span className="inline-block px-3.5 py-1.5 rounded-lg mp-wa-date-chip text-xs mp-muted">
                         Start the group conversation below.
                       </span>
                     </div>
                   ) : (
-                    chatMsgs.map((m) => {
+                    chatMsgs.map((m, idx) => {
                       const mine = m.authorId === profile.ownerId;
+                      const msgMs = getGroupMsgMillis(m.createdAt) || Date.now();
+                      const prevMsg = idx > 0 ? chatMsgs[idx - 1] : null;
+                      const prevMs = prevMsg ? getGroupMsgMillis(prevMsg.createdAt) || Date.now() : 0;
+                      const showDateDivider = !prevMsg || getGroupDayKey(msgMs) !== getGroupDayKey(prevMs);
+                      const isFirstInGroup = showDateDivider || prevMsg?.authorId !== m.authorId;
+
                       return (
-                        <div key={m.id} className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
+                        <div key={m.id}>
+                          {showDateDivider && (
+                            <div className="flex justify-center my-3">
+                              <span className="px-3 py-1 rounded-lg mp-wa-date-chip text-[11px] font-medium mp-muted tabular-nums">
+                                {formatGroupDateDivider(msgMs)}
+                              </span>
+                            </div>
+                          )}
                           <div
-                            className={`max-w-[85%] sm:max-w-[68%] px-3 py-1.5 rounded-xl space-y-0.5 ${
-                              mine
-                                ? 'mp-wa-bubble-out rounded-tr-sm'
-                                : 'mp-wa-bubble-in rounded-tl-sm'
+                            className={`flex mp-msg-enter ${mine ? 'justify-end' : 'justify-start'} ${
+                              idx === 0 || showDateDivider ? '' : isFirstInGroup ? 'mt-2.5' : 'mt-1'
                             }`}
                           >
-                            {!mine && (
-                              <div className="text-[11px] font-semibold mp-green">
-                                {m.authorDisplayName}{' '}
-                                <span className="font-normal opacity-75">@{m.authorUsername}</span>
+                            <div
+                              className={`relative max-w-[85%] sm:max-w-[68%] px-3 py-1.5 rounded-xl space-y-0.5 ${
+                                mine
+                                  ? `mp-wa-bubble-out ${isFirstInGroup ? 'rounded-tr-none mp-wa-tail-out' : ''}`
+                                  : `mp-wa-bubble-in ${isFirstInGroup ? 'rounded-tl-none mp-wa-tail-in' : ''}`
+                              }`}
+                            >
+                              {!mine && isFirstInGroup && (
+                                <div className="text-[11px] font-semibold mp-green">
+                                  {m.authorDisplayName}{' '}
+                                  <span className="font-normal font-mono opacity-75">@{m.authorUsername}</span>
+                                </div>
+                              )}
+                              <div className="flex items-end gap-2">
+                                <p className="text-[13.5px] leading-[1.42] whitespace-pre-wrap break-words">
+                                  {m.text}
+                                </p>
+                                <span className="ml-auto shrink-0 text-[10.5px] mp-wa-meta font-mono tabular-nums translate-y-0.5">
+                                  {formatRelativeTime(m.createdAt)}
+                                </span>
                               </div>
-                            )}
-                            <div className="flex items-end gap-2">
-                              <p className="text-[13.5px] leading-[1.42] whitespace-pre-wrap break-words">
-                                {m.text}
-                              </p>
-                              <span className="ml-auto shrink-0 text-[10.5px] mp-wa-meta tabular-nums translate-y-0.5">
-                                {formatRelativeTime(m.createdAt)}
-                              </span>
                             </div>
                           </div>
                         </div>
@@ -523,7 +577,7 @@ export function CommunitiesTab({
                       <span className="font-semibold mp-text">{m.displayName}</span>{' '}
                       <span className="mp-muted">@{m.username}</span>
                     </div>
-                    <span className="text-[10px] px-2 py-0.5 rounded-md border mp-border mp-surface-2 mp-muted capitalize">
+                    <span className="text-[11px] font-mono mp-muted capitalize">
                       {m.role}
                     </span>
                   </div>

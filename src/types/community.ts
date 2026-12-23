@@ -7,7 +7,8 @@ export type CommunityTab =
   | 'messages'
   | 'sessions'
   | 'communities'
-  | 'profile';
+  | 'profile'
+  | 'admin_users';
 
 export type ProfileVisibility = 'public' | 'private';
 export type PostVisibility = 'public' | 'friends' | 'community';
@@ -57,6 +58,7 @@ export interface CommunityProfile {
   followingCount: number;
   friendsCount: number;
   postsCount: number;
+  lastActiveAt?: unknown;
   createdAt?: unknown;
   updatedAt?: unknown;
 }

@@ -59,6 +59,10 @@ service cloud.firestore {
       return !(field in data) || (data[field] is list && data[field].size() <= maxLen);
     }
 
+    function optTimestamp(data, field) {
+      return !(field in data) || data[field] is timestamp;
+    }
+
     // ─── Entity Validation Blueprints ──────────────────────────────────────
     function isValidSystemStatus(data) {
       return data.keys().hasAll(['mode', 'maintenanceTitle', 'maintenanceMessage', 'currentVersion', 'allowNewSignups', 'updatedAt'])
@@ -674,7 +678,7 @@ service cloud.firestore {
           'avatarUrl', 'avatarPreset',
           'favoriteInstruments', 'tradingInterests', 'tradingStyle', 'visibility',
           'followersCount', 'followingCount', 'friendsCount', 'postsCount',
-          'createdAt', 'updatedAt'
+          'lastActiveAt', 'createdAt', 'updatedAt'
         ])
         && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
         && isUsernameValid(data.username)
@@ -691,6 +695,7 @@ service cloud.firestore {
         && data.followingCount is number && data.followingCount >= 0
         && data.friendsCount is number && data.friendsCount >= 0
         && data.postsCount is number && data.postsCount >= 0
+        && optTimestamp(data, 'lastActiveAt')
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -915,6 +920,11 @@ service cloud.firestore {
           && isValidCommunityProfile(incoming(), userId)
           && incoming().ownerId == existing().ownerId
           && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+        ) || (
+          (isOwner(userId) || isAdmin())
+          && incoming().diff(existing()).affectedKeys().hasOnly(['lastActiveAt', 'updatedAt'])
+          && incoming().lastActiveAt == request.time
           && incoming().updatedAt == request.time
         ) || (
           incoming().diff(existing()).affectedKeys().hasOnly(['followersCount', 'followingCount', 'friendsCount', 'postsCount', 'updatedAt'])

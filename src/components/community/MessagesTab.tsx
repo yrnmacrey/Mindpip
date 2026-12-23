@@ -3,13 +3,17 @@ import {
   ArrowLeft,
   Check,
   CheckCheck,
+  Copy,
   Image as ImageIcon,
   Lock,
   MessageCircle,
   Pin,
+  Plus,
   Reply,
   Search,
   Send,
+  Smile,
+  Sparkles,
   Trash2,
   TrendingUp,
   UserCheck,
@@ -38,14 +42,15 @@ import {
   listPublicTraders,
   markConversationRead,
   openOrCreateConversation,
-  searchTradersByUsername,
   sendDirectMessage,
   sendFriendRequest,
+  smartSearchTraders,
   subscribeDirectMessages,
   toggleMessageReaction,
   togglePinDirectMessage,
   unfollowTrader,
 } from '../../lib/communityService';
+import { smartFuzzySearch, type SmartSearchOutcome } from '../../lib/fuzzySearch';
 import { uploadSharedMedia } from '../../lib/sharedMediaVault';
 import { ScreenshotLightbox, type LightboxItem } from '../ScreenshotLightbox';
 import {
@@ -55,16 +60,55 @@ import {
   TraderAvatar,
 } from './CommunityShared';
 
+import { MindpipWordmark } from '../MindpipWordmark';
+import { getActiveMarketSession } from '../DeskStatusBar';
+
 const QUICK_REACTIONS = ['👍', '🎯', '🔥', '🙏'];
+const QUICK_EMOJIS = ['📈', '📉', '🎯', '🔥', '✅', '⚠️', '🧠', '💡', '👏', '🙏', '👀', '⏳'];
+const TRADER_PROMPTS: Array<{ label: string; text: string }> = [
+  { label: 'Bias', text: 'Higher-timeframe bias on [PAIR]: ' },
+  { label: 'Key Level', text: 'Watching area of interest at [LEVEL] for confirmation.' },
+  { label: 'Risk Check', text: 'Invalidation sits at [PRICE]. Is risk within plan?' },
+  { label: 'Lesson', text: 'Key takeaway from this session: ' },
+];
+
+function getMsgMillis(ts: unknown): number {
+  if (!ts) return 0;
+  if (typeof ts === 'number') return ts;
+  if (typeof ts === 'string') return Date.parse(ts) || 0;
+  if (typeof ts === 'object' && 'toMillis' in (ts as Record<string, unknown>)) {
+    return (ts as { toMillis: () => number }).toMillis();
+  }
+  return 0;
+}
+
+function getDayKey(ms: number): string {
+  if (!ms) return '';
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+}
+
+function formatDateDivider(ms: number): string {
+  if (!ms) return '';
+  const target = new Date(ms);
+  const now = new Date();
+  const todayKey = `${now.getFullYear()}-${now.getMonth()}-${now.getDate()}`;
+  const yest = new Date(now);
+  yest.setDate(now.getDate() - 1);
+  const yestKey = `${yest.getFullYear()}-${yest.getMonth()}-${yest.getDate()}`;
+  const key = `${target.getFullYear()}-${target.getMonth()}-${target.getDate()}`;
+  if (key === todayKey) return 'Today';
+  if (key === yestKey) return 'Yesterday';
+  return target.toLocaleDateString(undefined, {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: target.getFullYear() !== now.getFullYear() ? 'numeric' : undefined,
+  });
+}
 
 function formatBubbleTime(ts: unknown): string {
-  if (!ts) return '';
-  let ms = 0;
-  if (typeof ts === 'number') ms = ts;
-  else if (typeof ts === 'string') ms = Date.parse(ts) || 0;
-  else if (typeof ts === 'object' && 'toMillis' in (ts as Record<string, unknown>)) {
-    ms = (ts as { toMillis: () => number }).toMillis();
-  }
+  const ms = getMsgMillis(ts);
   if (!ms) return '';
   return new Date(ms).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 }
@@ -84,6 +128,7 @@ export function MessagesTab({
   onInviteToSession,
   onViewProfile,
   onOpenUpdates,
+  onOpenSessions,
 }: {
   myProfile: CommunityProfile;
   conversations: Conversation[];
@@ -97,6 +142,7 @@ export function MessagesTab({
   onInviteToSession?: (friendUid: string) => void;
   onViewProfile?: (trader: CommunityProfile) => void;
   onOpenUpdates?: () => void;
+  onOpenSessions?: () => void;
 }) {
   const [messages, setMessages] = useState<DirectMessage[]>([]);
   const [draft, setDraft] = useState('');
@@ -114,13 +160,37 @@ export function MessagesTab({
   const [listFilter, setListFilter] = useState<ChatListFilter>('all');
   const [usernameQuery, setUsernameQuery] = useState('');
   const [publicPool, setPublicPool] = useState<CommunityProfile[]>([]);
-  const [searchResults, setSearchResults] = useState<CommunityProfile[]>([]);
+  const [searchOutcome, setSearchOutcome] = useState<SmartSearchOutcome<CommunityProfile> | null>(null);
   const [searchingUsers, setSearchingUsers] = useState(false);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
   const [busyUid, setBusyUid] = useState<string | null>(null);
 
+  const [copiedHandle, setCopiedHandle] = useState(false);
+  const [showToolsMenu, setShowToolsMenu] = useState(false);
+  const [showEmojiBar, setShowEmojiBar] = useState(false);
+  const [showPromptsBar, setShowPromptsBar] = useState(false);
+
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const draftInputRef = useRef<HTMLInputElement | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
+  const marketSession = useMemo(() => getActiveMarketSession(new Date()), []);
+
+  const handleCopyMyUsername = async () => {
+    try {
+      await navigator.clipboard.writeText(`@${myProfile.username}`);
+      setCopiedHandle(true);
+      flashNotice(`Copied @${myProfile.username}`);
+      window.setTimeout(() => setCopiedHandle(false), 1800);
+    } catch {
+      flashNotice(`Your handle is @${myProfile.username}`);
+    }
+  };
+
+  const insertDraftText = (snippet: string) => {
+    setDraft((prev) => (prev ? `${prev}${prev.endsWith(' ') ? '' : ' '}${snippet}` : snippet));
+    setShowPromptsBar(false);
+    draftInputRef.current?.focus();
+  };
 
   useEffect(() => {
     listPublicTraders(60)
@@ -133,11 +203,11 @@ export function MessagesTab({
     window.setTimeout(() => setActionNotice(null), 2600);
   };
 
-  // Debounced live username search
+  // Debounced live typo-tolerant username search
   useEffect(() => {
     const trimmed = usernameQuery.trim();
     if (!trimmed) {
-      setSearchResults([]);
+      setSearchOutcome(null);
       setSearchingUsers(false);
       return;
     }
@@ -145,12 +215,12 @@ export function MessagesTab({
     const timer = window.setTimeout(async () => {
       setSearchingUsers(true);
       try {
-        const found = await searchTradersByUsername(trimmed, publicPool, myProfile.ownerId);
-        if (active) setSearchResults(found);
+        const outcome = await smartSearchTraders(trimmed, publicPool, myProfile.ownerId);
+        if (active) setSearchOutcome(outcome);
       } finally {
         if (active) setSearchingUsers(false);
       }
-    }, 240);
+    }, 200);
     return () => {
       active = false;
       window.clearTimeout(timer);
@@ -204,14 +274,18 @@ export function MessagesTab({
   const qLower = usernameQuery.trim().replace(/^@/, '').toLowerCase();
 
   const visibleConversations = useMemo(() => {
-    return conversations.filter((c) => {
+    const unblocked = conversations.filter((c) => {
       const peerUid = c.participantIds.find((id) => id !== myProfile.ownerId) || '';
-      if (blockedSet.has(peerUid)) return false;
-      if (!qLower) return true;
-      const peerName = (c.participantDisplayNames[peerUid] || '').toLowerCase();
-      const peerHandle = (c.participantUsernames[peerUid] || '').toLowerCase();
-      return peerName.includes(qLower) || peerHandle.includes(qLower);
+      return !blockedSet.has(peerUid);
     });
+    if (!qLower) return unblocked;
+    return smartFuzzySearch(qLower, unblocked, (c) => {
+      const peerUid = c.participantIds.find((id) => id !== myProfile.ownerId) || '';
+      return [
+        c.participantDisplayNames[peerUid] || '',
+        c.participantUsernames[peerUid] || '',
+      ];
+    }).all.map((r) => r.item);
   }, [conversations, myProfile.ownerId, blockedSet, qLower]);
 
   const existingPeerSet = useMemo(() => {
@@ -224,20 +298,30 @@ export function MessagesTab({
   }, [conversations, myProfile.ownerId]);
 
   const friendsWithoutChat = useMemo(() => {
-    return friendships.filter((f) => {
+    const eligible = friendships.filter((f) => {
       const peerUid = f.memberIds.find((id) => id !== myProfile.ownerId) || '';
-      if (!peerUid || existingPeerSet.has(peerUid) || blockedSet.has(peerUid)) return false;
-      if (!qLower) return true;
-      const peerName = (f.memberDisplayNames[peerUid] || '').toLowerCase();
-      const peerHandle = (f.memberUsernames[peerUid] || '').toLowerCase();
-      return peerName.includes(qLower) || peerHandle.includes(qLower);
+      return Boolean(peerUid) && !existingPeerSet.has(peerUid) && !blockedSet.has(peerUid);
     });
+    if (!qLower) return eligible;
+    return smartFuzzySearch(qLower, eligible, (f) => {
+      const peerUid = f.memberIds.find((id) => id !== myProfile.ownerId) || '';
+      return [
+        f.memberDisplayNames[peerUid] || '',
+        f.memberUsernames[peerUid] || '',
+      ];
+    }).all.map((r) => r.item);
   }, [friendships, myProfile.ownerId, existingPeerSet, blockedSet, qLower]);
 
-  const visibleSearchResults = useMemo(
-    () => searchResults.filter((t) => !blockedSet.has(t.ownerId)),
-    [searchResults, blockedSet]
-  );
+  const visibleSearchResults = useMemo(() => {
+    if (!searchOutcome) return [];
+    return searchOutcome.all.filter((r) => !blockedSet.has(r.item.ownerId));
+  }, [searchOutcome, blockedSet]);
+
+  const topSuggestion = useMemo(() => {
+    if (!searchOutcome || !searchOutcome.didAutoCorrect) return null;
+    const match = searchOutcome.suggestions.find((s) => !blockedSet.has(s.item.ownerId));
+    return match?.item || null;
+  }, [searchOutcome, blockedSet]);
 
   const handleStartChat = async (peerUid: string, peerUsername: string, peerDisplayName: string) => {
     const cid = await openOrCreateConversation(myProfile, peerUid, peerUsername, peerDisplayName);
@@ -354,8 +438,24 @@ export function MessagesTab({
       >
         {/* Top bar */}
         <div className="h-14 px-4 mp-wa-header border-b mp-border-subtle flex items-center justify-between gap-2 shrink-0">
-          <h2 className="text-[17px] font-semibold tracking-tight mp-text">Chats</h2>
-          <div className="flex items-center gap-1">
+          <div className="min-w-0">
+            <h2 className="text-[16px] font-semibold tracking-tight mp-text leading-none">Chats</h2>
+            <p className="text-[11px] mp-muted font-mono truncate mt-0.5">@{myProfile.username}</p>
+          </div>
+          <div className="flex items-center gap-0.5 shrink-0">
+            <button
+              type="button"
+              onClick={handleCopyMyUsername}
+              className="p-2 rounded-full mp-muted hover:mp-text hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer transition-colors"
+              title={`Copy @${myProfile.username}`}
+              aria-label="Copy my username"
+            >
+              {copiedHandle ? (
+                <Check className="w-[17px] h-[17px] mp-green" />
+              ) : (
+                <Copy className="w-[16px] h-[16px]" />
+              )}
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -366,7 +466,7 @@ export function MessagesTab({
               title="Find trader by @username"
               aria-label="Search username"
             >
-              <UserPlus className="w-[18px] h-[18px]" />
+              <UserPlus className="w-[17px] h-[17px]" />
             </button>
           </div>
         </div>
@@ -429,17 +529,36 @@ export function MessagesTab({
           {/* Live Directory Search Results */}
           {usernameQuery.trim() && (
             <div>
-              <div className="px-4 py-2 text-[11px] font-medium mp-green mp-surface-2/60 flex items-center justify-between">
-                <span>Traders matching &ldquo;{usernameQuery.trim()}&rdquo;</span>
-                {searchingUsers && <span className="mp-faint">Searching…</span>}
+              <div className="px-4 py-2 text-[11px] font-medium mp-green mp-surface-2/60 flex items-center justify-between gap-2">
+                <span className="truncate">
+                  {topSuggestion
+                    ? `Closest matches for “${usernameQuery.trim()}”`
+                    : `Traders matching “${usernameQuery.trim()}”`}
+                </span>
+                {searchingUsers && <span className="mp-faint shrink-0">Searching…</span>}
               </div>
+
+              {!searchingUsers && topSuggestion && (
+                <button
+                  type="button"
+                  onClick={() => setUsernameQuery(`@${topSuggestion.username}`)}
+                  className="w-full px-4 py-2 text-left text-xs mp-surface-2/40 hover:mp-surface-2 border-b mp-border-subtle flex items-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <Sparkles className="w-3.5 h-3.5 mp-green shrink-0" />
+                  <span className="mp-muted">Did you mean</span>
+                  <span className="font-semibold mp-green font-mono truncate">
+                    @{topSuggestion.username}
+                  </span>
+                  <span className="mp-faint truncate">({topSuggestion.displayName})?</span>
+                </button>
+              )}
 
               {!searchingUsers && visibleSearchResults.length === 0 ? (
                 <div className="px-4 py-4 text-xs mp-muted">
-                  No trader found. Try the exact @username (letters, numbers, underscores).
+                  No trader found for &ldquo;{usernameQuery.trim()}&rdquo;. Check spelling or try the exact @username.
                 </div>
               ) : (
-                visibleSearchResults.map((trader) => {
+                visibleSearchResults.map(({ item: trader, result }) => {
                   const isFriend = friendSet.has(trader.ownerId);
                   const isFollowing = followingSet.has(trader.ownerId);
                   const hasOutgoing = outReqSet.has(trader.ownerId);
@@ -472,6 +591,11 @@ export function MessagesTab({
                           </span>
                           {trader.visibility === 'private' && (
                             <Lock className="w-3 h-3 mp-faint shrink-0" />
+                          )}
+                          {result.kind === 'typo' && (
+                            <span className="text-[10px] mp-green font-medium shrink-0">
+                              Close match
+                            </span>
                           )}
                         </div>
                         <div className="text-xs mp-muted truncate">
@@ -613,15 +737,24 @@ export function MessagesTab({
                   key={c.id}
                   type="button"
                   onClick={() => onSelectConv(c.id)}
-                  className={`w-full text-left px-3.5 py-3 flex items-center gap-3 cursor-pointer transition-colors ${
+                  className={`relative w-full text-left px-3.5 py-3 flex items-center gap-3 cursor-pointer transition-colors ${
                     active ? 'mp-surface-2' : 'hover:mp-surface-2/60'
                   }`}
                 >
+                  {active && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full"
+                      style={{ backgroundColor: 'var(--mp-green)' }}
+                    />
+                  )}
                   <TraderAvatar displayName={peerName} size="lg" />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[14px] font-medium mp-text truncate">{peerName}</span>
-                      <span className="text-[11px] mp-faint tabular-nums shrink-0">
+                      <span className={`text-[13.5px] truncate ${active ? 'font-semibold mp-text' : 'font-medium mp-text'}`}>
+                        {peerName}
+                      </span>
+                      <span className="text-[10.5px] mp-faint font-mono tabular-nums shrink-0">
                         {formatRelativeTime(c.lastMessageAt || c.updatedAt)}
                       </span>
                     </div>
@@ -683,37 +816,48 @@ export function MessagesTab({
       {/* ─── Right Pane: WhatsApp Wallpaper Conversation Stage ─── */}
       <div className={`${activeConvId ? 'flex' : 'hidden md:flex'} flex-1 flex-col min-w-0 min-h-0`}>
         {!activeConv ? (
-          <div className="flex-1 mp-wa-canvas flex flex-col items-center justify-center p-8 text-center">
-            <div className="max-w-md space-y-4">
-              <div className="w-16 h-16 rounded-full mp-surface border mp-border flex items-center justify-center mx-auto mp-shadow-sm">
-                <MessageCircle className="w-8 h-8 mp-green" />
-              </div>
-              <div className="space-y-1.5">
-                <h3 className="text-xl font-semibold mp-text">TradeMind Community</h3>
-                <p className="text-xs mp-muted leading-relaxed">
-                  Search any trader by <strong className="mp-text">@username</strong> on the left to connect, exchange real-time chart screenshots and voice notes, or run collaborative Trading Sessions.
+          <div className="flex-1 mp-wa-canvas flex flex-col items-center justify-center p-6 sm:p-10 text-center overflow-y-auto">
+            <div className="w-full max-w-md space-y-6">
+              <div className="space-y-2.5 flex flex-col items-center">
+                <MindpipWordmark size="md" />
+                <p className="text-[11px] uppercase tracking-[0.18em] font-medium mp-muted">
+                  Community Desk · {marketSession.label}
                 </p>
               </div>
-              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
-                <button
-                  type="button"
-                  onClick={() => searchInputRef.current?.focus()}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full mp-green-bg mp-green-border border text-xs font-semibold cursor-pointer"
-                >
-                  <Search className="w-3.5 h-3.5" /> Search @username
-                </button>
+
+              <button
+                type="button"
+                onClick={() => searchInputRef.current?.focus()}
+                className="w-full max-w-sm mx-auto flex items-center gap-2.5 px-4 py-2.5 rounded-full mp-surface border mp-border mp-shadow-sm text-left hover:mp-green-border transition-colors cursor-pointer"
+              >
+                <Search className="w-4 h-4 mp-green shrink-0" />
+                <span className="text-[13px] mp-muted truncate">Search trader by @username…</span>
+              </button>
+
+              <div className="flex items-center justify-center gap-5 text-xs">
                 {onOpenUpdates && (
                   <button
                     type="button"
                     onClick={onOpenUpdates}
-                    className="px-4 py-2 rounded-full mp-surface border mp-border text-xs font-medium mp-text cursor-pointer"
+                    className="mp-muted hover:mp-green transition-colors cursor-pointer underline-offset-4 hover:underline"
                   >
-                    Open Feed
+                    Browse Feed
+                  </button>
+                )}
+                {onOpenSessions && (
+                  <button
+                    type="button"
+                    onClick={onOpenSessions}
+                    className="mp-muted hover:mp-green transition-colors cursor-pointer underline-offset-4 hover:underline"
+                  >
+                    Trading Sessions
                   </button>
                 )}
               </div>
-              <p className="text-[11px] mp-faint inline-flex items-center gap-1 pt-4">
-                <Lock className="w-3 h-3" /> Private journal entries, P&amp;L, and account data stay private.
+
+              <p className="text-[11px] mp-faint inline-flex items-center justify-center gap-1.5">
+                <Lock className="w-3 h-3 shrink-0" />
+                <span>Your journal and account records stay private.</span>
               </p>
             </div>
           </div>
@@ -791,45 +935,53 @@ export function MessagesTab({
             )}
 
             {/* Wallpaper Message Stream */}
-            <div className="flex-1 overflow-y-auto mp-wa-canvas px-3 sm:px-6 lg:px-12 py-4 space-y-1.5">
+            <div className="flex-1 overflow-y-auto mp-wa-canvas px-4 sm:px-7 lg:px-14 py-4">
               {filteredMessages.length === 0 ? (
                 <div className="text-center py-8">
-                  <span className="inline-block px-3 py-1 rounded-lg mp-surface text-xs mp-muted mp-shadow-sm">
+                  <span className="inline-block px-3.5 py-1.5 rounded-lg mp-wa-date-chip text-xs mp-muted">
                     {chatSearchTerm ? 'No matching messages.' : 'Say hello to start your private chat.'}
                   </span>
                 </div>
               ) : (
-                filteredMessages.map((msg) => {
+                filteredMessages.map((msg, idx) => {
                   const mine = msg.senderId === myProfile.ownerId;
-                  const msgMs =
-                    msg.createdAt &&
-                    typeof msg.createdAt === 'object' &&
-                    'toMillis' in (msg.createdAt as Record<string, unknown>)
-                      ? (msg.createdAt as { toMillis: () => number }).toMillis()
-                      : Date.now();
+                  const msgMs = getMsgMillis(msg.createdAt) || Date.now();
+                  const prevMsg = idx > 0 ? filteredMessages[idx - 1] : null;
+                  const prevMs = prevMsg ? getMsgMillis(prevMsg.createdAt) || Date.now() : 0;
+                  const dayKey = getDayKey(msgMs);
+                  const showDateDivider = !prevMsg || dayKey !== getDayKey(prevMs);
+                  const isFirstInGroup = showDateDivider || prevMsg?.senderId !== msg.senderId;
                   const isRead = mine && otherReadAt > 0 && otherReadAt >= msgMs;
                   const reactionEntries = Object.entries(msg.reactions || {});
 
                   return (
-                    <div
-                      key={msg.id}
-                      className={`flex ${mine ? 'justify-end' : 'justify-start'} ${
-                        reactionEntries.length > 0 ? 'pb-2.5' : ''
-                      }`}
-                    >
+                    <div key={msg.id}>
+                      {showDateDivider && (
+                        <div className="flex justify-center my-3">
+                          <span className="px-3 py-1 rounded-lg mp-wa-date-chip text-[11px] font-medium mp-muted tabular-nums">
+                            {formatDateDivider(msgMs)}
+                          </span>
+                        </div>
+                      )}
+
                       <div
-                        className={`relative max-w-[85%] sm:max-w-[70%] lg:max-w-[60%] px-3 py-1.5 rounded-xl group ${
-                          mine
-                            ? 'mp-wa-bubble-out rounded-tr-sm'
-                            : 'mp-wa-bubble-in rounded-tl-sm'
-                        }`}
+                        className={`flex mp-msg-enter ${mine ? 'justify-end' : 'justify-start'} ${
+                          idx === 0 || showDateDivider ? '' : isFirstInGroup ? 'mt-2.5' : 'mt-1'
+                        } ${reactionEntries.length > 0 ? 'pb-2.5' : ''}`}
                       >
-                        {msg.replyToText && (
-                          <div className="mb-1.5 px-2.5 py-1.5 rounded-lg bg-black/5 dark:bg-black/25 text-[11px]">
-                            <div className="font-semibold mp-green">@{msg.replyToSender}</div>
-                            <div className="truncate opacity-80">{msg.replyToText}</div>
-                          </div>
-                        )}
+                        <div
+                          className={`relative max-w-[85%] sm:max-w-[70%] lg:max-w-[60%] px-3 py-1.5 rounded-xl group ${
+                            mine
+                              ? `mp-wa-bubble-out ${isFirstInGroup ? 'rounded-tr-none mp-wa-tail-out' : ''}`
+                              : `mp-wa-bubble-in ${isFirstInGroup ? 'rounded-tl-none mp-wa-tail-in' : ''}`
+                          }`}
+                        >
+                          {msg.replyToText && (
+                            <div className="mb-1.5 px-2.5 py-1.5 rounded-lg bg-black/5 dark:bg-black/25 border-l-2 border-emerald-500/70 text-[11px]">
+                              <div className="font-semibold mp-green">@{msg.replyToSender}</div>
+                              <div className="truncate opacity-80">{msg.replyToText}</div>
+                            </div>
+                          )}
 
                         {msg.chartShare && (
                           <div className="mb-1.5 rounded-lg bg-black/5 dark:bg-black/20 px-2.5 py-2 text-xs space-y-0.5">
@@ -943,6 +1095,7 @@ export function MessagesTab({
                         </div>
                       </div>
                     </div>
+                  </div>
                   );
                 })
               )}
@@ -1010,12 +1163,106 @@ export function MessagesTab({
                 </div>
               )}
 
-              <div className="flex items-center gap-2">
+              {showEmojiBar && (
+                <div className="flex flex-wrap items-center gap-1 px-2.5 py-1.5 rounded-xl mp-surface border mp-border-subtle">
+                  {QUICK_EMOJIS.map((emoji) => (
+                    <button
+                      key={emoji}
+                      type="button"
+                      onClick={() => {
+                        setDraft((prev) => `${prev}${emoji}`);
+                        draftInputRef.current?.focus();
+                      }}
+                      className="w-8 h-8 rounded-lg hover:mp-surface-2 flex items-center justify-center text-base cursor-pointer transition-colors"
+                      aria-label={`Insert ${emoji}`}
+                    >
+                      {emoji}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {showPromptsBar && (
+                <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-1.5 rounded-xl mp-surface border mp-border-subtle">
+                  <span className="text-[10.5px] mp-faint mr-1">Prompts:</span>
+                  {TRADER_PROMPTS.map((p) => (
+                    <button
+                      key={p.label}
+                      type="button"
+                      onClick={() => insertDraftText(p.text)}
+                      className="px-2.5 py-1 rounded-lg mp-surface-2 text-[11px] font-medium mp-text hover:mp-green-bg transition-colors cursor-pointer"
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div className="relative flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setShowToolsMenu((v) => !v)}
+                  className={`p-2 rounded-full cursor-pointer shrink-0 transition-colors ${
+                    showToolsMenu || showEmojiBar || showPromptsBar || showChartForm
+                      ? 'mp-green-bg mp-green'
+                      : 'mp-muted hover:mp-text hover:bg-black/5 dark:hover:bg-white/5'
+                  }`}
+                  title="More message tools"
+                  aria-label="More message tools"
+                >
+                  <Plus
+                    className={`w-[19px] h-[19px] transition-transform ${
+                      showToolsMenu ? 'rotate-45' : ''
+                    }`}
+                  />
+                </button>
+
+                {showToolsMenu && (
+                  <div className="absolute bottom-12 left-0 z-20 p-1.5 rounded-xl mp-surface border mp-border mp-shadow-sm flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowEmojiBar((v) => !v);
+                        setShowPromptsBar(false);
+                        setShowChartForm(false);
+                        setShowToolsMenu(false);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs mp-text hover:mp-surface-2 cursor-pointer whitespace-nowrap"
+                    >
+                      <Smile className="w-3.5 h-3.5 mp-green" /> Emoji
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowPromptsBar((v) => !v);
+                        setShowEmojiBar(false);
+                        setShowChartForm(false);
+                        setShowToolsMenu(false);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs mp-text hover:mp-surface-2 cursor-pointer whitespace-nowrap"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 mp-green" /> Prompts
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowChartForm((v) => !v);
+                        setShowEmojiBar(false);
+                        setShowPromptsBar(false);
+                        setShowToolsMenu(false);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs mp-text hover:mp-surface-2 cursor-pointer whitespace-nowrap"
+                    >
+                      <TrendingUp className="w-3.5 h-3.5 mp-green" /> Chart setup
+                    </button>
+                  </div>
+                )}
+
                 <label
-                  className="p-2 rounded-full mp-muted hover:mp-text hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer shrink-0"
+                  className="p-2 rounded-full mp-muted hover:mp-text hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer shrink-0 transition-colors"
                   title="Attach screenshot"
                 >
-                  <ImageIcon className="w-5 h-5" />
+                  <ImageIcon className="w-[19px] h-[19px]" />
                   <input
                     type="file"
                     accept="image/*"
@@ -1023,15 +1270,9 @@ export function MessagesTab({
                     onChange={(e) => handleAttachImage(e.target.files?.[0])}
                   />
                 </label>
-                <button
-                  type="button"
-                  onClick={() => setShowChartForm((v) => !v)}
-                  className="p-2 rounded-full mp-muted hover:mp-text hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer shrink-0"
-                  title="Share chart setup"
-                >
-                  <TrendingUp className="w-5 h-5" />
-                </button>
+
                 <input
+                  ref={draftInputRef}
                   type="text"
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
@@ -1042,14 +1283,14 @@ export function MessagesTab({
                     }
                   }}
                   placeholder="Type a message"
-                  className="flex-1 min-w-0 px-4 py-2.5 rounded-full mp-surface text-[13.5px] mp-text placeholder:mp-faint focus:outline-none"
+                  className="flex-1 min-w-0 px-4 py-2.5 rounded-full mp-surface text-[13.5px] mp-text placeholder:mp-faint focus:outline-none focus:ring-1 focus:ring-emerald-600/40"
                 />
                 {draft.trim() ? (
                   <button
                     type="button"
                     disabled={sending}
                     onClick={() => handleSend()}
-                    className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-50"
+                    className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-50 transition-transform active:scale-95"
                     style={{ backgroundColor: 'var(--mp-green)', color: '#fff' }}
                     aria-label="Send message"
                   >

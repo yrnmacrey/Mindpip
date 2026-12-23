@@ -226,7 +226,7 @@ function WorkspaceShell() {
   const renderNavGroup = (group: NavItem['group'], heading?: string) => (
     <div className="space-y-0.5">
       {heading && (
-        <p className="px-3 pt-4 pb-1 text-[11px] font-medium mp-faint">
+        <p className="px-3 pt-4 pb-1 text-[10px] font-semibold uppercase tracking-[0.14em] mp-faint">
           {heading}
         </p>
       )}
@@ -240,12 +240,19 @@ function WorkspaceShell() {
               key={item.id}
               type="button"
               onClick={() => navigate(item.id)}
-              className={`w-full flex items-center gap-2.5 px-3 py-2 text-xs rounded-xl border transition-all whitespace-nowrap cursor-pointer ${
+              className={`relative w-full flex items-center gap-2.5 px-3 py-2 text-[12.5px] rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 active
-                  ? 'mp-green-bg mp-green-border font-semibold mp-shadow-sm'
-                  : 'border-transparent mp-muted hover:mp-text hover:mp-surface-2/60'
+                  ? 'mp-green-bg mp-green font-semibold'
+                  : 'mp-muted hover:mp-text hover:mp-surface-2/70'
               }`}
             >
+              {active && (
+                <span
+                  aria-hidden="true"
+                  className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full"
+                  style={{ backgroundColor: 'var(--mp-green)' }}
+                />
+              )}
               <Icon className="w-3.5 h-3.5 shrink-0" />
               <span className="truncate">{item.label}</span>
             </button>

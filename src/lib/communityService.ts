@@ -18,6 +18,7 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { db, makeId } from './firebase';
+import { smartFuzzySearch, type SmartSearchOutcome } from './fuzzySearch';
 import {
   DEFAULT_COMMUNITIES_CATALOG,
   DEFAULT_SESSION_CHECKLIST,
@@ -259,6 +260,7 @@ export async function saveCommunityProfileAtomic(params: {
       followingCount: baseData?.followingCount ?? 0,
       friendsCount: baseData?.friendsCount ?? 0,
       postsCount: baseData?.postsCount ?? 0,
+      lastActiveAt: serverTimestamp(),
       createdAt: baseData?.createdAt ?? serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -270,6 +272,25 @@ export async function saveCommunityProfileAtomic(params: {
   return saved.data() as CommunityProfile;
 }
 
+const lastActivityTouchMs = new Map<string, number>();
+
+/** Quietly records Community activity at most once every 5 minutes per browser session. */
+export async function touchCommunityActivity(uid: string): Promise<void> {
+  if (!uid) return;
+  const now = Date.now();
+  const prev = lastActivityTouchMs.get(uid) || 0;
+  if (now - prev < 5 * 60 * 1000) return;
+  lastActivityTouchMs.set(uid, now);
+  try {
+    await updateDoc(doc(db, 'communityProfiles', uid), {
+      lastActiveAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    // Non-fatal if offline or profile not yet created
+  }
+}
+
 export async function getCommunityProfile(uid: string): Promise<CommunityProfile | null> {
   try {
     const snap = await getDoc(doc(db, 'communityProfiles', uid));
@@ -279,11 +300,18 @@ export async function getCommunityProfile(uid: string): Promise<CommunityProfile
   }
 }
 
-export function subscribeMyProfile(uid: string, cb: (p: CommunityProfile | null) => void): Unsubscribe {
+export function subscribeMyProfile(
+  uid: string,
+  cb: (p: CommunityProfile | null) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
   return onSnapshot(
     doc(db, 'communityProfiles', uid),
     (snap) => cb(snap.exists() ? (snap.data() as CommunityProfile) : null),
-    (err) => console.warn('Profile listener error:', err)
+    (err) => {
+      console.warn('Profile listener error:', err);
+      onError?.(err instanceof Error ? err : new Error(String(err)));
+    }
   );
 }
 
@@ -317,7 +345,7 @@ export async function findTraderByExactUsername(raw: string): Promise<CommunityP
   };
 }
 
-export async function listPublicTraders(maxCount = 60): Promise<CommunityProfile[]> {
+export async function listPublicTraders(maxCount = 80): Promise<CommunityProfile[]> {
   const q = query(
     collection(db, 'communityProfiles'),
     where('visibility', '==', 'public'),
@@ -327,48 +355,91 @@ export async function listPublicTraders(maxCount = 60): Promise<CommunityProfile
   return snap.docs.map((d) => d.data() as CommunityProfile);
 }
 
-/** Searches cached public traders by username/display name prefix plus exact case-insensitive lookup in Firestore. */
-export async function searchTradersByUsername(
+/**
+ * Developer/owner-only query returning ALL community profiles (both public and private).
+ * Firestore security rules enforce isAdmin() strictly for verified macreygichiri08@gmail.com.
+ */
+export async function listAllCommunityProfilesForAdmin(maxCount = 200): Promise<CommunityProfile[]> {
+  const q = query(collection(db, 'communityProfiles'), limit(maxCount));
+  const snap = await getDocs(q);
+  const list = snap.docs.map((d) => d.data() as CommunityProfile);
+  list.sort((a, b) => {
+    const aMs = toMs(a.lastActiveAt || a.updatedAt || a.createdAt);
+    const bMs = toMs(b.lastActiveAt || b.updatedAt || b.createdAt);
+    return bMs - aMs;
+  });
+  return list;
+}
+
+/** Developer/owner-only helper to remove a community profile and release its @username reservation. */
+export async function deleteCommunityProfileForAdmin(
+  uid: string,
+  usernameLower?: string
+): Promise<void> {
+  await deleteDoc(doc(db, 'communityProfiles', uid));
+  if (usernameLower) {
+    try {
+      await deleteDoc(doc(db, 'usernames', usernameLower.toLowerCase()));
+    } catch {
+      // ignore if reservation already absent
+    }
+  }
+}
+
+/**
+ * Typo-tolerant smart search across public traders plus exact case-insensitive Firestore lookup.
+ * Automatically detects spelling errors and returns closest suggestions ("Did you mean @...?").
+ */
+export async function smartSearchTraders(
   rawQuery: string,
   publicPool: CommunityProfile[],
   myUid: string
-): Promise<CommunityProfile[]> {
-  const qClean = rawQuery.trim().replace(/^@/, '');
+): Promise<SmartSearchOutcome<CommunityProfile>> {
+  const qClean = rawQuery.trim().replace(/^@+/, '');
   const qLower = qClean.toLowerCase();
-  if (!qLower) return [];
-
-  const matches = new Map<string, CommunityProfile>();
-  for (const t of publicPool) {
-    if (t.ownerId === myUid) continue;
-    if (
-      t.usernameLower.includes(qLower) ||
-      t.displayName.toLowerCase().includes(qLower)
-    ) {
-      matches.set(t.ownerId, t);
-    }
+  if (!qLower) {
+    return {
+      directMatches: [],
+      suggestions: [],
+      all: [],
+      didAutoCorrect: false,
+      bestSuggestionLabel: null,
+    };
   }
 
-  // Exact lookup hits /usernames/{lower} so both unlisted public and private usernames can be found
+  const candidateMap = new Map<string, CommunityProfile>();
+  for (const t of publicPool) {
+    if (t.ownerId !== myUid) candidateMap.set(t.ownerId, t);
+  }
+
+  // Exact handle lookup hits /usernames/{lower} so unlisted or private profiles can still be found
   if (/^[a-z0-9_]{3,30}$/.test(qLower)) {
     try {
       const exact = await findTraderByExactUsername(qClean);
       if (exact && exact.ownerId !== myUid) {
-        matches.set(exact.ownerId, exact);
+        candidateMap.set(exact.ownerId, exact);
       }
     } catch {
       // ignore transient lookup error
     }
   }
 
-  return Array.from(matches.values()).sort((a, b) => {
-    const aExact = a.usernameLower === qLower ? 1 : 0;
-    const bExact = b.usernameLower === qLower ? 1 : 0;
-    if (aExact !== bExact) return bExact - aExact;
-    const aStarts = a.usernameLower.startsWith(qLower) ? 1 : 0;
-    const bStarts = b.usernameLower.startsWith(qLower) ? 1 : 0;
-    if (aStarts !== bStarts) return bStarts - aStarts;
-    return a.usernameLower.localeCompare(b.usernameLower);
-  });
+  return smartFuzzySearch(
+    qClean,
+    Array.from(candidateMap.values()),
+    (t) => [t.username, t.displayName, t.tradingStyle, ...(t.favoriteInstruments || [])],
+    6
+  );
+}
+
+/** Searches cached public traders with exact Firestore lookup and typo-tolerant fallback. */
+export async function searchTradersByUsername(
+  rawQuery: string,
+  publicPool: CommunityProfile[],
+  myUid: string
+): Promise<CommunityProfile[]> {
+  const res = await smartSearchTraders(rawQuery, publicPool, myUid);
+  return res.all.map((entry) => entry.item);
 }
 
 // ─── Follows, Friend Requests, Friendships, Blocks & Reports ────────────────
@@ -637,28 +708,20 @@ export async function submitContentReport(params: {
 
 // ─── Posts, Comments, Likes & Saved Collections ─────────────────────────────
 export function subscribePublicPosts(cb: (posts: CommunityPost[]) => void): Unsubscribe {
+  // Single equality query avoids composite-index delays and listener leaks; sort bounded batch client-side.
   const q = query(
     collection(db, 'communityPosts'),
     where('visibility', '==', 'public'),
-    orderBy('createdAt', 'desc'),
     limit(60)
   );
   return onSnapshot(
     q,
-    (snap) => cb(snap.docs.map((d) => ({ ...(d.data() as CommunityPost), id: d.id }))),
-    () => {
-      // Fallback without composite index if needed
-      const fallback = query(
-        collection(db, 'communityPosts'),
-        where('visibility', '==', 'public'),
-        limit(60)
-      );
-      onSnapshot(fallback, (snap) => {
-        const list = snap.docs.map((d) => ({ ...(d.data() as CommunityPost), id: d.id }));
-        list.sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt));
-        cb(list);
-      });
-    }
+    (snap) => {
+      const list = snap.docs.map((d) => ({ ...(d.data() as CommunityPost), id: d.id }));
+      list.sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt));
+      cb(list);
+    },
+    (err) => console.warn('Public posts listener error:', err)
   );
 }
 
@@ -1387,14 +1450,22 @@ export function subscribeCommunities(uid: string, cb: (groups: CommunityGroup[])
     cb(list);
   };
 
-  const u1 = onSnapshot(q, (snap) => {
-    pub = snap.docs.map((d) => ({ ...(d.data() as CommunityGroup), id: d.id }));
-    merge();
-  });
-  const u2 = onSnapshot(qPriv, (snap) => {
-    priv = snap.docs.map((d) => ({ ...(d.data() as CommunityGroup), id: d.id }));
-    merge();
-  });
+  const u1 = onSnapshot(
+    q,
+    (snap) => {
+      pub = snap.docs.map((d) => ({ ...(d.data() as CommunityGroup), id: d.id }));
+      merge();
+    },
+    (err) => console.warn('Public communities listener error:', err)
+  );
+  const u2 = onSnapshot(
+    qPriv,
+    (snap) => {
+      priv = snap.docs.map((d) => ({ ...(d.data() as CommunityGroup), id: d.id }));
+      merge();
+    },
+    (err) => console.warn('Private communities listener error:', err)
+  );
 
   return () => {
     u1();

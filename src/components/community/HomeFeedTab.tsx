@@ -493,24 +493,27 @@ export function PostCard({
               <span className="text-[11px] mp-muted">@{post.authorUsername}</span>
               <span className="text-[11px] mp-faint">· {formatRelativeTime(post.createdAt)}</span>
             </div>
-            <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
-              <span className="text-[10px] px-1.5 py-0.5 rounded-md border mp-border mp-surface-2 mp-muted capitalize">
-                {post.category}
-              </span>
+            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-0.5 text-[11px] mp-muted">
+              <span className="capitalize">{post.category}</span>
               {post.communityName && (
-                <span className="text-[10px] px-1.5 py-0.5 rounded-md mp-green-bg mp-green-border border font-medium">
-                  {post.communityName}
-                </span>
+                <>
+                  <span aria-hidden="true" className="opacity-45">·</span>
+                  <span className="mp-green font-medium">{post.communityName}</span>
+                </>
               )}
               {post.sourceJournalTitle && (
-                <span className="text-[10px] px-1.5 py-0.5 rounded-md border mp-border mp-surface-2 mp-faint">
-                  From journal
-                </span>
+                <>
+                  <span aria-hidden="true" className="opacity-45">·</span>
+                  <span className="mp-faint">From journal</span>
+                </>
               )}
               {post.pinned && (
-                <span className="text-[10px] inline-flex items-center gap-0.5 mp-green font-medium">
-                  <Pin className="w-3 h-3" /> Pinned
-                </span>
+                <>
+                  <span aria-hidden="true" className="opacity-45">·</span>
+                  <span className="inline-flex items-center gap-0.5 mp-green font-medium">
+                    <Pin className="w-3 h-3" /> Pinned
+                  </span>
+                </>
               )}
             </div>
           </div>
@@ -618,7 +621,7 @@ export function PostCard({
             }`}
           >
             <Heart className={`w-3.5 h-3.5 ${liked ? 'fill-current' : ''}`} />
-            <span className="tabular-nums">{likesCount}</span>
+            <span className="font-mono tabular-nums">{likesCount}</span>
           </button>
           <button
             type="button"
@@ -626,7 +629,7 @@ export function PostCard({
             className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs mp-muted hover:mp-surface-2 cursor-pointer"
           >
             <MessageCircle className="w-3.5 h-3.5" />
-            <span className="tabular-nums">{post.commentsCount || 0}</span>
+            <span className="font-mono tabular-nums">{post.commentsCount || 0}</span>
           </button>
           <button
             type="button"
@@ -635,7 +638,7 @@ export function PostCard({
             title="Repost"
           >
             <Repeat2 className="w-3.5 h-3.5" />
-            <span className="tabular-nums">{post.repostsCount || 0}</span>
+            <span className="font-mono tabular-nums">{post.repostsCount || 0}</span>
           </button>
           <button
             type="button"

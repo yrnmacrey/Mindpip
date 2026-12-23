@@ -5,6 +5,7 @@ import {
   Flag,
   MessageSquare,
   Search,
+  Sparkles,
   UserCheck,
   UserMinus,
   UserPlus,
@@ -24,16 +25,17 @@ import {
   blockUser,
   cancelFriendRequest,
   declineFriendRequest,
-  findTraderByExactUsername,
   followTrader,
   formatRelativeTime,
   listPostsByAuthor,
   listPublicTraders,
   removeFriend,
   sendFriendRequest,
+  smartSearchTraders,
   unblockUser,
   unfollowTrader,
 } from '../../lib/communityService';
+import type { SmartSearchOutcome } from '../../lib/fuzzySearch';
 import { ReportModal, TraderAvatar } from './CommunityShared';
 
 export function TraderCard({
@@ -203,13 +205,13 @@ export function ExploreTradersTab({
   onViewProfile: (trader: CommunityProfile) => void;
 }) {
   const [searchInput, setSearchInput] = useState('');
-  const [searchResult, setSearchResult] = useState<CommunityProfile | null | undefined>(undefined);
+  const [searchOutcome, setSearchOutcome] = useState<SmartSearchOutcome<CommunityProfile> | null>(null);
   const [searching, setSearching] = useState(false);
   const [traders, setTraders] = useState<CommunityProfile[]>([]);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    listPublicTraders(40).then(setTraders).catch(() => {});
+    listPublicTraders(80).then(setTraders).catch(() => {});
   }, []);
 
   const followingSet = new Set(following.map((f) => f.followeeId));
@@ -219,14 +221,38 @@ export function ExploreTradersTab({
   const inSet = new Set(incomingReqs.map((r) => r.fromUid));
   const blockedSet = new Set(blocked.map((b) => b.blockedUid));
 
-  const runExactSearch = async (e: React.FormEvent) => {
+  // Automatic live typo-tolerant search as you type
+  useEffect(() => {
+    const cleaned = searchInput.trim();
+    if (!cleaned) {
+      setSearchOutcome(null);
+      setSearching(false);
+      return;
+    }
+    let active = true;
+    const timer = window.setTimeout(async () => {
+      setSearching(true);
+      try {
+        const res = await smartSearchTraders(cleaned, traders, myProfile.ownerId);
+        if (active) setSearchOutcome(res);
+      } finally {
+        if (active) setSearching(false);
+      }
+    }, 220);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [searchInput, traders, myProfile.ownerId]);
+
+  const runSmartSearch = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleaned = searchInput.trim().replace(/^@/, '');
+    const cleaned = searchInput.trim();
     if (!cleaned) return;
     setSearching(true);
     try {
-      const found = await findTraderByExactUsername(cleaned);
-      setSearchResult(found);
+      const res = await smartSearchTraders(cleaned, traders, myProfile.ownerId);
+      setSearchOutcome(res);
     } finally {
       setSearching(false);
     }
@@ -237,25 +263,39 @@ export function ExploreTradersTab({
     window.setTimeout(() => setStatusMsg(null), 2600);
   };
 
+  const visibleMatches = (searchOutcome?.all || []).filter(
+    (entry) => !blockedSet.has(entry.item.ownerId)
+  );
+
   return (
     <div className="max-w-4xl mx-auto p-4 md:p-6 space-y-6">
       <div className="mp-surface border mp-border rounded-2xl p-4 space-y-3">
-        <div className="space-y-1">
-          <h2 className="text-sm font-semibold mp-text">Find traders by exact username</h2>
+        <div className="space-y-0.5">
+          <h2 className="text-sm font-semibold mp-text">Find traders</h2>
           <p className="text-xs mp-muted">
-            Usernames are globally unique and case-insensitive (@TraderAlex matches @traderalex).
+            Search by @username, name, or pair — typos are automatically detected with closest suggestions.
           </p>
         </div>
-        <form onSubmit={runExactSearch} className="flex gap-2">
+        <form onSubmit={runSmartSearch} className="flex gap-2">
           <div className="relative flex-1">
             <Search className="w-3.5 h-3.5 mp-muted absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Enter exact @username…"
-              className="w-full pl-9 pr-3 py-2 rounded-xl border mp-border mp-surface-2 text-xs mp-text focus:outline-none"
+              placeholder="Search @username, name, or pair…"
+              className="w-full pl-9 pr-8 py-2 rounded-xl border mp-border mp-surface-2 text-xs mp-text focus:outline-none focus:ring-1 focus:ring-emerald-600/40"
             />
+            {searchInput && (
+              <button
+                type="button"
+                onClick={() => setSearchInput('')}
+                className="p-1 rounded-full mp-muted hover:mp-text absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer"
+                aria-label="Clear search"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
           <button
             type="submit"
@@ -266,24 +306,49 @@ export function ExploreTradersTab({
           </button>
         </form>
         {statusMsg && <p className="text-xs mp-green">{statusMsg}</p>}
-        {searchResult === null && (
+
+        {searchOutcome?.didAutoCorrect && searchOutcome.suggestions[0] && (
+          <div className="flex flex-wrap items-center gap-1.5 px-3 py-2 rounded-xl mp-surface-2 text-xs mp-muted">
+            <Sparkles className="w-3.5 h-3.5 mp-green shrink-0" />
+            <span>Did you mean</span>
+            {searchOutcome.suggestions.slice(0, 3).map((s) => (
+              <button
+                key={s.item.ownerId}
+                type="button"
+                onClick={() => setSearchInput(`@${s.item.username}`)}
+                className="font-semibold mp-green hover:underline cursor-pointer"
+              >
+                @{s.item.username}
+              </button>
+            ))}
+            <span>?</span>
+          </div>
+        )}
+
+        {searchInput.trim() && !searching && searchOutcome && visibleMatches.length === 0 && (
           <p className="text-xs mp-muted">
-            No trader found with exact username @{searchInput.trim().replace(/^@/, '')}.
+            No close match found for &ldquo;{searchInput.trim()}&rdquo;. Check the spelling or try a shorter name.
           </p>
         )}
-        {searchResult && (
-          <TraderCard
-            trader={searchResult}
-            myProfile={myProfile}
-            isFollowing={followingSet.has(searchResult.ownerId)}
-            isFriend={friendSet.has(searchResult.ownerId)}
-            hasOutgoingReq={outSet.has(searchResult.ownerId)}
-            hasIncomingReq={inSet.has(searchResult.ownerId)}
-            isBlocked={blockedSet.has(searchResult.ownerId)}
-            onOpenProfile={onViewProfile}
-            onMessage={onStartMessage}
-            onStatusChanged={announce}
-          />
+
+        {visibleMatches.length > 0 && (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+            {visibleMatches.map(({ item }) => (
+              <TraderCard
+                key={item.ownerId}
+                trader={item}
+                myProfile={myProfile}
+                isFollowing={followingSet.has(item.ownerId)}
+                isFriend={friendSet.has(item.ownerId)}
+                hasOutgoingReq={outSet.has(item.ownerId)}
+                hasIncomingReq={inSet.has(item.ownerId)}
+                isBlocked={false}
+                onOpenProfile={onViewProfile}
+                onMessage={onStartMessage}
+                onStatusChanged={announce}
+              />
+            ))}
+          </div>
         )}
       </div>
 

@@ -18,8 +18,9 @@ import {
 import { useApp } from '../contexts/AppContext';
 import { DEVELOPER_EMAIL, type ChangelogItem, type SystemMode } from '../types/mindpip';
 import { downloadTextFile, todayISO } from '../lib/format';
+import { AdminActiveUsersPanel } from './community/AdminActiveUsersPanel';
 
-type DevTab = 'site' | 'crud' | 'changelog' | 'logs' | 'backup';
+type DevTab = 'site' | 'users' | 'crud' | 'changelog' | 'logs' | 'backup';
 
 type CollectionKey =
   | 'entries'
@@ -489,6 +490,7 @@ export function DeveloperConsole() {
 
   const TABS: { id: DevTab; label: string }[] = [
     { id: 'site', label: 'Site Controls' },
+    { id: 'users', label: 'Active Users' },
     { id: 'crud', label: 'Database CRUD' },
     { id: 'changelog', label: `Changelog (${changelog.length})` },
     { id: 'logs', label: `System Logs (${systemLogs.length})` },
@@ -1100,6 +1102,13 @@ export function DeveloperConsole() {
               <div><span className="mp-faint block">Growth</span><strong>{growthSnapshots.length}</strong></div>
               <div><span className="mp-faint block">Audit Logs</span><strong>{auditLogs.length}</strong></div>
             </div>
+          </section>
+        )}
+
+        {/* ── TAB: ACTIVE COMMUNITY USERS (OWNER ONLY) ── */}
+        {tab === 'users' && (
+          <section className="mp-panel-enter">
+            <AdminActiveUsersPanel />
           </section>
         )}
       </div>
