@@ -3,6 +3,7 @@ import {
   Bell,
   Compass,
   Hash,
+  HelpCircle,
   MessageCircle,
   RefreshCw,
   Search,
@@ -50,6 +51,14 @@ import { TradingSessionsTab } from './TradingSessionsTab';
 import { CommunitiesTab } from './CommunitiesTab';
 import { NotificationsDrawer } from './NotificationsDrawer';
 import { AdminActiveUsersPanel } from './AdminActiveUsersPanel';
+import {
+  CommunityQuickTourModal,
+  CommunitySetupTutorial,
+  hasSeenCommunityTour,
+  hasSeenSetupTutorial,
+  markCommunityTourSeen,
+  markSetupTutorialSeen,
+} from './CommunityTutorial';
 import { TraderAvatar } from './CommunityShared';
 
 const RAIL_ITEMS: Array<{ id: CommunityTab; label: string; icon: typeof MessageCircle }> = [
@@ -80,6 +89,8 @@ export function CommunityView() {
   const [viewedTrader, setViewedTrader] = useState<CommunityProfile | null>(null);
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
   const [inviteSessionFriendUid, setInviteSessionFriendUid] = useState<string | null>(null);
+  const [showSetupTutorial, setShowSetupTutorial] = useState(false);
+  const [showQuickTour, setShowQuickTour] = useState(false);
 
   const [posts, setPosts] = useState<CommunityPost[]>([]);
   const [following, setFollowing] = useState<FollowEdge[]>([]);
@@ -144,6 +155,20 @@ export function CommunityView() {
   }, [uid, retryKey]);
 
   const hasProfile = Boolean(profile?.ownerId);
+
+  // Automatically open first-time setup walkthrough when user has no @username yet
+  useEffect(() => {
+    if (!uid || profile !== null) return;
+    setShowSetupTutorial(!hasSeenSetupTutorial(uid));
+  }, [uid, profile]);
+
+  // Show the quick section guide once automatically for first-time Community members
+  useEffect(() => {
+    if (!uid || !hasProfile) return;
+    if (!hasSeenCommunityTour(uid)) {
+      setShowQuickTour(true);
+    }
+  }, [uid, hasProfile]);
 
   // Step 2: Only attach live social listeners AFTER the user has a profile (dramatically faster startup).
   useEffect(() => {
@@ -244,14 +269,44 @@ export function CommunityView() {
   }
 
   if (profile === null) {
+    if (showSetupTutorial) {
+      return (
+        <div className="h-full overflow-y-auto mp-bg">
+          <CommunitySetupTutorial
+            onFinish={() => {
+              markSetupTutorialSeen(uid);
+              setShowSetupTutorial(false);
+            }}
+            onSkip={() => {
+              markSetupTutorialSeen(uid);
+              setShowSetupTutorial(false);
+            }}
+          />
+        </div>
+      );
+    }
     return (
       <div className="h-full overflow-y-auto mp-bg">
+        <div className="max-w-2xl mx-auto px-4 md:px-6 pt-4 flex justify-end">
+          <button
+            type="button"
+            onClick={() => setShowSetupTutorial(true)}
+            className="inline-flex items-center gap-1.5 text-xs mp-muted hover:mp-green cursor-pointer transition-colors"
+          >
+            <HelpCircle className="w-3.5 h-3.5" />
+            <span>How Community &amp; @usernames work</span>
+          </button>
+        </div>
         <ProfileEditorPanel
           uid={uid}
           initialDisplayName={user?.displayName || ''}
           existingProfile={null}
           onboarding
-          onSaved={(saved) => setProfile(saved)}
+          onSaved={(saved) => {
+            markSetupTutorialSeen(uid);
+            setProfile(saved);
+            setShowQuickTour(true);
+          }}
         />
       </div>
     );
@@ -321,6 +376,16 @@ export function CommunityView() {
         </nav>
 
         <div className="flex md:flex-col items-center gap-1.5 shrink-0 pl-1 md:pl-0 md:pt-2 md:border-t mp-border-subtle">
+          <button
+            type="button"
+            onClick={() => setShowQuickTour(true)}
+            className="w-9 h-9 rounded-xl flex items-center justify-center mp-muted hover:mp-text hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer transition-colors"
+            aria-label="Community guide"
+            title="Community guide"
+          >
+            <HelpCircle className="w-[18px] h-[18px]" />
+          </button>
+
           <button
             type="button"
             onClick={() => setShowNotifs(true)}
@@ -490,6 +555,21 @@ export function CommunityView() {
           isFriend={friendSet.has(viewedTrader.ownerId)}
           onClose={() => setViewedTrader(null)}
           onMessage={handleStartMessage}
+        />
+      )}
+
+      {showQuickTour && (
+        <CommunityQuickTourModal
+          username={profile.username}
+          onClose={() => {
+            markCommunityTourSeen(uid);
+            setShowQuickTour(false);
+          }}
+          onOpenTab={(tab) => {
+            markCommunityTourSeen(uid);
+            setActiveTab(tab);
+            setShowQuickTour(false);
+          }}
         />
       )}
     </div>
