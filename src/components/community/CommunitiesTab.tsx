@@ -443,7 +443,7 @@ export function CommunitiesTab({
   if (activeGroup) {
     const GroupIcon = pickTopicIcon(activeGroup.topic || '');
     return (
-      <div className="h-full flex flex-col min-w-0 min-h-0 overflow-hidden mp-bg">
+      <div className="h-full flex flex-col min-w-0 min-h-0 overflow-hidden mp-doodle-bg">
         {/* Room top header */}
         <header className="px-4 sm:px-6 py-3.5 border-b mp-border-subtle mp-surface shrink-0 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">

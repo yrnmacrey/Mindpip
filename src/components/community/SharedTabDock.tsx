@@ -330,7 +330,7 @@ export function SharedTabDock({
 
   return (
     <div
-      className={`h-full flex flex-col min-w-0 min-h-0 mp-bg border-l mp-border-subtle ${
+      className={`h-full flex flex-col min-w-0 min-h-0 mp-doodle-bg border-l mp-border-subtle ${
         expanded ? 'flex-[1.6]' : 'flex-1'
       }`}
     >

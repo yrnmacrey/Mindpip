@@ -610,9 +610,10 @@ export function CalendarView({ onOpenEntry }: CalendarViewProps) {
                   >
                     <StreakPetCharacter
                       stage={currentStage.stage}
+                      species={pet.species}
                       mood={mood}
                       pose={pose}
-                      size={88}
+                      size={90}
                       lookX={look.x}
                       lookY={look.y}
                       showCushion={walkSlot === 0}
@@ -1176,9 +1177,10 @@ export function CalendarView({ onOpenEntry }: CalendarViewProps) {
               <div className="flex justify-center">
                 <StreakPetCharacter
                   stage={currentStage.stage}
+                  species={pet.species}
                   mood="celebrating"
                   pose="celebrate"
-                  size={128}
+                  size={132}
                   showCushion
                   reduceMotion={reduceMotion}
                 />

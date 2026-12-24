@@ -1,5 +1,114 @@
 import type { CalendarDay, JournalEntry } from '../types/mindpip';
 
+export type PetSpecies =
+  | 'fox'
+  | 'redpanda'
+  | 'owl'
+  | 'otter'
+  | 'axolotl'
+  | 'penguin'
+  | 'wolf'
+  | 'lion'
+  | 'dragon'
+  | 'capybara'
+  | 'bunny'
+  | 'koala'
+  | 'frog'
+  | 'raccoon'
+  | 'shiba'
+  | 'cat'
+  | 'bear'
+  | 'elephant'
+  | 'toucan'
+  | 'tiger'
+  | 'duck'
+  | 'hedgehog'
+  | 'llama'
+  | 'dolphin';
+
+export interface PetSpeciesInfo {
+  id: PetSpecies;
+  label: string;
+  defaultName: string;
+  vibe: string;
+  accent: string;
+  greeting: string;
+}
+
+export const PET_SPECIES: PetSpeciesInfo[] = [
+  { id: 'fox', label: 'Red Fox', defaultName: 'Ember', vibe: 'Clever & observant', accent: '#e0642d', greeting: 'Eyes sharp, patience steady. Let’s journal!' },
+  { id: 'redpanda', label: 'Red Panda', defaultName: 'Mochi', vibe: 'Warm & balanced', accent: '#d96b38', greeting: 'Deep breath — one thoughtful page today.' },
+  { id: 'owl', label: 'Snowy Owl', defaultName: 'Orla', vibe: 'Calm & wise', accent: '#4f7ea8', greeting: 'Hoo saw that clean setup? Write it down!' },
+  { id: 'otter', label: 'River Otter', defaultName: 'Pebble', vibe: 'Playful & steady', accent: '#8c5e3c', greeting: 'Float past the noise and keep your rhythm.' },
+  { id: 'axolotl', label: 'Axolotl', defaultName: 'Bubbles', vibe: 'Gentle & resilient', accent: '#e87ca8', greeting: 'Tiny steps bloom into big consistency!' },
+  { id: 'penguin', label: 'Penguin', defaultName: 'Waddle', vibe: 'Loyal & disciplined', accent: '#334e68', greeting: 'Steady flippers, calm plan, zero rush.' },
+  { id: 'wolf', label: 'Timber Wolf', defaultName: 'Koda', vibe: 'Focused & patient', accent: '#5f7386', greeting: 'Wait for your moment. Never chase.' },
+  { id: 'lion', label: 'Lion Cub', defaultName: 'Sol', vibe: 'Brave & composed', accent: '#d9932e', greeting: 'Protect your peace like a king protects his den.' },
+  { id: 'dragon', label: 'Pocket Dragon', defaultName: 'Cinder', vibe: 'Bold & curious', accent: '#0f9473', greeting: 'Small spark today, strong flame tomorrow.' },
+  { id: 'capybara', label: 'Capybara', defaultName: 'Yuzu', vibe: 'Unbothered & zen', accent: '#b88450', greeting: 'Zero panic. Just breathe and observe.' },
+  { id: 'bunny', label: 'Lop Bunny', defaultName: 'Clover', vibe: 'Kind & attentive', accent: '#c9888c', greeting: 'Hop in softly — honesty beats perfection.' },
+  { id: 'koala', label: 'Koala', defaultName: 'Breeze', vibe: 'Restful & patient', accent: '#6b7e8a', greeting: 'Rest is a position too. Good to see you!' },
+  { id: 'frog', label: 'Tree Frog', defaultName: 'Sprout', vibe: 'Grounded & bright', accent: '#3ea357', greeting: 'Ribbit! Ready to capture today’s lesson?' },
+  { id: 'raccoon', label: 'Raccoon', defaultName: 'Ziggy', vibe: 'Resourceful & witty', accent: '#5e626b', greeting: 'Sneaking a quick reflection beats guesswork!' },
+  { id: 'shiba', label: 'Shiba Pup', defaultName: 'Pip', vibe: 'Bright & faithful', accent: '#d99145', greeting: 'Tail wagging — let’s write down today’s lesson!' },
+  { id: 'cat', label: 'Calico Cat', defaultName: 'Nutmeg', vibe: 'Selective & calm', accent: '#d97c3e', greeting: 'Purr-fect patience wins every single week.' },
+  { id: 'bear', label: 'Honey Bear', defaultName: 'Maple', vibe: 'Strong & warm', accent: '#996033', greeting: 'Strong habits feel cozy once you build them.' },
+  { id: 'elephant', label: 'Baby Elephant', defaultName: 'Taro', vibe: 'Wise & mindful', accent: '#7b8aa0', greeting: 'Never forget your process over the outcome.' },
+  { id: 'toucan', label: 'Toucan', defaultName: 'Mango', vibe: 'Vibrant & alert', accent: '#eb8d1f', greeting: 'Bright eyes on the chart, calm heart inside.' },
+  { id: 'tiger', label: 'Snow Tiger', defaultName: 'Nimbus', vibe: 'Composed & poised', accent: '#54738f', greeting: 'Quiet focus beats loud hype every time.' },
+  { id: 'duck', label: 'Duckling', defaultName: 'Puddle', vibe: 'Cheerful & light', accent: '#e3ae22', greeting: 'Quack! Let’s keep today light and honest.' },
+  { id: 'hedgehog', label: 'Hedgehog', defaultName: 'Thistle', vibe: 'Thoughtful & snug', accent: '#8f6544', greeting: 'Small careful notes build real confidence.' },
+  { id: 'llama', label: 'Cloud Llama', defaultName: 'Puff', vibe: 'Airy & upbeat', accent: '#9a7cb0', greeting: 'Chin up — one clean page at a time!' },
+  { id: 'dolphin', label: 'Dolphin', defaultName: 'Ripple', vibe: 'Fluid & smart', accent: '#2391a8', greeting: 'Flow with the market, never fight the tide.' },
+];
+
+export const PET_SPECIES_MAP: Record<PetSpecies, PetSpeciesInfo> = PET_SPECIES.reduce(
+  (acc, item) => {
+    acc[item.id] = item;
+    return acc;
+  },
+  {} as Record<PetSpecies, PetSpeciesInfo>
+);
+
+export function getSpeciesInfo(species?: PetSpecies | string | null): PetSpeciesInfo {
+  if (species && species in PET_SPECIES_MAP) {
+    return PET_SPECIES_MAP[species as PetSpecies];
+  }
+  return PET_SPECIES_MAP.fox;
+}
+
+const LOCAL_SEED_KEY = 'trademind_pet_local_seed_v1';
+
+function getLocalSeed(): string {
+  try {
+    const existing = localStorage.getItem(LOCAL_SEED_KEY);
+    if (existing) return existing;
+    const created = `anon_${Math.random().toString(36).slice(2, 10)}_${Date.now().toString(36)}`;
+    localStorage.setItem(LOCAL_SEED_KEY, created);
+    return created;
+  } catch {
+    return 'trademind_guest';
+  }
+}
+
+function hashStringToIndex(str: string, mod: number): number {
+  let hash = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    hash ^= str.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return Math.abs(hash) % mod;
+}
+
+/**
+ * Assigns each user a distinct cartoon animal species deterministically from their uid
+ * (or a persisted random browser seed if signed out).
+ */
+export function getDefaultSpeciesForUser(uid?: string | null): PetSpecies {
+  const key = uid && uid.trim() ? `tm_animal_${uid.trim()}` : getLocalSeed();
+  return PET_SPECIES[hashStringToIndex(key, PET_SPECIES.length)].id;
+}
+
 export interface PetStage {
   stage: number;
   name: string;
@@ -20,11 +129,11 @@ export type PetMood = 'happy' | 'excited' | 'curious' | 'sleepy' | 'encouraging'
 export type PetActionType = 'login' | 'entry' | 'checklist' | 'sticky' | 'voice' | 'pet';
 
 export const PET_STAGES: PetStage[] = [
-  { stage: 1, name: 'Sleepy Pup', minStreak: 0, minXp: 0, tagline: 'Tiny paws ready to learn your rhythm.', accent: '#f5d0a9' },
-  { stage: 2, name: 'Curious Pup', minStreak: 3, minXp: 40, tagline: 'Tail wagging — habit is taking shape.', accent: '#f0b878' },
-  { stage: 3, name: 'Loyal Buddy', minStreak: 7, minXp: 110, tagline: 'Right beside you on every journal page.', accent: '#e09a52' },
+  { stage: 1, name: 'Little Buddy', minStreak: 0, minXp: 0, tagline: 'Ready to learn your journaling rhythm.', accent: '#f5d0a9' },
+  { stage: 2, name: 'Curious Pal', minStreak: 3, minXp: 40, tagline: 'Habit taking shape — ears perked up.', accent: '#f0b878' },
+  { stage: 3, name: 'Loyal Friend', minStreak: 7, minXp: 110, tagline: 'Beside you on every honest journal page.', accent: '#e09a52' },
   { stage: 4, name: 'Golden Guardian', minStreak: 14, minXp: 240, tagline: 'Steady, calm, and always cheering you on.', accent: '#089981' },
-  { stage: 5, name: 'Cloud Spirit', minStreak: 30, minXp: 500, tagline: 'Consistency mastered — floating proud.', accent: '#fbbf24' },
+  { stage: 5, name: 'Legend Spirit', minStreak: 30, minXp: 500, tagline: 'Consistency mastered — shining proud.', accent: '#fbbf24' },
 ];
 
 export const STREAK_MILESTONES: StreakMilestone[] = [
@@ -61,8 +170,9 @@ export const STREAK_MILESTONES: StreakMilestone[] = [
 ];
 
 export interface StreakPetState {
+  species: PetSpecies;
   petName: string;
-  activeDays: string[]; // Legacy/XP check-in dates (ISO YYYY-MM-DD)
+  activeDays: string[];
   totalXp: number;
   longestStreak: number;
   dailyTasks: Record<string, Partial<Record<PetActionType, boolean>>>;
@@ -120,11 +230,6 @@ export function isMeaningfulJournalEntry(entry: JournalEntry): boolean {
   return hasText;
 }
 
-/**
- * Computes true journaling consistency dates from real saved data.
- * Never counts empty logins; deliberate no-trade / no-valid-setup days count
- * when explicitly documented by the user.
- */
 export function computeJournalingDates(
   entries: JournalEntry[],
   calendarDays: CalendarDay[] = []
@@ -181,9 +286,6 @@ export function computeLongestStreak(dates: string[]): number {
   return best;
 }
 
-/**
- * Maps each milestone (3, 7, 14, 30, 60) to the real ISO date the user first reached it.
- */
 export function computeMilestoneDates(dates: string[]): Record<number, string> {
   const unique = Array.from(new Set(dates.filter(Boolean))).sort();
   const map: Record<number, string> = {};
@@ -223,13 +325,16 @@ function getStorageKey(uid?: string | null): string {
 }
 
 export function loadPetState(uid?: string | null): StreakPetState {
+  const assignedSpecies = getDefaultSpeciesForUser(uid);
+  const assignedInfo = getSpeciesInfo(assignedSpecies);
   const fallback: StreakPetState = {
-    petName: 'Pip',
+    species: assignedSpecies,
+    petName: assignedInfo.defaultName,
     activeDays: [],
     totalXp: 0,
     longestStreak: 0,
     dailyTasks: {},
-    lastCheer: "Hi! I'm here to keep you company while you journal.",
+    lastCheer: assignedInfo.greeting,
     motionEnabled: true,
     achievedMilestones: [],
     updatedAt: new Date().toISOString(),
@@ -238,13 +343,28 @@ export function loadPetState(uid?: string | null): StreakPetState {
     const raw = localStorage.getItem(getStorageKey(uid));
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<StreakPetState>;
+    const validSpecies =
+      parsed.species && parsed.species in PET_SPECIES_MAP ? parsed.species : assignedSpecies;
+    const speciesInfo = getSpeciesInfo(validSpecies);
+    const hadOldDefaultName =
+      !parsed.species &&
+      typeof parsed.petName === 'string' &&
+      parsed.petName.trim() === 'Pip' &&
+      validSpecies !== 'shiba';
+    const resolvedName = hadOldDefaultName
+      ? speciesInfo.defaultName
+      : typeof parsed.petName === 'string' && parsed.petName.trim()
+        ? parsed.petName.trim().slice(0, 20)
+        : speciesInfo.defaultName;
+
     return {
-      petName: typeof parsed.petName === 'string' && parsed.petName.trim() ? parsed.petName.trim().slice(0, 20) : 'Pip',
+      species: validSpecies,
+      petName: resolvedName,
       activeDays: Array.isArray(parsed.activeDays) ? parsed.activeDays.filter(Boolean) : [],
       totalXp: typeof parsed.totalXp === 'number' ? parsed.totalXp : 0,
       longestStreak: typeof parsed.longestStreak === 'number' ? parsed.longestStreak : 0,
       dailyTasks: parsed.dailyTasks && typeof parsed.dailyTasks === 'object' ? parsed.dailyTasks : {},
-      lastCheer: typeof parsed.lastCheer === 'string' ? parsed.lastCheer : fallback.lastCheer,
+      lastCheer: typeof parsed.lastCheer === 'string' ? parsed.lastCheer : speciesInfo.greeting,
       motionEnabled: typeof parsed.motionEnabled === 'boolean' ? parsed.motionEnabled : true,
       achievedMilestones: Array.isArray(parsed.achievedMilestones)
         ? parsed.achievedMilestones.filter((n): n is number => typeof n === 'number')
@@ -262,6 +382,32 @@ export function savePetState(uid: string | null | undefined, state: StreakPetSta
   } catch {
     // ignore storage errors
   }
+}
+
+export function setPetSpecies(uid: string | null | undefined, species: PetSpecies): StreakPetState {
+  const current = loadPetState(uid);
+  const oldInfo = getSpeciesInfo(current.species);
+  const nextInfo = getSpeciesInfo(species);
+  // Keep user's custom name if they renamed their companion; otherwise switch to the new animal's name
+  const keepCustomName =
+    current.petName.trim().length > 0 && current.petName.trim() !== oldInfo.defaultName;
+  const next: StreakPetState = {
+    ...current,
+    species,
+    petName: keepCustomName ? current.petName : nextInfo.defaultName,
+    lastCheer: nextInfo.greeting,
+    updatedAt: new Date().toISOString(),
+  };
+  savePetState(uid, next);
+  window.dispatchEvent(new CustomEvent('trademind-pet-updated', { detail: next }));
+  return next;
+}
+
+export function rerollPetSpecies(uid: string | null | undefined): StreakPetState {
+  const current = loadPetState(uid);
+  const pool = PET_SPECIES.filter((s) => s.id !== current.species);
+  const pick = pool[Math.floor(Math.random() * pool.length)] || PET_SPECIES[0];
+  return setPetSpecies(uid, pick.id);
 }
 
 export function syncAchievedMilestones(
@@ -316,6 +462,7 @@ export function recordPetActivity(
   const earned = STREAK_MILESTONES.filter((m) => longest >= m.days).map((m) => m.days);
   const mergedMilestones = Array.from(new Set([...current.achievedMilestones, ...earned])).sort((a, b) => a - b);
 
+  const info = getSpeciesInfo(current.species);
   const cheer =
     action === 'sticky'
       ? 'Nice sticky note — catching small thoughts builds clarity!'
@@ -327,7 +474,9 @@ export function recordPetActivity(
             ? 'Hearing your reflection helps keep things grounded.'
             : isReturningAfterGap(realDates) && action === 'login'
               ? PET_RETURN_CHEERS[Math.floor(Math.random() * PET_RETURN_CHEERS.length)]
-              : PET_CHEERS[Math.floor(Math.random() * PET_CHEERS.length)];
+              : action === 'pet' && Math.random() < 0.35
+                ? info.greeting
+                : PET_CHEERS[Math.floor(Math.random() * PET_CHEERS.length)];
 
   const next: StreakPetState = {
     ...current,
@@ -346,7 +495,8 @@ export function recordPetActivity(
 
 export function renamePet(uid: string | null | undefined, name: string): StreakPetState {
   const current = loadPetState(uid);
-  const clean = name.trim().slice(0, 20) || 'Pip';
+  const fallbackName = getSpeciesInfo(current.species).defaultName;
+  const clean = name.trim().slice(0, 20) || fallbackName;
   const next: StreakPetState = {
     ...current,
     petName: clean,

@@ -176,7 +176,7 @@ function WorkspaceShell({ splashDone }: { splashDone: boolean }) {
 
   if (!authReady) {
     return (
-      <div className="min-h-screen mp-bg mp-text flex items-center justify-center">
+      <div className="min-h-screen mp-doodle-bg mp-text flex items-center justify-center">
         <div className="space-y-3 text-center">
           <MindpipWordmark size="md" />
           <p className="text-sm font-book italic mp-muted">Opening your journal desk…</p>
@@ -220,7 +220,7 @@ function WorkspaceShell({ splashDone }: { splashDone: boolean }) {
   // Require email verification before granting Firestore workspace access
   if (!user.emailVerified) {
     return (
-      <div className="min-h-screen mp-bg mp-text flex flex-col">
+      <div className="min-h-screen mp-doodle-bg mp-text flex flex-col">
         <header className="flex items-center justify-between px-6 py-4 border-b mp-border-subtle">
           <MindpipWordmark size="sm" />
           <button
@@ -399,7 +399,7 @@ function WorkspaceShell({ splashDone }: { splashDone: boolean }) {
   };
 
   return (
-    <div className="h-screen w-full flex flex-col overflow-hidden mp-bg mp-text">
+    <div className="h-screen w-full flex flex-col overflow-hidden mp-doodle-bg mp-text">
       {/* Compact Global Banners */}
       {systemStatus.mode === 'maintenance' && isDeveloper && (
         <div className="px-4 py-1.5 text-xs mp-red-bg border-b mp-border flex items-center justify-between gap-4 shrink-0">
@@ -590,7 +590,7 @@ function WorkspaceShell({ splashDone }: { splashDone: boolean }) {
 
           <DeskStatusBar />
 
-          <main className="flex-1 min-h-0 overflow-hidden">
+          <main className="flex-1 min-h-0 overflow-hidden mp-doodle-bg">
             {dataLoading && activeNav === 'journal' ? (
               <div className="h-full flex items-center justify-center text-sm font-book italic mp-muted mp-panel-enter">
                 Gathering your journal pages…

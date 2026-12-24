@@ -181,7 +181,7 @@ export function CommunitySetupTutorial({
   const isLast = stepIdx === SETUP_STEPS.length - 1;
 
   return (
-    <div className="min-h-full flex flex-col items-center justify-center p-4 sm:p-8 mp-bg">
+    <div className="min-h-full flex flex-col items-center justify-center p-4 sm:p-8 mp-doodle-bg">
       <div className="w-full max-w-xl mp-surface border mp-border rounded-2xl mp-shadow overflow-hidden">
         {/* Progress bar */}
         <div className="h-1 w-full mp-surface-2">

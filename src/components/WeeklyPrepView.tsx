@@ -1354,7 +1354,7 @@ export function WeeklyPrepView() {
     ];
 
     return (
-      <div className="h-full flex flex-col overflow-hidden mp-bg mp-text mp-view-enter">
+      <div className="h-full flex flex-col overflow-hidden mp-doodle-bg mp-text mp-view-enter">
         {/* Sticky Top Book Toolbar */}
         <header className="shrink-0 px-4 md:px-8 py-3 border-b mp-border-subtle mp-surface/95 backdrop-blur-sm flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -2089,7 +2089,7 @@ export function WeeklyPrepView() {
   const currentExists = weeklyPlans.some((w) => w.weekStart === currentWeekStart);
 
   return (
-    <div className="h-full overflow-y-auto px-5 md:px-10 py-8 mp-bg mp-text mp-view-enter">
+    <div className="h-full overflow-y-auto px-5 md:px-10 py-8 mp-doodle-bg mp-text mp-view-enter">
       <div className="max-w-6xl mx-auto space-y-8 pb-12">
         {/* Bookshelf Editorial Header */}
         <header className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 pb-6 border-b mp-border-subtle">

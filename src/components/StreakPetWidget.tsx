@@ -1,29 +1,35 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Flame, Check, Edit3, X, Sparkles } from 'lucide-react';
+import { Flame, Check, Edit3, X, Sparkles, Shuffle, ChevronDown, ChevronUp } from 'lucide-react';
 import {
+  PET_SPECIES,
   PET_STAGES,
   computeStreakFromDates,
   getPetStageInfo,
+  getSpeciesInfo,
   loadPetState,
   recordPetActivity,
   renamePet,
+  rerollPetSpecies,
   setPetMotionEnabled,
+  setPetSpecies,
   todayLocalISO,
+  type PetSpecies,
   type StreakPetState,
 } from '../lib/streakPet';
 import { StreakPetCharacter } from './StreakPetCharacter';
 
 interface PetIllustrationProps {
   stage: number;
+  species?: PetSpecies;
   size?: number;
   bouncing?: boolean;
 }
 
-// Re-exported wrapper so any legacy import renders our signature big-eyed plush companion
-export function PetIllustration({ stage, size = 76, bouncing = false }: PetIllustrationProps) {
+export function PetIllustration({ stage, species, size = 76, bouncing = false }: PetIllustrationProps) {
   return (
     <StreakPetCharacter
       stage={stage}
+      species={species}
       size={size}
       pose={bouncing ? 'bounce' : 'idle'}
       mood={bouncing ? 'excited' : 'happy'}
@@ -40,17 +46,16 @@ interface StreakPetWidgetProps {
 export function StreakPetWidget({ uid, entryDates = [], variant = 'card' }: StreakPetWidgetProps) {
   const [pet, setPet] = useState<StreakPetState>(() => loadPetState(uid));
   const [modalOpen, setModalOpen] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [bouncing, setBouncing] = useState(false);
   const [editingName, setEditingName] = useState(false);
   const [nameInput, setNameInput] = useState('');
 
-  // Keep synced with real journal entry dates (does NOT inflate streaks on login alone)
   useEffect(() => {
     const next = loadPetState(uid);
     setPet(next);
   }, [uid, entryDates.length]);
 
-  // Listen for live updates across the app (renaming, XP, motion toggle, stickies, entries)
   useEffect(() => {
     const handler = (e: Event) => {
       const detail = (e as CustomEvent<StreakPetState>).detail;
@@ -60,6 +65,7 @@ export function StreakPetWidget({ uid, entryDates = [], variant = 'card' }: Stre
     return () => window.removeEventListener('trademind-pet-updated', handler);
   }, []);
 
+  const speciesInfo = useMemo(() => getSpeciesInfo(pet.species), [pet.species]);
   const streak = useMemo(() => computeStreakFromDates(entryDates), [entryDates]);
   const { current, next, progressPct } = useMemo(
     () => getPetStageInfo(streak, pet.totalXp),
@@ -79,6 +85,20 @@ export function StreakPetWidget({ uid, entryDates = [], variant = 'card' }: Stre
     setEditingName(false);
   };
 
+  const handlePickSpecies = (species: PetSpecies) => {
+    const updated = setPetSpecies(uid, species);
+    setPet(updated);
+    setBouncing(true);
+    window.setTimeout(() => setBouncing(false), 580);
+  };
+
+  const handleSurpriseSpecies = () => {
+    const updated = rerollPetSpecies(uid);
+    setPet(updated);
+    setBouncing(true);
+    window.setTimeout(() => setBouncing(false), 580);
+  };
+
   const quests = [
     { key: 'entry', label: 'Write a journal page', xp: 25, done: Boolean(todayTasks.entry) },
     { key: 'checklist', label: 'Tick a checklist item', xp: 10, done: Boolean(todayTasks.checklist) },
@@ -89,10 +109,10 @@ export function StreakPetWidget({ uid, entryDates = [], variant = 'card' }: Stre
   const modal = modalOpen && (
     <div className="fixed inset-0 z-[95] flex items-center justify-center p-4">
       <div className="mp-backdrop-enter absolute inset-0 bg-black/55" onClick={() => setModalOpen(false)} />
-      <div className="mp-panel-enter relative w-full max-w-md rounded-2xl mp-surface border mp-border p-6 space-y-5 mp-shadow">
+      <div className="mp-panel-enter relative w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl mp-surface border mp-border p-6 space-y-5 mp-shadow">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <p className="text-[11px] font-mono mp-green">Your journal companion</p>
+            <p className="text-[11px] font-mono mp-green">{speciesInfo.label} · {speciesInfo.vibe}</p>
             {editingName ? (
               <div className="flex items-center gap-2 mt-1">
                 <input
@@ -124,7 +144,7 @@ export function StreakPetWidget({ uid, entryDates = [], variant = 'card' }: Stre
                   setEditingName(true);
                 }}
                 className="group inline-flex items-center gap-1.5 text-xl font-semibold mp-text cursor-pointer"
-                title="Name your streak pet"
+                title="Name your streak companion"
               >
                 <span>{pet.petName}</span>
                 <Edit3 className="w-3.5 h-3.5 mp-faint group-hover:mp-green" />
@@ -141,7 +161,7 @@ export function StreakPetWidget({ uid, entryDates = [], variant = 'card' }: Stre
           </button>
         </div>
 
-        {/* Interactive Plush Pet Showcase */}
+        {/* Interactive Companion Showcase */}
         <div className="relative rounded-2xl mp-surface-2 p-5 flex flex-col items-center text-center gap-2.5 overflow-hidden">
           <div aria-hidden="true" className="mp-pet-ambient pointer-events-none absolute inset-0 opacity-70" />
           <button
@@ -152,7 +172,8 @@ export function StreakPetWidget({ uid, entryDates = [], variant = 'card' }: Stre
           >
             <StreakPetCharacter
               stage={current.stage}
-              size={112}
+              species={pet.species}
+              size={116}
               pose={bouncing ? 'bounce' : 'idle'}
               mood={bouncing ? 'excited' : 'happy'}
               showCushion
@@ -171,6 +192,53 @@ export function StreakPetWidget({ uid, entryDates = [], variant = 'card' }: Stre
             <span className="mp-muted">Best {Math.max(pet.longestStreak, streak)}d</span>
             <span className="mp-muted">{pet.totalXp} XP</span>
           </div>
+        </div>
+
+        {/* Switch Animal Controls (24 wild species!) */}
+        <div className="space-y-2">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setPickerOpen((v) => !v)}
+              className="flex-1 flex items-center justify-between px-3 py-2 rounded-xl mp-surface-2 text-xs font-medium mp-text hover:opacity-90 cursor-pointer"
+            >
+              <span>Switch animal ({PET_SPECIES.length} species)</span>
+              {pickerOpen ? <ChevronUp className="w-3.5 h-3.5 mp-muted" /> : <ChevronDown className="w-3.5 h-3.5 mp-muted" />}
+            </button>
+            <button
+              type="button"
+              onClick={handleSurpriseSpecies}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border mp-border mp-surface text-xs font-medium mp-text hover:mp-green cursor-pointer whitespace-nowrap"
+              title="Pick a random animal companion"
+            >
+              <Shuffle className="w-3.5 h-3.5" />
+              <span>Surprise</span>
+            </button>
+          </div>
+
+          {pickerOpen && (
+            <div className="grid grid-cols-4 gap-2 pt-1 max-h-60 overflow-y-auto pr-1">
+              {PET_SPECIES.map((sp) => {
+                const selected = sp.id === pet.species;
+                return (
+                  <button
+                    key={sp.id}
+                    type="button"
+                    onClick={() => handlePickSpecies(sp.id)}
+                    className={`rounded-xl p-1.5 flex flex-col items-center gap-0.5 text-center border cursor-pointer transition-colors ${
+                      selected
+                        ? 'mp-green-border mp-green-bg'
+                        : 'mp-border-subtle mp-surface-2/60 hover:mp-surface-2'
+                    }`}
+                    title={`${sp.label} — ${sp.vibe}`}
+                  >
+                    <StreakPetCharacter stage={current.stage} species={sp.id} size={42} reduceMotion />
+                    <span className="text-[10px] font-medium mp-text truncate w-full">{sp.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* Progress to Next Stage */}
@@ -194,9 +262,9 @@ export function StreakPetWidget({ uid, entryDates = [], variant = 'card' }: Stre
           )}
         </div>
 
-        {/* Motion Preference Toggle */}
+        {/* Spot Appearance Toggle */}
         <label className="flex items-center justify-between px-3 py-2.5 rounded-xl mp-surface-2 text-xs cursor-pointer">
-          <span className="mp-text font-medium">Animate {pet.petName} hovering around</span>
+          <span className="mp-text font-medium">Let {pet.petName} appear in different spots</span>
           <input
             type="checkbox"
             checked={pet.motionEnabled}
@@ -239,7 +307,7 @@ export function StreakPetWidget({ uid, entryDates = [], variant = 'card' }: Stre
                   title={`${st.name} (Day ${st.minStreak} or ${st.minXp} XP)`}
                 >
                   <div className="flex justify-center">
-                    <StreakPetCharacter stage={st.stage} size={36} reduceMotion />
+                    <StreakPetCharacter stage={st.stage} species={pet.species} size={36} reduceMotion />
                   </div>
                   <p className="text-[9px] font-mono mp-muted mt-0.5 truncate">{st.minStreak}d</p>
                 </div>
@@ -258,12 +326,13 @@ export function StreakPetWidget({ uid, entryDates = [], variant = 'card' }: Stre
           type="button"
           onClick={() => setModalOpen(true)}
           className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl mp-surface-2/80 hover:mp-surface-2 transition-all cursor-pointer text-left"
-          title={`View or rename ${pet.petName} — ${streak}-day streak`}
+          title={`View or switch ${pet.petName} the ${speciesInfo.label} — ${streak}-day streak`}
         >
           <div className="shrink-0">
             <StreakPetCharacter
               stage={current.stage}
-              size={36}
+              species={pet.species}
+              size={38}
               pose={bouncing ? 'bounce' : 'idle'}
               reduceMotion={!pet.motionEnabled}
             />
@@ -296,11 +365,12 @@ export function StreakPetWidget({ uid, entryDates = [], variant = 'card' }: Stre
           type="button"
           onClick={handleCheerPet}
           className="shrink-0 cursor-pointer hover:scale-105 transition-transform"
-          title="Tap to cheer your streak pet"
+          title={`Tap to cheer ${pet.petName}`}
         >
           <StreakPetCharacter
             stage={current.stage}
-            size={60}
+            species={pet.species}
+            size={64}
             pose={bouncing ? 'bounce' : 'idle'}
             mood={bouncing ? 'excited' : 'happy'}
             reduceMotion={!pet.motionEnabled}
@@ -312,10 +382,10 @@ export function StreakPetWidget({ uid, entryDates = [], variant = 'card' }: Stre
               type="button"
               onClick={() => setModalOpen(true)}
               className="text-sm font-semibold mp-text hover:mp-green transition-colors truncate cursor-pointer inline-flex items-center gap-1"
-              title="Open companion card or rename"
+              title="Open companion card, rename, or switch animal"
             >
               <span>{pet.petName}</span>
-              <span className="text-xs font-normal mp-muted">· {current.name}</span>
+              <span className="text-xs font-normal mp-muted">· {speciesInfo.label}</span>
             </button>
             <span className="inline-flex items-center gap-1 text-xs font-mono font-semibold mp-green tabular-nums shrink-0">
               <Flame className="w-3.5 h-3.5" />

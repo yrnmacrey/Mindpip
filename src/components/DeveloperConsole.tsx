@@ -498,7 +498,7 @@ export function DeveloperConsole() {
   ];
 
   return (
-    <div className="h-full overflow-y-auto px-5 md:px-10 py-8 mp-bg mp-text mp-view-enter">
+    <div className="h-full overflow-y-auto px-5 md:px-10 py-8 mp-doodle-bg mp-text mp-view-enter">
       <div className="max-w-6xl mx-auto space-y-6 pb-12">
         {/* Owner Header */}
         <header className="flex flex-wrap items-end justify-between gap-4 pb-5 border-b mp-border-subtle">

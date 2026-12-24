@@ -1692,7 +1692,7 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
             const currentSec = sections.find((s) => s.id === draft.sectionId);
 
             return (
-              <div className="flex-1 flex flex-col min-h-0 mp-bg">
+              <div className="flex-1 flex flex-col min-h-0 mp-doodle-bg">
                 {/* Calm Top Bar */}
                 <div className="border-b mp-border-subtle mp-surface px-4 md:px-8 py-3 shrink-0 space-y-2.5">
                   <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-2.5">

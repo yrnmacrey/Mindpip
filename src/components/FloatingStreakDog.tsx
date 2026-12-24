@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Flame, Heart, Pause, Play, X } from 'lucide-react';
+import { Flame, Heart, Pause, Play, Shuffle, X } from 'lucide-react';
 import {
   computeStreakFromDates,
   getPetStageInfo,
+  getSpeciesInfo,
   loadPetState,
   recordPetActivity,
   type PetMood,
@@ -15,59 +16,60 @@ interface FloatingStreakDogProps {
   entryDates?: string[];
 }
 
-interface Point {
+interface Spot {
   x: number;
   y: number;
+  facingLeft: boolean;
 }
 
-const DOG_SIZE = 78;
+const PET_SIZE = 82;
 const MARGIN = 22;
 
-function getSafeWaypoints(): Point[] {
+function getSafeSpots(): Spot[] {
   const vw = typeof window === 'undefined' ? 1280 : window.innerWidth;
   const vh = typeof window === 'undefined' ? 800 : window.innerHeight;
-  const maxX = Math.max(MARGIN, vw - DOG_SIZE - MARGIN);
-  const maxY = Math.max(MARGIN, vh - DOG_SIZE - MARGIN - 12);
-  const leftSafe = vw >= 768 ? 228 : MARGIN;
-  const topSafe = 66;
+  const maxX = Math.max(MARGIN, vw - PET_SIZE - MARGIN);
+  const maxY = Math.max(MARGIN, vh - PET_SIZE - MARGIN - 12);
+  const leftSafe = vw >= 768 ? 236 : MARGIN;
+  const topSafe = 78;
 
-  // Deliberate perimeter & airy edge spots so the pup hovers around without covering writing areas
+  // Distinct calm edge perches so your companion pops up in varied corners without hovering across text
   return [
-    { x: maxX, y: maxY },
-    { x: maxX, y: Math.max(topSafe, Math.round(vh * 0.52)) },
-    { x: Math.max(leftSafe, Math.round(vw * 0.72)), y: maxY },
-    { x: maxX - 18, y: Math.max(topSafe, 118) },
-    { x: Math.max(leftSafe, Math.round(vw * 0.52)), y: maxY },
-    { x: Math.max(leftSafe, Math.min(maxX, vw >= 768 ? 250 : MARGIN)), y: maxY },
+    { x: maxX, y: maxY, facingLeft: true },
+    { x: leftSafe, y: maxY, facingLeft: false },
+    { x: maxX, y: Math.max(topSafe, Math.round(vh * 0.42)), facingLeft: true },
+    { x: maxX - 12, y: topSafe + 18, facingLeft: true },
+    { x: Math.max(leftSafe, Math.round(vw * 0.72)), y: maxY, facingLeft: true },
+    { x: Math.max(leftSafe, Math.round(vw * 0.48)), y: maxY, facingLeft: false },
+    { x: leftSafe, y: Math.max(topSafe, Math.round(vh * 0.56)), facingLeft: false },
   ];
 }
 
 export function FloatingStreakDog({ uid, entryDates = [] }: FloatingStreakDogProps) {
   const [pet, setPet] = useState<StreakPetState>(() => loadPetState(uid));
-  const [pos, setPos] = useState<Point>(() => {
-    const pts = getSafeWaypoints();
-    return pts[0];
-  });
-  const [facingLeft, setFacingLeft] = useState(false);
+  const [spot, setSpot] = useState<Spot>(() => getSafeSpots()[0]);
+  const [phase, setPhase] = useState<'visible' | 'leaving' | 'entering'>('entering');
   const [dragging, setDragging] = useState(false);
   const [paused, setPaused] = useState(false);
   const [hidden, setHidden] = useState(false);
   const [hovered, setHovered] = useState(false);
   const [mood, setMood] = useState<PetMood>('happy');
-  const [pose, setPose] = useState<'idle' | 'bounce' | 'celebrate' | 'wave'>('idle');
+  const [pose, setPose] = useState<'idle' | 'bounce' | 'celebrate' | 'wave'>('wave');
   const [bubble, setBubble] = useState<string | null>(null);
   const [heartKey, setHeartKey] = useState(0);
   const [showHeart, setShowHeart] = useState(false);
   const [look, setLook] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
 
-  const waypointRef = useRef(0);
+  const spotIdxRef = useRef(0);
   const dragStartRef = useRef<{ px: number; py: number; ox: number; oy: number; moved: boolean } | null>(null);
   const pauseUntilRef = useRef(0);
   const bubbleTimerRef = useRef<number | null>(null);
+  const relocTimerRef = useRef<number | null>(null);
   const prevXpRef = useRef(pet.totalXp);
-  const posRef = useRef(pos);
-  posRef.current = pos;
+  const spotRef = useRef(spot);
+  spotRef.current = spot;
 
+  const speciesInfo = useMemo(() => getSpeciesInfo(pet.species), [pet.species]);
   const streak = useMemo(() => computeStreakFromDates(entryDates), [entryDates]);
   const { current } = useMemo(() => getPetStageInfo(streak, pet.totalXp), [streak, pet.totalXp]);
   const motionAllowed = pet.motionEnabled;
@@ -78,20 +80,56 @@ export function FloatingStreakDog({ uid, entryDates = [] }: FloatingStreakDogPro
     bubbleTimerRef.current = window.setTimeout(() => setBubble(null), ms);
   }, []);
 
-  const triggerJoy = useCallback((celebration = false, message?: string) => {
-    setMood(celebration ? 'celebrating' : 'excited');
-    setPose(celebration ? 'celebrate' : 'bounce');
-    setHeartKey((k) => k + 1);
-    setShowHeart(true);
-    if (message) flashBubble(message, celebration ? 4600 : 3400);
-    window.setTimeout(() => {
-      setShowHeart(false);
-      setPose('idle');
-      setMood('happy');
-    }, celebration ? 2200 : 950);
-  }, [flashBubble]);
+  const triggerJoy = useCallback(
+    (celebration = false, message?: string) => {
+      setMood(celebration ? 'celebrating' : 'excited');
+      setPose(celebration ? 'celebrate' : 'bounce');
+      setHeartKey((k) => k + 1);
+      setShowHeart(true);
+      if (message) flashBubble(message, celebration ? 4600 : 3400);
+      window.setTimeout(() => {
+        setShowHeart(false);
+        setPose('idle');
+        setMood('happy');
+      }, celebration ? 2200 : 950);
+    },
+    [flashBubble]
+  );
 
-  // Keep synced with user account & global pet state events
+  // Smoothly pop out, relocate instantly to a different safe spot, and pop back in
+  const hopToAnotherSpot = useCallback(() => {
+    const spots = getSafeSpots();
+    if (spots.length < 2) return;
+    let nextIdx = Math.floor(Math.random() * spots.length);
+    if (nextIdx === spotIdxRef.current) {
+      nextIdx = (spotIdxRef.current + 1) % spots.length;
+    }
+    spotIdxRef.current = nextIdx;
+    const chosen = spots[nextIdx];
+    const jitterX = Math.round((Math.random() - 0.5) * 20);
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const finalSpot: Spot = {
+      x: Math.min(Math.max(MARGIN, chosen.x + jitterX), Math.max(MARGIN, vw - PET_SIZE - MARGIN)),
+      y: Math.min(Math.max(72, chosen.y), Math.max(72, vh - PET_SIZE - MARGIN - 12)),
+      facingLeft: chosen.facingLeft,
+    };
+
+    setBubble(null);
+    setPhase('leaving');
+    if (relocTimerRef.current) window.clearTimeout(relocTimerRef.current);
+    relocTimerRef.current = window.setTimeout(() => {
+      setSpot(finalSpot);
+      setPhase('entering');
+      setPose('wave');
+      relocTimerRef.current = window.setTimeout(() => {
+        setPhase('visible');
+        setPose('idle');
+      }, 1100);
+    }, 280);
+  }, []);
+
+  // Sync with account changes & global pet updates
   useEffect(() => {
     const loaded = loadPetState(uid);
     setPet(loaded);
@@ -105,7 +143,6 @@ export function FloatingStreakDog({ uid, entryDates = [] }: FloatingStreakDogPro
       const gained = detail.totalXp - prevXpRef.current;
       prevXpRef.current = detail.totalXp;
       setPet(detail);
-      // Celebrate real journaling progress (not just clicking the dog)
       if (gained >= 10) {
         triggerJoy(true, detail.lastCheer);
       }
@@ -114,55 +151,39 @@ export function FloatingStreakDog({ uid, entryDates = [] }: FloatingStreakDogPro
     return () => window.removeEventListener('trademind-pet-updated', handler);
   }, [triggerJoy]);
 
-  // Gentle greeting wave on first appear
+  // Initial friendly greeting pop-in settle
   useEffect(() => {
-    if (!motionAllowed) return;
-    setPose('wave');
-    const t = window.setTimeout(() => setPose('idle'), 1900);
+    const t = window.setTimeout(() => {
+      setPhase('visible');
+      setPose('idle');
+    }, 1500);
     return () => window.clearTimeout(t);
-  }, [motionAllowed]);
+  }, []);
 
-  // Keep dog inside viewport on window resize
+  // Keep inside viewport on resize
   useEffect(() => {
     const onResize = () => {
       const vw = window.innerWidth;
       const vh = window.innerHeight;
-      setPos((prev) => ({
-        x: Math.min(Math.max(MARGIN, prev.x), Math.max(MARGIN, vw - DOG_SIZE - MARGIN)),
-        y: Math.min(Math.max(60, prev.y), Math.max(60, vh - DOG_SIZE - MARGIN - 12)),
+      setSpot((prev) => ({
+        ...prev,
+        x: Math.min(Math.max(MARGIN, prev.x), Math.max(MARGIN, vw - PET_SIZE - MARGIN)),
+        y: Math.min(Math.max(66, prev.y), Math.max(66, vh - PET_SIZE - MARGIN - 12)),
       }));
     };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  // Gentle continuous hovering & gliding around screen perimeter
+  // Periodically vanish & reappear in a different spot (no hovering across screen!)
   useEffect(() => {
     if (!motionAllowed || paused || hidden || dragging) return;
-    const step = () => {
-      if (Date.now() < pauseUntilRef.current || hovered) return;
-      const pts = getSafeWaypoints();
-      const nextIdx = (waypointRef.current + 1) % pts.length;
-      const target = pts[nextIdx];
-      waypointRef.current = nextIdx;
-      // Add tiny organic variation so the hover path never feels robotic
-      const jitterX = Math.round((Math.random() - 0.5) * 28);
-      const jitterY = Math.round((Math.random() - 0.5) * 22);
-      const vw = window.innerWidth;
-      const vh = window.innerHeight;
-      const finalX = Math.min(Math.max(MARGIN, target.x + jitterX), Math.max(MARGIN, vw - DOG_SIZE - MARGIN));
-      const finalY = Math.min(Math.max(62, target.y + jitterY), Math.max(62, vh - DOG_SIZE - MARGIN - 12));
-      setFacingLeft(finalX < posRef.current.x - 10);
-      setPos({ x: finalX, y: finalY });
-    };
-
-    const initialTimer = window.setTimeout(step, 2600);
-    const interval = window.setInterval(step, 6800);
-    return () => {
-      window.clearTimeout(initialTimer);
-      window.clearInterval(interval);
-    };
-  }, [motionAllowed, paused, hidden, dragging, hovered]);
+    const interval = window.setInterval(() => {
+      if (Date.now() < pauseUntilRef.current || hovered || bubble) return;
+      hopToAnotherSpot();
+    }, 14500);
+    return () => window.clearInterval(interval);
+  }, [motionAllowed, paused, hidden, dragging, hovered, bubble, hopToAnotherSpot]);
 
   // Smooth cursor eye tracking
   useEffect(() => {
@@ -172,12 +193,12 @@ export function FloatingStreakDog({ uid, entryDates = [] }: FloatingStreakDogPro
       if (raf) return;
       raf = window.requestAnimationFrame(() => {
         raf = 0;
-        const cx = posRef.current.x + DOG_SIZE / 2;
-        const cy = posRef.current.y + DOG_SIZE / 2;
+        const cx = spotRef.current.x + PET_SIZE / 2;
+        const cy = spotRef.current.y + PET_SIZE / 2;
         const dx = (e.clientX - cx) / 220;
         const dy = (e.clientY - cy) / 220;
         setLook({
-          x: Math.max(-1, Math.min(1, dx)) * (facingLeft ? -1 : 1),
+          x: Math.max(-1, Math.min(1, dx)) * (spotRef.current.facingLeft ? -1 : 1),
           y: Math.max(-1, Math.min(1, dy)),
         });
       });
@@ -187,17 +208,16 @@ export function FloatingStreakDog({ uid, entryDates = [] }: FloatingStreakDogPro
       window.removeEventListener('mousemove', onMove);
       if (raf) window.cancelAnimationFrame(raf);
     };
-  }, [hidden, facingLeft]);
+  }, [hidden]);
 
-  // Pointer drag support so the user can move their dog anywhere on screen
   const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
     if (e.button !== 0) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     dragStartRef.current = {
       px: e.clientX,
       py: e.clientY,
-      ox: pos.x,
-      oy: pos.y,
+      ox: spot.x,
+      oy: spot.y,
       moved: false,
     };
     setDragging(true);
@@ -214,10 +234,9 @@ export function FloatingStreakDog({ uid, entryDates = [] }: FloatingStreakDogPro
     if (start.moved) {
       const vw = window.innerWidth;
       const vh = window.innerHeight;
-      const nx = Math.min(Math.max(8, start.ox + dx), Math.max(8, vw - DOG_SIZE - 8));
-      const ny = Math.min(Math.max(48, start.oy + dy), Math.max(48, vh - DOG_SIZE - 8));
-      setFacingLeft(nx < posRef.current.x);
-      setPos({ x: nx, y: ny });
+      const nx = Math.min(Math.max(8, start.ox + dx), Math.max(8, vw - PET_SIZE - 8));
+      const ny = Math.min(Math.max(52, start.oy + dy), Math.max(52, vh - PET_SIZE - 8));
+      setSpot({ x: nx, y: ny, facingLeft: nx > vw * 0.5 });
     }
   };
 
@@ -227,8 +246,7 @@ export function FloatingStreakDog({ uid, entryDates = [] }: FloatingStreakDogPro
     setDragging(false);
     if (!start) return;
     if (start.moved) {
-      // Chill where the user dropped it for 20s before gently drifting again
-      pauseUntilRef.current = Date.now() + 20000;
+      pauseUntilRef.current = Date.now() + 26000;
     } else {
       const next = recordPetActivity(uid, 'pet', entryDates);
       setPet(next);
@@ -239,6 +257,7 @@ export function FloatingStreakDog({ uid, entryDates = [] }: FloatingStreakDogPro
   useEffect(() => {
     return () => {
       if (bubbleTimerRef.current) window.clearTimeout(bubbleTimerRef.current);
+      if (relocTimerRef.current) window.clearTimeout(relocTimerRef.current);
     };
   }, []);
 
@@ -248,36 +267,38 @@ export function FloatingStreakDog({ uid, entryDates = [] }: FloatingStreakDogPro
         type="button"
         onClick={() => {
           setHidden(false);
-          triggerJoy(false, `Woof! ${pet.petName} is back!`);
+          setPhase('entering');
+          triggerJoy(false, `${pet.petName} is back!`);
+          window.setTimeout(() => setPhase('visible'), 900);
         }}
         title={`Call ${pet.petName} back`}
         aria-label={`Show ${pet.petName}`}
         className="fixed bottom-4 right-4 z-[75] mp-surface border mp-border rounded-full p-2 mp-shadow hover:scale-105 transition-transform cursor-pointer flex items-center gap-1.5"
       >
-        <StreakPetCharacter stage={current.stage} size={28} reduceMotion />
+        <StreakPetCharacter stage={current.stage} species={pet.species} size={30} reduceMotion />
       </button>
     );
   }
 
-  // Flip speech bubble orientation so it always stays inside viewport bounds
-  const nearTop = pos.y < 120;
-  const nearLeft = pos.x < 180;
+  const nearTop = spot.y < 120;
+  const nearLeft = spot.x < 190;
+  const phaseClass =
+    phase === 'leaving'
+      ? 'mp-pet-disappear'
+      : phase === 'entering'
+        ? 'mp-pet-appear'
+        : '';
 
   return (
     <div className="fixed inset-0 pointer-events-none z-[75] overflow-hidden" aria-live="polite">
       <div
-        className="absolute top-0 left-0 will-change-transform"
+        className="absolute top-0 left-0"
         style={{
-          transform: `translate3d(${pos.x}px, ${pos.y}px, 0)`,
-          transition: dragging
-            ? 'none'
-            : motionAllowed
-              ? 'transform 4.2s cubic-bezier(0.37, 0, 0.63, 1)'
-              : 'transform 260ms ease',
+          transform: `translate3d(${spot.x}px, ${spot.y}px, 0)`,
         }}
       >
         <div
-          className="relative pointer-events-auto group select-none"
+          className={`relative pointer-events-auto group select-none ${phaseClass}`}
           onMouseEnter={() => {
             setHovered(true);
             if (pose === 'idle') setMood('curious');
@@ -298,9 +319,9 @@ export function FloatingStreakDog({ uid, entryDates = [] }: FloatingStreakDogPro
             </div>
           )}
 
-          {/* Tiny Hover Controls (Pin/Resume & Hide) */}
+          {/* Subtle Hover Controls: Move Spot, Stay/Resume, Hide */}
           <div
-            className={`absolute -top-2 -right-1 flex items-center gap-1 transition-opacity duration-200 z-10 ${
+            className={`absolute -top-2.5 -right-2 flex items-center gap-1 transition-opacity duration-200 z-10 ${
               hovered ? 'opacity-100' : 'opacity-0 pointer-events-none'
             }`}
           >
@@ -308,11 +329,23 @@ export function FloatingStreakDog({ uid, entryDates = [] }: FloatingStreakDogPro
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                setPaused((v) => !v);
-                flashBubble(paused ? `${pet.petName} is roaming again!` : `${pet.petName} will stay right here.`, 2200);
+                hopToAnotherSpot();
               }}
-              title={paused ? 'Resume hovering around' : 'Stay in place'}
-              aria-label={paused ? 'Resume hovering' : 'Pause hovering'}
+              title={`Appear in another spot`}
+              aria-label={`Move ${pet.petName} to another spot`}
+              className="p-1 rounded-full mp-surface border mp-border mp-muted hover:mp-green mp-shadow-sm cursor-pointer"
+            >
+              <Shuffle className="w-2.5 h-2.5" />
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setPaused((v) => !v);
+                flashBubble(paused ? `${pet.petName} will pop up around again!` : `${pet.petName} will stay right here.`, 2200);
+              }}
+              title={paused ? 'Let companion change spots' : 'Keep in this spot'}
+              aria-label={paused ? 'Resume changing spots' : 'Stay in place'}
               className="p-1 rounded-full mp-surface border mp-border mp-muted hover:mp-green mp-shadow-sm cursor-pointer"
             >
               {paused ? <Play className="w-2.5 h-2.5" /> : <Pause className="w-2.5 h-2.5" />}
@@ -331,7 +364,7 @@ export function FloatingStreakDog({ uid, entryDates = [] }: FloatingStreakDogPro
             </button>
           </div>
 
-          {/* Floating Pink Heart Sparkle when petted or celebrating */}
+          {/* Floating Heart when petted or celebrating */}
           {showHeart && (
             <span
               key={heartKey}
@@ -341,43 +374,41 @@ export function FloatingStreakDog({ uid, entryDates = [] }: FloatingStreakDogPro
             </span>
           )}
 
-          {/* Draggable / Clickable Animated Hovering Dog */}
+          {/* Grounded Clickable & Draggable Disney-Style Companion */}
           <button
             type="button"
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerUp}
-            title={`Click to pet ${pet.petName} · Drag to move`}
-            aria-label={`${pet.petName}, your ${streak}-day streak dog`}
+            title={`Click to pet ${pet.petName} the ${speciesInfo.label} · Drag to place`}
+            aria-label={`${pet.petName}, your ${speciesInfo.label}, ${streak}-day streak`}
             className={`block touch-none focus:outline-none drop-shadow-[0_10px_18px_rgba(0,0,0,0.22)] transition-transform duration-200 ${
               dragging ? 'cursor-grabbing scale-110' : 'cursor-grab hover:scale-105'
             }`}
           >
-            <div
-              className="transition-transform duration-500"
-              style={{ transform: facingLeft ? 'scaleX(-1)' : 'scaleX(1)' }}
-            >
+            <div style={{ transform: spot.facingLeft ? 'scaleX(-1)' : 'scaleX(1)' }}>
               <StreakPetCharacter
                 stage={current.stage}
-                size={DOG_SIZE}
+                species={pet.species}
+                size={PET_SIZE}
                 pose={pose}
                 mood={mood}
                 lookX={look.x}
                 lookY={look.y}
-                hovering
                 reduceMotion={!motionAllowed}
               />
             </div>
           </button>
 
-          {/* Compact Streak Tag shown gently on hover */}
+          {/* Compact hover label */}
           <div
             className={`absolute left-1/2 -translate-x-1/2 -bottom-2 px-2 py-0.5 rounded-full mp-surface border mp-border mp-shadow-sm inline-flex items-center gap-1 text-[10px] font-mono whitespace-nowrap transition-opacity duration-200 pointer-events-none ${
               hovered ? 'opacity-100' : 'opacity-0'
             }`}
           >
             <span className="font-semibold mp-text">{pet.petName}</span>
+            <span className="mp-faint">· {speciesInfo.label}</span>
             <span className="inline-flex items-center gap-0.5 mp-green font-semibold tabular-nums">
               <Flame className="w-2.5 h-2.5" />
               {streak}d

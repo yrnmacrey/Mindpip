@@ -22,7 +22,7 @@ export function MaintenanceScreen({
   userEmail,
 }: MaintenanceScreenProps) {
   return (
-    <div className="min-h-screen mp-bg mp-text flex flex-col">
+    <div className="min-h-screen mp-doodle-bg mp-text flex flex-col">
       <header className="flex items-center justify-between px-6 py-4 border-b mp-border">
         <MindpipWordmark size="sm" />
         <button

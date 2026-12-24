@@ -23,7 +23,7 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen mp-bg mp-text flex items-center justify-center p-6">
+        <div className="min-h-screen mp-doodle-bg mp-text flex items-center justify-center p-6">
           <div className="max-w-lg w-full mp-surface border mp-border rounded-2xl p-9 space-y-5 mp-shadow">
             <MindpipWordmark size="md" />
             <div className="space-y-2">

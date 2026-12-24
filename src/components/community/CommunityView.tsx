@@ -238,7 +238,7 @@ export function CommunityView() {
 
   if (profile === undefined) {
     return (
-      <div className="h-full flex flex-col items-center justify-center p-6 text-center gap-3 mp-bg">
+      <div className="h-full flex flex-col items-center justify-center p-6 text-center gap-3 mp-doodle-bg">
         {loadError ? (
           <>
             <p className="text-sm font-medium mp-text max-w-sm">{loadError}</p>
@@ -275,7 +275,7 @@ export function CommunityView() {
   if (profile === null) {
     if (showSetupTutorial) {
       return (
-        <div className="h-full overflow-y-auto mp-bg">
+        <div className="h-full overflow-y-auto mp-doodle-bg">
           <CommunitySetupTutorial
             onFinish={() => {
               markSetupTutorialSeen(uid);
@@ -290,7 +290,7 @@ export function CommunityView() {
       );
     }
     return (
-      <div className="h-full overflow-y-auto mp-bg">
+      <div className="h-full overflow-y-auto mp-doodle-bg">
         <div className="max-w-2xl mx-auto px-4 md:px-6 pt-4 flex justify-end">
           <button
             type="button"
@@ -317,7 +317,7 @@ export function CommunityView() {
   }
 
   return (
-    <div className="h-full flex flex-col md:flex-row min-h-0 mp-bg overflow-hidden">
+    <div className="h-full flex flex-col md:flex-row min-h-0 mp-doodle-bg overflow-hidden">
       {/* ─── Clean labeled navigation rail (Desktop left / Mobile top) ─── */}
       <aside className="md:w-[70px] mp-wa-header border-b md:border-b-0 md:border-r mp-border-subtle flex md:flex-col items-center justify-between px-1.5 py-1.5 md:py-2.5 shrink-0 z-20">
         <nav className="flex md:flex-col items-center gap-1 overflow-x-auto md:overflow-visible">
