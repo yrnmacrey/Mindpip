@@ -114,6 +114,98 @@ function WorkspaceShell({ splashDone }: { splashDone: boolean }) {
   const [resendCooldown, setResendCooldown] = useState(0);
   const [checkingVerify, setCheckingVerify] = useState(false);
   const [showWebsiteTour, setShowWebsiteTour] = useState(false);
+  const [confirmSignOutOpen, setConfirmSignOutOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+
+  const requestSignOut = () => {
+    setMobileMenuOpen(false);
+    setConfirmSignOutOpen(true);
+  };
+
+  const handleConfirmSignOut = async () => {
+    setSigningOut(true);
+    try {
+      await signOut();
+    } finally {
+      setSigningOut(false);
+      setConfirmSignOutOpen(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!confirmSignOutOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !signingOut) {
+        setConfirmSignOutOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [confirmSignOutOpen, signingOut]);
+
+  const signOutModal = confirmSignOutOpen && (
+    <div
+      className="fixed inset-0 z-[120] flex items-center justify-center p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="signout-dialog-title"
+    >
+      <div
+        className="mp-backdrop-enter absolute inset-0 bg-black/55 backdrop-blur-[2px]"
+        onClick={() => {
+          if (!signingOut) setConfirmSignOutOpen(false);
+        }}
+      />
+      <div className="mp-panel-enter relative w-full max-w-sm rounded-2xl mp-surface border mp-border p-6 space-y-4 mp-shadow">
+        <div className="flex items-start justify-between gap-3">
+          <div className="space-y-1">
+            <h2 id="signout-dialog-title" className="text-lg font-semibold tracking-tight mp-text">
+              Sign out of TradeMind?
+            </h2>
+            <p className="text-xs mp-muted leading-relaxed">
+              {user?.email ? (
+                <>
+                  You&apos;re signed in as <span className="font-mono mp-text break-all">{user.email}</span>. Your saved journal entries stay safely in your account.
+                </>
+              ) : (
+                'Your saved journal entries stay safely in your account. You can sign back in anytime.'
+              )}
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={signingOut}
+            onClick={() => setConfirmSignOutOpen(false)}
+            className="p-1.5 rounded-lg mp-muted hover:mp-surface-2 cursor-pointer disabled:opacity-50"
+            aria-label="Close confirmation"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="flex items-center justify-end gap-2 pt-1">
+          <button
+            type="button"
+            disabled={signingOut}
+            onClick={() => setConfirmSignOutOpen(false)}
+            className="px-4 py-2 text-xs font-medium rounded-xl mp-surface-2 mp-text hover:opacity-85 cursor-pointer disabled:opacity-55 whitespace-nowrap"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={signingOut}
+            onClick={() => void handleConfirmSignOut()}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-xl text-white cursor-pointer hover:opacity-90 disabled:opacity-60 whitespace-nowrap"
+            style={{ backgroundColor: 'var(--mp-red)' }}
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span>{signingOut ? 'Signing out…' : 'Sign out'}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 
   // Cooldown timer for verification resend (prevents rapid resends triggering spam filters)
   useEffect(() => {
@@ -188,15 +280,18 @@ function WorkspaceShell({ splashDone }: { splashDone: boolean }) {
   // Real-time maintenance takedown gate — developer always retains full access
   if (systemStatus.mode === 'maintenance' && !isDeveloper) {
     return (
-      <MaintenanceScreen
-        status={systemStatus}
-        theme={theme}
-        onToggleTheme={toggleTheme}
-        onAdminSignIn={signIn}
-        isSignedIn={Boolean(user)}
-        onSignOut={signOut}
-        userEmail={user?.email}
-      />
+      <>
+        <MaintenanceScreen
+          status={systemStatus}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          onAdminSignIn={signIn}
+          isSignedIn={Boolean(user)}
+          onSignOut={requestSignOut}
+          userEmail={user?.email}
+        />
+        {signOutModal}
+      </>
     );
   }
 
@@ -289,7 +384,7 @@ function WorkspaceShell({ splashDone }: { splashDone: boolean }) {
               </button>
               <button
                 type="button"
-                onClick={signOut}
+                onClick={requestSignOut}
                 className="w-full py-1.5 text-xs mp-muted hover:mp-text underline cursor-pointer"
               >
                 Sign out
@@ -297,6 +392,7 @@ function WorkspaceShell({ splashDone }: { splashDone: boolean }) {
             </div>
           </div>
         </main>
+        {signOutModal}
       </div>
     );
   }
@@ -487,7 +583,7 @@ function WorkspaceShell({ splashDone }: { splashDone: boolean }) {
             </button>
             <button
               type="button"
-              onClick={signOut}
+              onClick={requestSignOut}
               className="w-full flex items-center gap-2.5 px-3 py-2 text-xs mp-muted hover:mp-text rounded-xl hover:mp-surface-2/60 cursor-pointer transition-colors"
             >
               <LogOut className="w-3.5 h-3.5" />
@@ -541,7 +637,7 @@ function WorkspaceShell({ splashDone }: { splashDone: boolean }) {
                 </button>
                 <button
                   type="button"
-                  onClick={signOut}
+                  onClick={requestSignOut}
                   className="w-full flex items-center gap-2.5 px-3 py-2 text-xs mp-muted rounded-xl hover:mp-surface-2/60 cursor-pointer"
                 >
                   <LogOut className="w-3.5 h-3.5" />
@@ -613,6 +709,7 @@ function WorkspaceShell({ splashDone }: { splashDone: boolean }) {
           onNavigate={navigate}
         />
       )}
+      {signOutModal}
     </div>
   );
 }
