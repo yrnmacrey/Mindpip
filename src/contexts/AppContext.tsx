@@ -8,6 +8,7 @@ import {
   sendPasswordResetEmail,
   updateProfile,
   signOut as firebaseSignOut,
+  type ActionCodeSettings,
   type User,
 } from 'firebase/auth';
 import {
@@ -483,6 +484,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return 'Too many attempts. Please wait a moment and try again.';
       case 'auth/popup-closed-by-user':
         return 'Google sign-in window was closed before finishing.';
+      case 'auth/popup-blocked':
+        return 'Browser blocked the Google sign-in popup. Allow popups for this site and try again.';
+      case 'auth/unauthorized-domain': {
+        const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+        return `Domain "${host}" is not authorized for Google sign-in yet. Add it in Firebase Console → Authentication → Settings → Authorized domains.`;
+      }
       default:
         return err instanceof Error ? err.message : 'Sign-in failed. Please try again.';
     }
@@ -514,6 +521,42 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const getAuthActionSettings = (): ActionCodeSettings | undefined => {
+    if (typeof window === 'undefined' || !window.location.origin) return undefined;
+    return {
+      url: `${window.location.origin}/?verified=1`,
+      handleCodeInApp: false,
+    };
+  };
+
+  const sendVerificationWithFallback = async (target: User) => {
+    const settings = getAuthActionSettings();
+    try {
+      await sendEmailVerification(target, settings);
+    } catch (err) {
+      const code = (err as { code?: string })?.code;
+      if (settings && (code === 'auth/unauthorized-continue-uri' || code === 'auth/invalid-continue-uri')) {
+        await sendEmailVerification(target);
+        return;
+      }
+      throw err;
+    }
+  };
+
+  const sendResetWithFallback = async (email: string) => {
+    const settings = getAuthActionSettings();
+    try {
+      await sendPasswordResetEmail(auth, email, settings);
+    } catch (err) {
+      const code = (err as { code?: string })?.code;
+      if (settings && (code === 'auth/unauthorized-continue-uri' || code === 'auth/invalid-continue-uri')) {
+        await sendPasswordResetEmail(auth, email);
+        return;
+      }
+      throw err;
+    }
+  };
+
   const signUpWithEmail = useCallback(async (email: string, password: string, displayName: string) => {
     if (!systemStatus.allowNewSignups) {
       setAuthError('New account sign-ups are temporarily paused by the administrator.');
@@ -526,7 +569,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (displayName.trim()) {
         await updateProfile(cred.user, { displayName: clampStr(displayName.trim(), 120) }).catch(() => {});
       }
-      await sendEmailVerification(cred.user).catch(() => {});
+      await sendVerificationWithFallback(cred.user).catch(() => {});
     } catch (err) {
       setAuthError(mapAuthError(err));
     } finally {
@@ -538,7 +581,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setAuthLoading(true);
     setAuthError(null);
     try {
-      await sendPasswordResetEmail(auth, email.trim());
+      await sendResetWithFallback(email.trim());
       return true;
     } catch (err) {
       setAuthError(mapAuthError(err));
@@ -553,7 +596,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!u) return false;
     setAuthError(null);
     try {
-      await sendEmailVerification(u);
+      await sendVerificationWithFallback(u);
       return true;
     } catch (err) {
       setAuthError(mapAuthError(err));

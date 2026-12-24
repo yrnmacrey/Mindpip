@@ -971,20 +971,26 @@ service cloud.firestore {
     }
 
     match /communityPosts/{postId} {
-      allow get: if isVerified() && isValidId(postId) && (
+      allow get: if isAdmin() || (isVerified() && isValidId(postId) && (
         existing().visibility == 'public'
         || existing().authorId == request.auth.uid
         || (existing().visibility == 'friends' && isFriend(request.auth.uid, existing().authorId))
-        || (existing().visibility == 'community' && 'communityId' in existing() && isCommunityMember(existing().communityId))
-        || isAdmin()
-      );
-      allow list: if isVerified() && (
+        || (existing().visibility == 'community' && 'communityId' in existing() && (
+          isCommunityMember(existing().communityId)
+          || (exists(/databases/$(database)/documents/communities/$(existing().communityId))
+            && get(/databases/$(database)/documents/communities/$(existing().communityId)).data.visibility == 'public')
+        ))
+      ));
+      allow list: if isAdmin() || (isVerified() && (
         existing().visibility == 'public'
         || existing().authorId == request.auth.uid
         || (existing().visibility == 'friends' && isFriend(request.auth.uid, existing().authorId))
-        || (existing().visibility == 'community' && 'communityId' in existing() && isCommunityMember(existing().communityId))
-        || isAdmin()
-      );
+        || (existing().visibility == 'community' && 'communityId' in existing() && (
+          isCommunityMember(existing().communityId)
+          || (exists(/databases/$(database)/documents/communities/$(existing().communityId))
+            && get(/databases/$(database)/documents/communities/$(existing().communityId)).data.visibility == 'public')
+        ))
+      ));
       allow create: if isVerified() && isValidId(postId)
         && isValidCommunityPost(incoming())
         && incoming().authorId == request.auth.uid
@@ -1297,12 +1303,17 @@ service cloud.firestore {
     }
 
     match /communities/{communityId} {
-      allow get, list: if isVerified() && (
+      allow get: if isAdmin() || (isVerified() && (
+        resource == null
+        || existing().visibility == 'public'
+        || request.auth.uid in existing().memberIds
+        || existing().ownerId == request.auth.uid
+      ));
+      allow list: if isAdmin() || (isVerified() && (
         existing().visibility == 'public'
         || request.auth.uid in existing().memberIds
         || existing().ownerId == request.auth.uid
-        || isAdmin()
-      );
+      ));
       allow create: if isVerified() && isValidId(communityId)
         && isValidCommunityGroup(incoming())
         && incoming().ownerId == request.auth.uid
@@ -1310,7 +1321,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time;
       allow update: if isVerified() && isValidId(communityId) && (
         (
-          (existing().ownerId == request.auth.uid || isCommunityMod(communityId) || isAdmin())
+          (isAdmin() || existing().ownerId == request.auth.uid || isCommunityMod(communityId))
           && isValidCommunityGroup(incoming())
           && incoming().ownerId == existing().ownerId
           && incoming().createdAt == existing().createdAt
@@ -1322,15 +1333,27 @@ service cloud.firestore {
           && incoming().updatedAt == request.time
           && incoming().memberCount is number && incoming().memberCount >= 0
           && incoming().memberIds is list && incoming().memberIds.size() <= 200
+          && incoming().memberIds.toSet().difference(existing().memberIds.toSet()).hasOnly([request.auth.uid])
+          && existing().memberIds.toSet().difference(incoming().memberIds.toSet()).hasOnly([request.auth.uid])
         )
       );
-      allow delete: if isVerified() && isValidId(communityId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow delete: if isAdmin() || (isVerified() && isValidId(communityId) && existing().ownerId == request.auth.uid);
 
       match /members/{uid} {
-        allow get, list: if isVerified() && isValidId(communityId)
-          && (get(/databases/$(database)/documents/communities/$(communityId)).data.visibility == 'public' || isCommunityMember(communityId) || isAdmin());
-        allow create: if isVerified() && isValidId(communityId) && isValidId(uid)
+        allow get: if isAdmin() || (isVerified() && isValidId(communityId) && (
+          resource == null
+          || (exists(/databases/$(database)/documents/communities/$(communityId))
+            && get(/databases/$(database)/documents/communities/$(communityId)).data.visibility == 'public')
+          || isCommunityMember(communityId)
+        ));
+        allow list: if isAdmin() || (isVerified() && isValidId(communityId) && (
+          (exists(/databases/$(database)/documents/communities/$(communityId))
+            && get(/databases/$(database)/documents/communities/$(communityId)).data.visibility == 'public')
+          || isCommunityMember(communityId)
+        ));
+        allow create: if isAdmin() || (isVerified() && isValidId(communityId) && isValidId(uid)
           && uid == request.auth.uid
+          && exists(/databases/$(database)/documents/communities/$(communityId))
           && (get(/databases/$(database)/documents/communities/$(communityId)).data.visibility == 'public'
             || get(/databases/$(database)/documents/communities/$(communityId)).data.ownerId == request.auth.uid)
           && incoming().keys().hasAll(['uid', 'username', 'displayName', 'role', 'joinedAt'])
@@ -1338,17 +1361,20 @@ service cloud.firestore {
           && incoming().uid == uid
           && incoming().role in ['owner', 'member']
           && (incoming().role == 'member' || get(/databases/$(database)/documents/communities/$(communityId)).data.ownerId == request.auth.uid)
-          && incoming().joinedAt == request.time;
-        allow update: if isVerified() && isValidId(communityId) && isValidId(uid)
-          && (isCommunityMod(communityId) || isAdmin())
-          && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'muted']);
-        allow delete: if isVerified() && isValidId(communityId) && isValidId(uid)
-          && (uid == request.auth.uid || isCommunityMod(communityId) || isAdmin());
+          && incoming().joinedAt == request.time);
+        allow update: if isAdmin() || (isVerified() && isValidId(communityId) && isValidId(uid)
+          && isCommunityMod(communityId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'muted']));
+        allow delete: if isAdmin() || (isVerified() && isValidId(communityId) && isValidId(uid)
+          && (uid == request.auth.uid || isCommunityMod(communityId)));
       }
 
       match /messages/{msgId} {
-        allow get, list: if isVerified() && isValidId(communityId)
-          && (get(/databases/$(database)/documents/communities/$(communityId)).data.visibility == 'public' || isCommunityMember(communityId) || isAdmin());
+        allow get, list: if isAdmin() || (isVerified() && isValidId(communityId) && (
+          (exists(/databases/$(database)/documents/communities/$(communityId))
+            && get(/databases/$(database)/documents/communities/$(communityId)).data.visibility == 'public')
+          || isCommunityMember(communityId)
+        ));
         allow create: if isVerified() && isValidId(communityId) && isValidId(msgId)
           && isCommunityMember(communityId)
           && incoming().keys().hasAll(['communityId', 'authorId', 'authorUsername', 'authorDisplayName', 'text', 'createdAt'])
@@ -1358,11 +1384,11 @@ service cloud.firestore {
           && incoming().text is string && incoming().text.size() >= 1 && incoming().text.size() <= 2500
           && optList(incoming(), 'media', 4)
           && incoming().createdAt == request.time;
-        allow update: if isVerified() && isValidId(communityId) && isValidId(msgId)
-          && (isCommunityMod(communityId) || isAdmin())
-          && incoming().diff(existing()).affectedKeys().hasOnly(['pinned']);
-        allow delete: if isVerified() && isValidId(communityId) && isValidId(msgId)
-          && (existing().authorId == request.auth.uid || isCommunityMod(communityId) || isAdmin());
+        allow update: if isAdmin() || (isVerified() && isValidId(communityId) && isValidId(msgId)
+          && isCommunityMod(communityId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['pinned']));
+        allow delete: if isAdmin() || (isVerified() && isValidId(communityId) && isValidId(msgId)
+          && (existing().authorId == request.auth.uid || isCommunityMod(communityId)));
       }
     }
 

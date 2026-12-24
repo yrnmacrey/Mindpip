@@ -20,6 +20,7 @@ import {
   Menu,
   X,
   Users,
+  HelpCircle,
 } from 'lucide-react';
 import { AppProvider, useApp } from './contexts/AppContext';
 import type { NavSection } from './types/mindpip';
@@ -44,6 +45,11 @@ import { WeeklyPrepView } from './components/WeeklyPrepView';
 import { ReportsView, SettingsView } from './components/ReportsSettingsView';
 import { DeveloperConsole } from './components/DeveloperConsole';
 import { CommunityView } from './components/community/CommunityView';
+import {
+  WebsiteTour,
+  hasSeenWebsiteTour,
+  markWebsiteTourSeen,
+} from './components/WebsiteTour';
 import { upsertUserDirectoryHeartbeat } from './lib/communityService';
 
 interface NavItem {
@@ -72,7 +78,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'developer', label: 'Developer', icon: Terminal, group: 'system', devOnly: true },
 ];
 
-function WorkspaceShell() {
+function WorkspaceShell({ splashDone }: { splashDone: boolean }) {
   const {
     user,
     entries,
@@ -105,6 +111,42 @@ function WorkspaceShell() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [deepLinkEntryId, setDeepLinkEntryId] = useState<string | null>(null);
   const [verifyMessage, setVerifyMessage] = useState<string | null>(null);
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const [checkingVerify, setCheckingVerify] = useState(false);
+  const [showWebsiteTour, setShowWebsiteTour] = useState(false);
+
+  // Cooldown timer for verification resend (prevents rapid resends triggering spam filters)
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const t = window.setTimeout(() => setResendCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => window.clearTimeout(t);
+  }, [resendCooldown]);
+
+  // Automatically check verification when the user clicks the email link and returns to this tab
+  useEffect(() => {
+    if (!authReady || !user || user.emailVerified) return;
+    const check = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshAuthUser();
+      }
+    };
+    window.addEventListener('focus', check);
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      window.removeEventListener('focus', check);
+      document.removeEventListener('visibilitychange', check);
+    };
+  }, [authReady, user, refreshAuthUser]);
+
+  // Open the full-screen blurred spotlight guide once on a user's first verified login
+  useEffect(() => {
+    if (!authReady || !splashDone || !user || !user.emailVerified) return;
+    if (systemStatus.mode === 'maintenance' && !isDeveloper) return;
+    if (!hasSeenWebsiteTour(user.uid)) {
+      const timer = window.setTimeout(() => setShowWebsiteTour(true), 220);
+      return () => window.clearTimeout(timer);
+    }
+  }, [authReady, splashDone, user, systemStatus.mode, isDeveloper]);
 
   // Quietly publish signed-in presence to owner-only /userDirectory/{uid} across the whole app
   useEffect(() => {
@@ -191,37 +233,59 @@ function WorkspaceShell() {
           </button>
         </header>
         <main className="flex-1 flex items-center justify-center p-6">
-          <div className="max-w-md w-full mp-surface border mp-border rounded-2xl p-9 space-y-5 mp-shadow">
+          <div className="max-w-md w-full mp-surface border mp-border rounded-2xl p-8 sm:p-9 space-y-5 mp-shadow">
             <div className="space-y-2">
-              <p className="font-hand text-xl mp-green">You&apos;re one trade away</p>
-              <h1 className="text-2xl font-semibold">Verify your email to open your journal</h1>
+              <p className="font-hand text-xl mp-green">Almost inside</p>
+              <h1 className="text-2xl font-semibold tracking-tight">Confirm your email to enter TradeMind</h1>
               <p className="text-sm mp-muted leading-relaxed">
-                We sent a verification link to <span className="font-mono mp-text">{user.email}</span>. Click it to protect your trading records, then press continue below.
+                We sent a verification link to <span className="font-mono mp-text break-all">{user.email}</span>. Open the message and click the link to protect your journal, then come back here.
               </p>
             </div>
-            {authError && <div className="p-3.5 text-xs rounded-xl mp-red-bg">{authError}</div>}
-            {verifyMessage && <div className="p-3.5 text-xs rounded-xl mp-green-bg">{verifyMessage}</div>}
+
+            <div className="rounded-xl mp-surface-2 border mp-border-subtle p-3.5 text-xs mp-muted leading-relaxed space-y-1">
+              <p className="font-medium mp-text">Don&apos;t see it in your inbox?</p>
+              <p>
+                Check Updates, Promotions, or Spam for an email from <span className="font-medium mp-text">TradeMind</span> / <span className="font-mono text-[11px]">noreply</span>. If it landed in Spam, click <span className="font-medium mp-text">Report not spam</span> so future emails arrive straight in your inbox.
+              </p>
+            </div>
+
+            {authError && <div className="p-3.5 text-xs rounded-xl mp-red-bg border mp-red-border">{authError}</div>}
+            {verifyMessage && <div className="p-3.5 text-xs rounded-xl mp-green-bg border mp-green-border">{verifyMessage}</div>}
             <div className="space-y-2.5">
               <button
                 type="button"
+                disabled={checkingVerify}
                 onClick={async () => {
-                  const ok = await refreshAuthUser();
-                  setVerifyMessage(ok ? 'Verified! Opening your workspace…' : 'Email is not verified yet. Please click the link in your inbox first.');
+                  setCheckingVerify(true);
+                  try {
+                    const ok = await refreshAuthUser();
+                    setVerifyMessage(
+                      ok
+                        ? 'Verified! Opening your workspace…'
+                        : 'Not verified yet. Please click the link in your email first, then tap this button again.'
+                    );
+                  } finally {
+                    setCheckingVerify(false);
+                  }
                 }}
-                className="w-full py-2.5 px-4 text-sm font-semibold rounded-xl mp-shadow-sm cursor-pointer"
+                className="w-full py-2.5 px-4 text-sm font-semibold rounded-xl mp-shadow-sm cursor-pointer disabled:opacity-60"
                 style={{ backgroundColor: 'var(--mp-green)', color: '#fff' }}
               >
-                I've verified my email — continue
+                {checkingVerify ? 'Checking status…' : "I've verified my email — continue"}
               </button>
               <button
                 type="button"
+                disabled={resendCooldown > 0}
                 onClick={async () => {
                   const ok = await resendVerificationEmail();
-                  if (ok) setVerifyMessage('Verification email sent again. Check your inbox and spam folder.');
+                  if (ok) {
+                    setResendCooldown(60);
+                    setVerifyMessage('Fresh verification link sent. Please check your inbox and wait a minute before requesting another.');
+                  }
                 }}
-                className="w-full py-2.5 px-4 text-xs font-medium rounded-xl mp-surface-2 hover:opacity-85 cursor-pointer"
+                className="w-full py-2.5 px-4 text-xs font-medium rounded-xl mp-surface-2 hover:opacity-85 cursor-pointer disabled:opacity-55 tabular-nums"
               >
-                Resend verification email
+                {resendCooldown > 0 ? `Resend available in ${resendCooldown}s` : 'Resend verification email'}
               </button>
               <button
                 type="button"
@@ -250,8 +314,11 @@ function WorkspaceShell() {
 
   const visibleNav = NAV_ITEMS.filter((item) => !item.devOnly || isDeveloper);
 
-  const renderNavGroup = (group: NavItem['group'], heading?: string) => (
-    <div className="space-y-0.5">
+  const renderNavGroup = (group: NavItem['group'], heading?: string, addTourAttrs = false) => (
+    <div
+      className="space-y-0.5"
+      data-tour={addTourAttrs && group === 'tools' ? 'nav-planning' : undefined}
+    >
       {heading && (
         <p className="px-3 pt-4 pb-1 text-[10px] font-semibold uppercase tracking-[0.14em] mp-faint">
           {heading}
@@ -266,6 +333,7 @@ function WorkspaceShell() {
             <button
               key={item.id}
               type="button"
+              data-tour={addTourAttrs ? `nav-${item.id}` : undefined}
               onClick={() => navigate(item.id)}
               className={`relative w-full flex items-center gap-2.5 px-3 py-2 text-[12.5px] rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 active
@@ -388,19 +456,27 @@ function WorkspaceShell() {
               </button>
             </div>
             <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-1">
-              {renderNavGroup('core')}
-              {renderNavGroup('tools', 'Planning')}
-              {renderNavGroup('system', 'Workspace')}
+              {renderNavGroup('core', undefined, true)}
+              {renderNavGroup('tools', 'Planning', true)}
+              {renderNavGroup('system', 'Workspace', true)}
             </nav>
           </div>
 
-          <div className="p-3 border-t mp-border-subtle space-y-2">
+          <div className="p-3 border-t mp-border-subtle space-y-1.5">
             <StreakPetWidget uid={user?.uid} entryDates={entryDates} variant="compact" />
             <div className="px-3 pb-0.5">
               <p className="font-hand text-[15px] mp-muted truncate">
                 You&apos;re one trade away.
               </p>
             </div>
+            <button
+              type="button"
+              onClick={() => setShowWebsiteTour(true)}
+              className="w-full flex items-center gap-2.5 px-3 py-2 text-xs mp-muted hover:mp-text rounded-xl hover:mp-surface-2/60 cursor-pointer transition-colors"
+            >
+              <HelpCircle className="w-3.5 h-3.5" />
+              <span>Site guide</span>
+            </button>
             <button
               type="button"
               onClick={toggleTheme}
@@ -442,8 +518,19 @@ function WorkspaceShell() {
                   {renderNavGroup('system', 'Workspace')}
                 </nav>
               </div>
-              <div className="p-3 border-t mp-border-subtle space-y-2">
+              <div className="p-3 border-t mp-border-subtle space-y-1.5">
                 <StreakPetWidget uid={user?.uid} entryDates={entryDates} variant="compact" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    setShowWebsiteTour(true);
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 text-xs mp-muted rounded-xl hover:mp-surface-2/60 cursor-pointer"
+                >
+                  <HelpCircle className="w-3.5 h-3.5" />
+                  <span>Site guide</span>
+                </button>
                 <button
                   type="button"
                   onClick={toggleTheme}
@@ -481,14 +568,24 @@ function WorkspaceShell() {
               </button>
               <MindpipWordmark size="sm" />
             </div>
-            <button
-              type="button"
-              onClick={toggleTheme}
-              className="p-2 rounded-full border mp-border mp-surface-2 mp-muted cursor-pointer"
-              aria-label="Toggle theme"
-            >
-              {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setShowWebsiteTour(true)}
+                className="p-2 rounded-full border mp-border mp-surface-2 mp-muted cursor-pointer"
+                aria-label="Open site guide"
+              >
+                <HelpCircle className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={toggleTheme}
+                className="p-2 rounded-full border mp-border mp-surface-2 mp-muted cursor-pointer"
+                aria-label="Toggle theme"
+              >
+                {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+              </button>
+            </div>
           </header>
 
           <DeskStatusBar />
@@ -507,6 +604,15 @@ function WorkspaceShell() {
         </div>
       </div>
       <FloatingStreakDog uid={user?.uid} entryDates={entryDates} />
+      {showWebsiteTour && (
+        <WebsiteTour
+          onClose={() => {
+            if (user?.uid) markWebsiteTourSeen(user.uid);
+            setShowWebsiteTour(false);
+          }}
+          onNavigate={navigate}
+        />
+      )}
     </div>
   );
 }
@@ -518,7 +624,7 @@ export default function App() {
   return (
     <ErrorBoundary>
       <AppProvider>
-        <WorkspaceShell />
+        <WorkspaceShell splashDone={!showSplash} />
         {showSplash && <SplashIntro onDone={handleSplashDone} />}
       </AppProvider>
     </ErrorBoundary>

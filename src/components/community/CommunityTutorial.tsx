@@ -142,7 +142,7 @@ const TOUR_ITEMS: Array<{
   {
     tab: 'communities',
     label: 'Groups',
-    desc: 'Interest-based rooms like Gold Traders, Price Action, Psychology, and Risk Management.',
+    desc: 'Join topic rooms like Gold Traders, Price Action, Psychology, and Risk Management in one tap.',
     icon: Hash,
   },
   {

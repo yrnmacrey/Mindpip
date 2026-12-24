@@ -1,4 +1,6 @@
 import {
+  arrayRemove,
+  arrayUnion,
   collection,
   deleteDoc,
   doc,
@@ -1011,7 +1013,8 @@ export function subscribePublicPosts(cb: (posts: CommunityPost[]) => void): Unsu
 
 export function subscribeCommunityPosts(
   communityId: string,
-  cb: (posts: CommunityPost[]) => void
+  cb: (posts: CommunityPost[]) => void,
+  onError?: (err: unknown) => void
 ): Unsubscribe {
   const q = query(
     collection(db, 'communityPosts'),
@@ -1025,7 +1028,10 @@ export function subscribeCommunityPosts(
       list.sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || toMs(b.createdAt) - toMs(a.createdAt));
       cb(list);
     },
-    (err) => console.warn('Community posts error:', err)
+    (err) => {
+      console.warn('Community posts error:', err);
+      onError?.(err);
+    }
   );
 }
 
@@ -1766,7 +1772,11 @@ export async function createCommunityGroup(params: {
   accentColor: string;
   slug?: string;
 }): Promise<string> {
-  const slug = (params.slug || params.name)
+  const trimmedName = params.name.trim().slice(0, 80);
+  if (trimmedName.length < 2) {
+    throw new Error('Community name must be at least 2 characters.');
+  }
+  const slug = (params.slug || trimmedName)
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '')
@@ -1774,8 +1784,8 @@ export async function createCommunityGroup(params: {
   const communityId = params.slug ? `comm_${slug.replace(/-/g, '_')}` : makeId('comm');
 
   await setDoc(doc(db, 'communities', communityId), {
-    name: params.name.trim().slice(0, 80),
-    slug,
+    name: trimmedName,
+    slug: slug.length >= 2 ? slug : `grp-${slug}`,
     description: params.description.trim().slice(0, 600),
     topic: params.topic.trim().slice(0, 60) || 'Trading',
     visibility: params.visibility,
@@ -1807,57 +1817,120 @@ export async function ensureTopicCommunity(
   const def = DEFAULT_COMMUNITIES_CATALOG.find((c) => c.slug === slug);
   if (!def) return null;
   const communityId = `comm_${slug.replace(/-/g, '_')}`;
-  const snap = await getDoc(doc(db, 'communities', communityId));
-  if (snap.exists()) return communityId;
-  return await createCommunityGroup({
-    owner,
-    name: def.name,
-    description: def.description,
-    topic: def.topic,
-    visibility: 'public',
-    accentColor: def.accentColor,
-    slug: def.slug,
-  });
+  const commRef = doc(db, 'communities', communityId);
+  const snap = await getDoc(commRef);
+  if (snap.exists()) {
+    const data = snap.data() as CommunityGroup;
+    if (data.visibility === 'public' && !(data.memberIds || []).includes(owner.ownerId)) {
+      await joinCommunity({ ...data, id: communityId }, owner);
+    }
+    return communityId;
+  }
+  try {
+    return await createCommunityGroup({
+      owner,
+      name: def.name,
+      description: def.description,
+      topic: def.topic,
+      visibility: 'public',
+      accentColor: def.accentColor,
+      slug: def.slug,
+    });
+  } catch (err) {
+    const code = (err as { code?: string })?.code;
+    if (code === 'permission-denied' || code === 'already-exists') {
+      const retrySnap = await getDoc(commRef).catch(() => null);
+      if (retrySnap?.exists()) {
+        const data = retrySnap.data() as CommunityGroup;
+        if (data.visibility === 'public' && !(data.memberIds || []).includes(owner.ownerId)) {
+          await joinCommunity({ ...data, id: communityId }, owner);
+        }
+        return communityId;
+      }
+    }
+    throw err;
+  }
 }
 
 export async function joinCommunity(group: CommunityGroup, profile: CommunityProfile): Promise<void> {
-  await setDoc(doc(db, 'communities', group.id, 'members', profile.ownerId), {
-    uid: profile.ownerId,
-    username: profile.username,
-    displayName: profile.displayName,
-    role: 'member',
-    joinedAt: serverTimestamp(),
-  });
-  const nextIds = Array.from(new Set([...(group.memberIds || []), profile.ownerId])).slice(0, 200);
-  await updateDoc(doc(db, 'communities', group.id), {
-    memberIds: nextIds,
-    memberCount: Math.max(nextIds.length, (group.memberCount || 0) + 1),
+  const commRef = doc(db, 'communities', group.id);
+  const commSnap = await getDoc(commRef);
+  if (!commSnap.exists()) {
+    throw new Error('This community no longer exists.');
+  }
+  const commData = commSnap.data() as CommunityGroup;
+  if (commData.visibility === 'private' && commData.ownerId !== profile.ownerId) {
+    throw new Error('This is a private community. Only the host can add members.');
+  }
+
+  const memberRef = doc(db, 'communities', group.id, 'members', profile.ownerId);
+  const memberSnap = await getDoc(memberRef);
+  if (!memberSnap.exists()) {
+    await setDoc(memberRef, {
+      uid: profile.ownerId,
+      username: profile.username,
+      displayName: profile.displayName,
+      role: commData.ownerId === profile.ownerId ? 'owner' : 'member',
+      joinedAt: serverTimestamp(),
+    });
+  }
+
+  const currentIds: string[] = Array.isArray(commData.memberIds) ? commData.memberIds : [];
+  const currentCount = typeof commData.memberCount === 'number' ? commData.memberCount : currentIds.length;
+  const alreadyIn = currentIds.includes(profile.ownerId);
+  if (!alreadyIn && currentIds.length >= 200) {
+    throw new Error('This community has reached its current member limit (200).');
+  }
+
+  await updateDoc(commRef, {
+    ...(alreadyIn ? {} : { memberIds: arrayUnion(profile.ownerId) }),
+    memberCount: alreadyIn
+      ? Math.max(currentIds.length, currentCount)
+      : Math.max(currentIds.length + 1, currentCount + 1),
     updatedAt: serverTimestamp(),
   });
 }
 
 export async function leaveCommunity(group: CommunityGroup, uid: string): Promise<void> {
-  await deleteDoc(doc(db, 'communities', group.id, 'members', uid));
-  const nextIds = (group.memberIds || []).filter((id) => id !== uid);
-  await updateDoc(doc(db, 'communities', group.id), {
-    memberIds: nextIds,
-    memberCount: Math.max(0, (group.memberCount || 1) - 1),
+  const memberRef = doc(db, 'communities', group.id, 'members', uid);
+  const memberSnap = await getDoc(memberRef);
+  if (memberSnap.exists()) {
+    await deleteDoc(memberRef);
+  }
+  const commRef = doc(db, 'communities', group.id);
+  const commSnap = await getDoc(commRef);
+  if (!commSnap.exists()) return;
+  const commData = commSnap.data() as CommunityGroup;
+  const currentIds: string[] = Array.isArray(commData.memberIds) ? commData.memberIds : [];
+  const wasIn = currentIds.includes(uid);
+  const currentCount = typeof commData.memberCount === 'number' ? commData.memberCount : currentIds.length;
+  await updateDoc(commRef, {
+    ...(wasIn ? { memberIds: arrayRemove(uid) } : {}),
+    memberCount: Math.max(0, currentCount - (wasIn ? 1 : 0)),
     updatedAt: serverTimestamp(),
   });
 }
 
 export function subscribeCommunityMessages(
   communityId: string,
-  cb: (msgs: CommunityGroupMessage[]) => void
+  cb: (msgs: CommunityGroupMessage[]) => void,
+  onError?: (err: unknown) => void
 ): Unsubscribe {
   const q = query(
     collection(db, 'communities', communityId, 'messages'),
     orderBy('createdAt', 'asc'),
     limit(120)
   );
-  return onSnapshot(q, (snap) => {
-    cb(snap.docs.map((d) => ({ ...(d.data() as CommunityGroupMessage), id: d.id })));
-  });
+  return onSnapshot(
+    q,
+    (snap) => {
+      cb(snap.docs.map((d) => ({ ...(d.data() as CommunityGroupMessage), id: d.id })));
+    },
+    (err) => {
+      console.warn('Community messages error:', err);
+      onError?.(err);
+    }
+  );
 }
 
 export async function sendCommunityMessage(
@@ -1890,11 +1963,16 @@ export async function addPinnedCommunityResource(
 
 export function subscribeCommunityMembers(
   communityId: string,
-  cb: (members: CommunityMember[]) => void
+  cb: (members: CommunityMember[]) => void,
+  onError?: (err: unknown) => void
 ): Unsubscribe {
   return onSnapshot(
     query(collection(db, 'communities', communityId, 'members'), limit(100)),
-    (snap) => cb(snap.docs.map((d) => d.data() as CommunityMember))
+    (snap) => cb(snap.docs.map((d) => d.data() as CommunityMember)),
+    (err) => {
+      console.warn('Community members error:', err);
+      onError?.(err);
+    }
   );
 }
 
