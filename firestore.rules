@@ -782,20 +782,35 @@ service cloud.firestore {
           'lastMessageText', 'lastMessageSenderId', 'readBy', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
+          'kind', 'groupName', 'groupDescription', 'groupAvatarPreset',
+          'adminIds', 'createdBy',
           'participantIds', 'participantUsernames', 'participantDisplayNames',
           'lastMessageText', 'lastMessageSenderId', 'lastMessageAt',
-          'pinnedMessageId', 'pinnedMessageText', 'readBy', 'createdAt', 'updatedAt'
+          'pinnedMessageId', 'pinnedMessageText',
+          'readBy', 'mutedBy', 'archivedBy', 'pinnedBy', 'typingBy',
+          'disappearingTimer', 'activeSharedTab',
+          'createdAt', 'updatedAt'
         ])
-        && data.participantIds is list && data.participantIds.size() == 2
-        && data.participantIds[0] is string && data.participantIds[1] is string
-        && data.participantIds[0] != data.participantIds[1]
-        && data.participantUsernames is map && data.participantUsernames.size() == 2
-        && data.participantDisplayNames is map && data.participantDisplayNames.size() == 2
+        && (!('kind' in data) || data.kind in ['dm', 'group'])
+        && optStr(data, 'groupName', 80)
+        && optStr(data, 'groupDescription', 400)
+        && optStr(data, 'groupAvatarPreset', 32)
+        && optList(data, 'adminIds', 50)
+        && optStr(data, 'createdBy', 128)
+        && data.participantIds is list && data.participantIds.size() >= 1 && data.participantIds.size() <= 50
+        && data.participantUsernames is map && data.participantUsernames.size() <= 50
+        && data.participantDisplayNames is map && data.participantDisplayNames.size() <= 50
         && data.lastMessageText is string && data.lastMessageText.size() <= 400
         && data.lastMessageSenderId is string && data.lastMessageSenderId.size() <= 128
         && optStr(data, 'pinnedMessageId', 128)
         && optStr(data, 'pinnedMessageText', 400)
-        && data.readBy is map && data.readBy.size() <= 4
+        && data.readBy is map && data.readBy.size() <= 50
+        && optMap(data, 'mutedBy', 50)
+        && optMap(data, 'archivedBy', 50)
+        && optMap(data, 'pinnedBy', 50)
+        && optMap(data, 'typingBy', 50)
+        && (!('disappearingTimer' in data) || data.disappearingTimer in ['off', '24h', '7d', '90d'])
+        && optMap(data, 'activeSharedTab', 10)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -804,8 +819,11 @@ service cloud.firestore {
       return data.keys().hasAll(['conversationId', 'senderId', 'senderUsername', 'text', 'reactions', 'createdAt'])
         && data.keys().hasOnly([
           'conversationId', 'senderId', 'senderUsername', 'text',
-          'media', 'chartShare', 'replyToId', 'replyToText', 'replyToSender',
-          'reactions', 'pinned', 'createdAt'
+          'media', 'chartShare', 'poll', 'tabShare',
+          'replyToId', 'replyToText', 'replyToSender',
+          'reactions', 'starredBy', 'pinned',
+          'editedAt', 'deleted', 'forwarded', 'forwardedFrom', 'expiresAt',
+          'createdAt'
         ])
         && data.conversationId == convId
         && data.senderId is string && isValidId(data.senderId)
@@ -813,11 +831,19 @@ service cloud.firestore {
         && data.text is string && data.text.size() <= 3000
         && optList(data, 'media', 4)
         && optMap(data, 'chartShare', 10)
+        && optMap(data, 'poll', 10)
+        && optMap(data, 'tabShare', 10)
         && optStr(data, 'replyToId', 128)
         && optStr(data, 'replyToText', 300)
         && optStr(data, 'replyToSender', 40)
-        && data.reactions is map && data.reactions.size() <= 10
+        && data.reactions is map && data.reactions.size() <= 50
+        && optMap(data, 'starredBy', 50)
         && optBool(data, 'pinned')
+        && optStr(data, 'editedAt', 40)
+        && optBool(data, 'deleted')
+        && optBool(data, 'forwarded')
+        && optStr(data, 'forwardedFrom', 60)
+        && optStr(data, 'expiresAt', 40)
         && data.createdAt is timestamp;
     }
 
@@ -940,9 +966,9 @@ service cloud.firestore {
     }
 
     match /communityProfiles/{userId} {
-      allow get: if isVerified() && isValidId(userId)
-        && (isAdmin() || existing().visibility == 'public' || existing().ownerId == request.auth.uid || isFriend(request.auth.uid, userId));
-      allow list: if isVerified() && (isAdmin() || existing().visibility == 'public' || existing().ownerId == request.auth.uid);
+      allow get: if isAdmin() || isOwner(userId) || (isVerified() && isValidId(userId)
+        && (resource == null || existing().visibility == 'public' || isFriend(request.auth.uid, userId)));
+      allow list: if isAdmin() || (isVerified() && (existing().visibility == 'public' || existing().ownerId == request.auth.uid));
       allow create: if (isOwner(userId) || isAdmin()) && isValidId(userId)
         && isValidCommunityProfile(incoming(), userId)
         && incoming().createdAt == request.time && incoming().updatedAt == request.time;
@@ -975,21 +1001,12 @@ service cloud.firestore {
         existing().visibility == 'public'
         || existing().authorId == request.auth.uid
         || (existing().visibility == 'friends' && isFriend(request.auth.uid, existing().authorId))
-        || (existing().visibility == 'community' && 'communityId' in existing() && (
-          isCommunityMember(existing().communityId)
-          || (exists(/databases/$(database)/documents/communities/$(existing().communityId))
-            && get(/databases/$(database)/documents/communities/$(existing().communityId)).data.visibility == 'public')
-        ))
+        || (existing().visibility == 'community' && 'communityId' in existing() && isCommunityMember(existing().communityId))
       ));
       allow list: if isAdmin() || (isVerified() && (
         existing().visibility == 'public'
         || existing().authorId == request.auth.uid
-        || (existing().visibility == 'friends' && isFriend(request.auth.uid, existing().authorId))
-        || (existing().visibility == 'community' && 'communityId' in existing() && (
-          isCommunityMember(existing().communityId)
-          || (exists(/databases/$(database)/documents/communities/$(existing().communityId))
-            && get(/databases/$(database)/documents/communities/$(existing().communityId)).data.visibility == 'public')
-        ))
+        || (existing().visibility == 'community' && 'communityId' in existing() && isCommunityMember(existing().communityId))
       ));
       allow create: if isVerified() && isValidId(postId)
         && isValidCommunityPost(incoming())
@@ -1160,20 +1177,64 @@ service cloud.firestore {
       allow create: if isVerified() && isValidId(convId)
         && isValidConversation(incoming())
         && request.auth.uid in incoming().participantIds
-        && isFriend(incoming().participantIds[0], incoming().participantIds[1])
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
-      allow update: if isVerified() && isValidId(convId)
+        && incoming().updatedAt == request.time
+        && (
+          (
+            incoming().get('kind', 'dm') == 'dm'
+            && incoming().participantIds.size() == 2
+            && incoming().participantIds[0] != incoming().participantIds[1]
+            && isFriend(incoming().participantIds[0], incoming().participantIds[1])
+          ) || (
+            incoming().get('kind', 'dm') == 'group'
+            && incoming().participantIds.size() >= 1 && incoming().participantIds.size() <= 50
+            && 'groupName' in incoming() && incoming().groupName.size() >= 2
+            && 'adminIds' in incoming() && request.auth.uid in incoming().adminIds
+            && incoming().get('createdBy', request.auth.uid) == request.auth.uid
+          )
+        );
+      allow update: if isAdmin() || (
+        isVerified() && isValidId(convId)
         && request.auth.uid in existing().participantIds
         && isValidConversation(incoming())
-        && incoming().participantIds == existing().participantIds
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'lastMessageText', 'lastMessageSenderId', 'lastMessageAt',
-          'pinnedMessageId', 'pinnedMessageText', 'readBy', 'updatedAt'
-        ]);
-      allow delete: if isAdmin() && isValidId(convId);
+        && (
+          (
+            incoming().participantIds == existing().participantIds
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'lastMessageText', 'lastMessageSenderId', 'lastMessageAt',
+              'pinnedMessageId', 'pinnedMessageText',
+              'readBy', 'mutedBy', 'archivedBy', 'pinnedBy', 'typingBy',
+              'disappearingTimer', 'activeSharedTab', 'updatedAt'
+            ])
+          ) || (
+            existing().get('kind', 'dm') == 'group'
+            && request.auth.uid in existing().get('adminIds', [])
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'groupName', 'groupDescription', 'groupAvatarPreset',
+              'adminIds', 'participantIds', 'participantUsernames', 'participantDisplayNames',
+              'disappearingTimer', 'activeSharedTab',
+              'lastMessageText', 'lastMessageSenderId', 'lastMessageAt',
+              'pinnedMessageId', 'pinnedMessageText',
+              'readBy', 'mutedBy', 'archivedBy', 'pinnedBy', 'typingBy',
+              'updatedAt'
+            ])
+          ) || (
+            existing().get('kind', 'dm') == 'group'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'participantIds', 'adminIds', 'participantUsernames', 'participantDisplayNames', 'updatedAt'
+            ])
+            && !(request.auth.uid in incoming().participantIds)
+            && existing().participantIds.hasAll(incoming().participantIds)
+            && existing().participantIds.size() == incoming().participantIds.size() + 1
+          )
+        )
+      );
+      allow delete: if isValidId(convId) && (
+        isAdmin()
+        || (isVerified() && existing().get('kind', 'dm') == 'group' && existing().get('createdBy', '') == request.auth.uid)
+      );
 
       match /messages/{msgId} {
         allow get, list: if isVerified() && isValidId(convId)
@@ -1183,9 +1244,20 @@ service cloud.firestore {
           && isValidDirectMessage(incoming(), convId)
           && incoming().senderId == request.auth.uid
           && incoming().createdAt == request.time;
-        allow update: if isVerified() && isValidId(convId) && isValidId(msgId)
+        allow update: if isAdmin() || (
+          isVerified() && isValidId(convId) && isValidId(msgId)
           && request.auth.uid in get(/databases/$(database)/documents/conversations/$(convId)).data.participantIds
-          && incoming().diff(existing()).affectedKeys().hasOnly(['reactions', 'pinned']);
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['reactions', 'pinned', 'starredBy', 'poll'])
+            || (
+              existing().senderId == request.auth.uid
+              && incoming().diff(existing()).affectedKeys().hasOnly(['text', 'editedAt', 'deleted', 'reactions', 'pinned', 'starredBy'])
+              && (!('text' in incoming()) || (incoming().text is string && incoming().text.size() <= 3000))
+              && optStr(incoming(), 'editedAt', 40)
+              && optBool(incoming(), 'deleted')
+            )
+          )
+        );
         allow delete: if isVerified() && isValidId(convId) && isValidId(msgId)
           && (existing().senderId == request.auth.uid || isAdmin());
       }
@@ -1319,9 +1391,9 @@ service cloud.firestore {
         && incoming().ownerId == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isVerified() && isValidId(communityId) && (
+      allow update: if isAdmin() || (isVerified() && isValidId(communityId) && (
         (
-          (isAdmin() || existing().ownerId == request.auth.uid || isCommunityMod(communityId))
+          (existing().ownerId == request.auth.uid || isCommunityMod(communityId))
           && isValidCommunityGroup(incoming())
           && incoming().ownerId == existing().ownerId
           && incoming().createdAt == existing().createdAt
@@ -1332,11 +1404,23 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'memberIds', 'updatedAt'])
           && incoming().updatedAt == request.time
           && incoming().memberCount is number && incoming().memberCount >= 0
-          && incoming().memberIds is list && incoming().memberIds.size() <= 200
-          && incoming().memberIds.toSet().difference(existing().memberIds.toSet()).hasOnly([request.auth.uid])
-          && existing().memberIds.toSet().difference(incoming().memberIds.toSet()).hasOnly([request.auth.uid])
+          && (
+            !('memberIds' in incoming().diff(existing()).affectedKeys())
+            || (
+              incoming().memberIds is list && incoming().memberIds.size() <= 200
+              && (
+                !('memberIds' in existing())
+                || (request.auth.uid in incoming().memberIds
+                  && incoming().memberIds.hasAll(existing().memberIds)
+                  && incoming().memberIds.size() <= existing().memberIds.size() + 1)
+                || (!(request.auth.uid in incoming().memberIds)
+                  && existing().memberIds.hasAll(incoming().memberIds)
+                  && existing().memberIds.size() <= incoming().memberIds.size() + 1)
+              )
+            )
+          )
         )
-      );
+      ));
       allow delete: if isAdmin() || (isVerified() && isValidId(communityId) && existing().ownerId == request.auth.uid);
 
       match /members/{uid} {

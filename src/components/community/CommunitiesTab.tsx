@@ -161,16 +161,40 @@ export function CommunitiesTab({
   );
   const savedSet = useMemo(() => new Set(savedPosts.map((s) => s.postId)), [savedPosts]);
 
-  const formatCommunityError = (err: unknown, fallback: string): string => {
+  const formatCommunityError = (err: unknown, fallback: string, step?: string): string => {
     const code = (err as { code?: string })?.code;
     const message = err instanceof Error ? err.message : '';
+    const ctx = step ? ` [${step}]` : '';
+    if (err) {
+      console.error(`Community error${ctx}:`, {
+        code,
+        message,
+        uid: auth.currentUser?.uid,
+        email: auth.currentUser?.email,
+        emailVerified: auth.currentUser?.emailVerified,
+      });
+    }
     if (code === 'permission-denied') {
       if (auth.currentUser && !auth.currentUser.emailVerified) {
         return 'Please verify your email address before joining a community.';
       }
-      return 'Missing or insufficient permissions for this action. Please refresh and try again.';
+      return `Permission denied${ctx}. Please refresh the page or sign out and back in.`;
     }
     return message || fallback;
+  };
+
+  // Refresh the Firebase ID token once and retry if a stale token caused permission-denied
+  const runWithTokenRetry = async <T,>(fn: () => Promise<T>): Promise<T> => {
+    try {
+      return await fn();
+    } catch (err) {
+      const code = (err as { code?: string })?.code;
+      if (code === 'permission-denied' && auth.currentUser) {
+        await auth.currentUser.getIdToken(true).catch(() => {});
+        return await fn();
+      }
+      throw err;
+    }
   };
 
   useEffect(() => {
@@ -182,18 +206,26 @@ export function CommunitiesTab({
       setMembers([]);
       return;
     }
-    const handleSubError = (err: unknown) => {
-      setCommError((prev) => prev || formatCommunityError(err, 'Could not load community data.'));
-    };
-    const u1 = subscribeCommunityPosts(activeGroup.id, setPosts, handleSubError);
-    const u2 = subscribeCommunityMessages(activeGroup.id, setChatMsgs, handleSubError);
-    const u3 = subscribeCommunityMembers(activeGroup.id, setMembers, handleSubError);
+    const u1 = isMember
+      ? subscribeCommunityPosts(activeGroup.id, setPosts, (err) =>
+          setCommError((prev) => prev || formatCommunityError(err, 'Could not load posts.', 'posts'))
+        )
+      : (() => {
+          setPosts([]);
+          return () => {};
+        })();
+    const u2 = subscribeCommunityMessages(activeGroup.id, setChatMsgs, (err) =>
+      setCommError((prev) => prev || formatCommunityError(err, 'Could not load group chat.', 'messages'))
+    );
+    const u3 = subscribeCommunityMembers(activeGroup.id, setMembers, (err) =>
+      setCommError((prev) => prev || formatCommunityError(err, 'Could not load members.', 'members'))
+    );
     return () => {
       u1();
       u2();
       u3();
     };
-  }, [activeGroup?.id]);
+  }, [activeGroup?.id, isMember]);
 
   // Unified, flat directory combining active communities and ready-to-join starter rooms
   const directoryEntries = useMemo<DirectoryEntry[]>(() => {
@@ -257,14 +289,16 @@ export function CommunitiesTab({
     setCommNotice(null);
     setBusyAction('create');
     try {
-      const id = await createCommunityGroup({
-        owner: profile,
-        name,
-        topic: topic || 'Trading',
-        description,
-        visibility,
-        accentColor: '#089981',
-      });
+      const id = await runWithTokenRetry(() =>
+        createCommunityGroup({
+          owner: profile,
+          name,
+          topic: topic || 'Trading',
+          description,
+          visibility,
+          accentColor: '#089981',
+        })
+      );
       setName('');
       setTopic('');
       setDescription('');
@@ -273,7 +307,7 @@ export function CommunitiesTab({
       setSubTab('chat');
       setCommNotice('Group created and ready.');
     } catch (err) {
-      setCommError(formatCommunityError(err, 'Failed to create group.'));
+      setCommError(formatCommunityError(err, 'Failed to create group.', 'create group'));
     } finally {
       setBusyAction(null);
     }
@@ -296,12 +330,12 @@ export function CommunitiesTab({
       }
       setBusyAction(`entry:${entry.id}`);
       try {
-        await joinCommunity(entry.group, profile);
+        await runWithTokenRetry(() => joinCommunity(entry.group, profile));
         setSelectedId(entry.group.id);
         setSubTab('chat');
         setCommNotice(`Joined ${entry.name}.`);
       } catch (err) {
-        setCommError(formatCommunityError(err, 'Could not join this group.'));
+        setCommError(formatCommunityError(err, 'Could not join this group.', 'join group'));
       } finally {
         setBusyAction(null);
       }
@@ -311,18 +345,18 @@ export function CommunitiesTab({
     // Starter room: create/open and ensure user is joined in one smooth tap
     setBusyAction(`entry:${entry.id}`);
     try {
-      const id = await ensureTopicCommunity(profile, entry.slug);
+      const id = await runWithTokenRetry(() => ensureTopicCommunity(profile, entry.slug));
       if (id) {
         const existingGroup = communities.find((g) => g.id === id);
         if (existingGroup && !existingGroup.memberIds?.includes(profile.ownerId)) {
-          await joinCommunity(existingGroup, profile);
+          await runWithTokenRetry(() => joinCommunity(existingGroup, profile));
         }
         setSelectedId(id);
         setSubTab('chat');
         setCommNotice(`Welcome to ${entry.name}.`);
       }
     } catch (err) {
-      setCommError(formatCommunityError(err, 'Could not open this topic room.'));
+      setCommError(formatCommunityError(err, 'Could not open this topic room.', 'open starter room'));
     } finally {
       setBusyAction(null);
     }
@@ -333,10 +367,10 @@ export function CommunitiesTab({
     setCommNotice(null);
     setBusyAction('join');
     try {
-      await joinCommunity(group, profile);
+      await runWithTokenRetry(() => joinCommunity(group, profile));
       setCommNotice(`Joined ${group.name}.`);
     } catch (err) {
-      setCommError(formatCommunityError(err, 'Could not join this group.'));
+      setCommError(formatCommunityError(err, 'Could not join this group.', 'join group'));
     } finally {
       setBusyAction(null);
     }
@@ -347,11 +381,11 @@ export function CommunitiesTab({
     setCommNotice(null);
     setBusyAction('leave');
     try {
-      await leaveCommunity(group, profile.ownerId);
+      await runWithTokenRetry(() => leaveCommunity(group, profile.ownerId));
       setCommNotice(`Left ${group.name}.`);
       setSelectedId(null);
     } catch (err) {
-      setCommError(formatCommunityError(err, 'Could not leave this group.'));
+      setCommError(formatCommunityError(err, 'Could not leave this group.', 'leave group'));
     } finally {
       setBusyAction(null);
     }
@@ -362,10 +396,10 @@ export function CommunitiesTab({
     setCommError(null);
     setBusyAction('send');
     try {
-      await sendCommunityMessage(activeGroup.id, profile, chatDraft);
+      await runWithTokenRetry(() => sendCommunityMessage(activeGroup.id, profile, chatDraft));
       setChatDraft('');
     } catch (err) {
-      setCommError(formatCommunityError(err, 'Could not send message.'));
+      setCommError(formatCommunityError(err, 'Could not send message.', 'send message'));
     } finally {
       setBusyAction(null);
     }
@@ -613,7 +647,7 @@ export function CommunitiesTab({
         )}
 
         {subTab === 'posts' && (
-          <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+          <div className="flex-1 overflow-y-auto p-4 sm:p-6 mp-doodle-bg">
             <div className="max-w-3xl mx-auto space-y-4">
               {isMember && (
                 <PostComposer
@@ -646,7 +680,7 @@ export function CommunitiesTab({
         )}
 
         {subTab === 'resources' && (
-          <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+          <div className="flex-1 overflow-y-auto p-4 sm:p-6 mp-doodle-bg">
             <div className="max-w-3xl mx-auto space-y-4">
               {activeGroup.rulesText && (
                 <div className="mp-surface border mp-border rounded-2xl p-5 text-sm space-y-1.5">
@@ -733,7 +767,7 @@ export function CommunitiesTab({
         )}
 
         {subTab === 'members' && (
-          <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+          <div className="flex-1 overflow-y-auto p-4 sm:p-6 mp-doodle-bg">
             <div className="max-w-3xl mx-auto mp-surface border mp-border rounded-2xl divide-y mp-border-subtle">
               {members.map((m) => (
                 <div
@@ -765,7 +799,7 @@ export function CommunitiesTab({
 
   // ─── VIEW 2: Clean, one-tap community discovery gallery ────────────────────
   return (
-    <div className="h-full overflow-y-auto mp-bg">
+    <div className="h-full overflow-y-auto mp-doodle-bg">
       <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
         {/* Clean simple header */}
         <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">

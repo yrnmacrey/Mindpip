@@ -35,12 +35,14 @@ import {
   type CommunityTab,
   type Conversation,
   type DirectMessage,
+  type DisappearingTimer,
   type FollowEdge,
   type FriendRequest,
   type Friendship,
   type NotificationKind,
   type NotificationPrefs,
   type PinnedResource,
+  type PollData,
   type PostCategory,
   type PostChartMeta,
   type PostComment,
@@ -51,6 +53,7 @@ import {
   type SessionChecklistItem,
   type SessionMessage,
   type SessionMsgKind,
+  type TabShareMeta,
   type TradingSessionRoom,
   type VoiceSignalDoc,
 } from '../types/community';
@@ -1263,14 +1266,19 @@ export async function unsavePost(uid: string, postId: string): Promise<void> {
   await deleteDoc(doc(db, 'users', uid, 'savedPosts', postId));
 }
 
-// ─── Direct Messaging (Friends Only) ────────────────────────────────────────
+// ─── Direct & Group Messaging (WhatsApp-grade) ──────────────────────────────
 export function subscribeConversations(uid: string, cb: (items: Conversation[]) => void): Unsubscribe {
-  const q = query(collection(db, 'conversations'), where('participantIds', 'array-contains', uid), limit(60));
+  const q = query(collection(db, 'conversations'), where('participantIds', 'array-contains', uid), limit(80));
   return onSnapshot(
     q,
     (snap) => {
       const list = snap.docs.map((d) => ({ ...(d.data() as Conversation), id: d.id }));
-      list.sort((a, b) => toMs(b.updatedAt) - toMs(a.updatedAt));
+      list.sort((a, b) => {
+        const aPin = Boolean(a.pinnedBy?.[uid]);
+        const bPin = Boolean(b.pinnedBy?.[uid]);
+        if (aPin !== bPin) return aPin ? -1 : 1;
+        return toMs(b.lastMessageAt || b.updatedAt) - toMs(a.lastMessageAt || a.updatedAt);
+      });
       cb(list);
     },
     (err) => console.warn('Conversations error:', err)
@@ -1289,6 +1297,7 @@ export async function openOrCreateConversation(
   if (!snap.exists()) {
     const [a, b] = [myProfile.ownerId, friendUid].sort();
     await setDoc(convRef, {
+      kind: 'dm',
       participantIds: [a, b],
       participantUsernames: {
         [myProfile.ownerId]: myProfile.username,
@@ -1301,11 +1310,213 @@ export async function openOrCreateConversation(
       lastMessageText: '',
       lastMessageSenderId: myProfile.ownerId,
       readBy: { [myProfile.ownerId]: new Date().toISOString() },
+      disappearingTimer: 'off',
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
   }
   return convId;
+}
+
+export async function createGroupConversation(params: {
+  creator: CommunityProfile;
+  name: string;
+  description?: string;
+  avatarPreset?: string;
+  members: Array<{ uid: string; username: string; displayName: string }>;
+}): Promise<string> {
+  const cleanName = params.name.trim().slice(0, 80);
+  if (cleanName.length < 2) throw new Error('Group name must be at least 2 characters.');
+
+  const convId = makeId('grp');
+  const participantUsernames: Record<string, string> = {
+    [params.creator.ownerId]: params.creator.username,
+  };
+  const participantDisplayNames: Record<string, string> = {
+    [params.creator.ownerId]: params.creator.displayName,
+  };
+  const ids = new Set<string>([params.creator.ownerId]);
+  for (const m of params.members) {
+    if (!m.uid || ids.size >= 50) continue;
+    ids.add(m.uid);
+    participantUsernames[m.uid] = m.username.slice(0, 40);
+    participantDisplayNames[m.uid] = (m.displayName || m.username).slice(0, 80);
+  }
+  const participantIds = Array.from(ids);
+
+  await setDoc(
+    doc(db, 'conversations', convId),
+    clean({
+      kind: 'group',
+      groupName: cleanName,
+      groupDescription: (params.description || '').trim().slice(0, 400),
+      groupAvatarPreset: params.avatarPreset || 'emerald',
+      adminIds: [params.creator.ownerId],
+      createdBy: params.creator.ownerId,
+      participantIds,
+      participantUsernames,
+      participantDisplayNames,
+      lastMessageText: `${params.creator.displayName} created the group`,
+      lastMessageSenderId: params.creator.ownerId,
+      lastMessageAt: serverTimestamp(),
+      readBy: { [params.creator.ownerId]: new Date().toISOString() },
+      disappearingTimer: 'off',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
+
+  // Welcome message in stream
+  await setDoc(doc(db, 'conversations', convId, 'messages', makeId('msg')), {
+    conversationId: convId,
+    senderId: params.creator.ownerId,
+    senderUsername: params.creator.username,
+    text: `Welcome to ${cleanName}! Share charts, setups, polls, or dock a tab side-by-side.`,
+    reactions: {},
+    pinned: false,
+    createdAt: serverTimestamp(),
+  });
+
+  // Notify added members
+  await Promise.all(
+    participantIds
+      .filter((id) => id !== params.creator.ownerId)
+      .slice(0, 20)
+      .map((toUid) =>
+        pushNotification({
+          toUid,
+          fromUid: params.creator.ownerId,
+          fromUsername: params.creator.username,
+          kind: 'new_message',
+          title: `Added to group "${cleanName}"`,
+          body: `@${params.creator.username} added you to a group chat.`,
+          targetTab: 'messages',
+          targetId: convId,
+        })
+      )
+  );
+
+  return convId;
+}
+
+export async function updateGroupConversationInfo(
+  convId: string,
+  patch: { groupName?: string; groupDescription?: string; groupAvatarPreset?: string; disappearingTimer?: DisappearingTimer }
+): Promise<void> {
+  await updateDoc(
+    doc(db, 'conversations', convId),
+    clean({
+      groupName: patch.groupName !== undefined ? patch.groupName.trim().slice(0, 80) : undefined,
+      groupDescription: patch.groupDescription !== undefined ? patch.groupDescription.trim().slice(0, 400) : undefined,
+      groupAvatarPreset: patch.groupAvatarPreset,
+      disappearingTimer: patch.disappearingTimer,
+      updatedAt: serverTimestamp(),
+    })
+  );
+}
+
+export async function addGroupMembers(
+  conv: Conversation,
+  newMembers: Array<{ uid: string; username: string; displayName: string }>
+): Promise<void> {
+  const nextIds = [...conv.participantIds];
+  const nextUsernames = { ...conv.participantUsernames };
+  const nextDisplayNames = { ...conv.participantDisplayNames };
+  for (const m of newMembers) {
+    if (!m.uid || nextIds.includes(m.uid) || nextIds.length >= 50) continue;
+    nextIds.push(m.uid);
+    nextUsernames[m.uid] = m.username.slice(0, 40);
+    nextDisplayNames[m.uid] = (m.displayName || m.username).slice(0, 80);
+  }
+  await updateDoc(doc(db, 'conversations', conv.id), {
+    participantIds: nextIds,
+    participantUsernames: nextUsernames,
+    participantDisplayNames: nextDisplayNames,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function removeGroupMember(conv: Conversation, targetUid: string): Promise<void> {
+  const nextIds = conv.participantIds.filter((id) => id !== targetUid);
+  const nextAdmins = (conv.adminIds || []).filter((id) => id !== targetUid);
+  const nextUsernames = { ...conv.participantUsernames };
+  const nextDisplayNames = { ...conv.participantDisplayNames };
+  delete nextUsernames[targetUid];
+  delete nextDisplayNames[targetUid];
+  await updateDoc(doc(db, 'conversations', conv.id), {
+    participantIds: nextIds,
+    adminIds: nextAdmins,
+    participantUsernames: nextUsernames,
+    participantDisplayNames: nextDisplayNames,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function toggleGroupAdmin(
+  conv: Conversation,
+  targetUid: string,
+  makeAdmin: boolean
+): Promise<void> {
+  const current = new Set(conv.adminIds || []);
+  if (makeAdmin) current.add(targetUid);
+  else current.delete(targetUid);
+  await updateDoc(doc(db, 'conversations', conv.id), {
+    adminIds: Array.from(current),
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function toggleConversationFlag(
+  convId: string,
+  uid: string,
+  field: 'mutedBy' | 'archivedBy' | 'pinnedBy',
+  value: boolean
+): Promise<void> {
+  await updateDoc(doc(db, 'conversations', convId), {
+    [`${field}.${uid}`]: value,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function setTypingStatus(convId: string, uid: string, isTyping: boolean): Promise<void> {
+  try {
+    await updateDoc(doc(db, 'conversations', convId), {
+      [`typingBy.${uid}`]: isTyping ? Date.now() : 0,
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    // non-fatal
+  }
+}
+
+export async function setConversationDisappearingTimer(
+  convId: string,
+  timer: DisappearingTimer
+): Promise<void> {
+  await updateDoc(doc(db, 'conversations', convId), {
+    disappearingTimer: timer,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function setConversationSharedTab(
+  convId: string,
+  tab: TabShareMeta | null
+): Promise<void> {
+  await updateDoc(doc(db, 'conversations', convId), {
+    activeSharedTab: tab
+      ? clean({
+          tabId: tab.tabId,
+          label: tab.label.slice(0, 60),
+          scope: tab.scope,
+          note: tab.note?.slice(0, 140),
+          sharedByUid: tab.sharedByUid,
+          sharedByUsername: tab.sharedByUsername?.slice(0, 40),
+          updatedAt: new Date().toISOString(),
+        })
+      : {},
+    updatedAt: serverTimestamp(),
+  });
 }
 
 export function subscribeDirectMessages(
@@ -1315,7 +1526,7 @@ export function subscribeDirectMessages(
   const q = query(
     collection(db, 'conversations', convId, 'messages'),
     orderBy('createdAt', 'asc'),
-    limit(150)
+    limit(200)
   );
   return onSnapshot(
     q,
@@ -1324,21 +1535,47 @@ export function subscribeDirectMessages(
   );
 }
 
+function computeExpiresAt(timer?: DisappearingTimer): string | undefined {
+  if (!timer || timer === 'off') return undefined;
+  const ms =
+    timer === '24h'
+      ? 24 * 3600 * 1000
+      : timer === '7d'
+      ? 7 * 24 * 3600 * 1000
+      : 90 * 24 * 3600 * 1000;
+  return new Date(Date.now() + ms).toISOString();
+}
+
 export async function sendDirectMessage(params: {
   convId: string;
   sender: CommunityProfile;
-  recipientUid: string;
+  recipientUid?: string;
+  recipientUids?: string[];
   text: string;
   media?: CommunityMediaItem[];
   chartShare?: PostChartMeta;
+  poll?: PollData;
+  tabShare?: TabShareMeta;
   replyTo?: { id: string; text: string; sender: string };
+  forwarded?: boolean;
+  forwardedFrom?: string;
+  disappearingTimer?: DisappearingTimer;
 }): Promise<void> {
   const msgId = makeId('msg');
   const trimmed = params.text.trim().slice(0, 3000);
+  const firstMedia = params.media?.[0];
   const preview =
     trimmed ||
-    (params.media?.length ? `Sent ${params.media[0].kind === 'audio' ? 'a voice note' : 'an attachment'}` : '') ||
-    (params.chartShare?.instrument ? `Shared chart: ${params.chartShare.instrument}` : 'Message');
+    (params.poll ? `Poll: ${params.poll.question}` : '') ||
+    (params.tabShare ? `Shared tab: ${params.tabShare.label}` : '') ||
+    (firstMedia
+      ? firstMedia.kind === 'audio'
+        ? 'Voice note'
+        : firstMedia.kind === 'file'
+        ? `File: ${firstMedia.name}`
+        : 'Photo'
+      : '') ||
+    (params.chartShare?.instrument ? `Chart: ${params.chartShare.instrument}` : 'Message');
 
   await setDoc(
     doc(db, 'conversations', params.convId, 'messages', msgId),
@@ -1349,11 +1586,16 @@ export async function sendDirectMessage(params: {
       text: trimmed,
       media: params.media?.length ? params.media : undefined,
       chartShare: params.chartShare,
+      poll: params.poll,
+      tabShare: params.tabShare,
       replyToId: params.replyTo?.id,
       replyToText: params.replyTo?.text.slice(0, 300),
       replyToSender: params.replyTo?.sender.slice(0, 40),
       reactions: {},
       pinned: false,
+      forwarded: params.forwarded || undefined,
+      forwardedFrom: params.forwardedFrom?.slice(0, 60) || undefined,
+      expiresAt: computeExpiresAt(params.disappearingTimer),
       createdAt: serverTimestamp(),
     })
   );
@@ -1363,19 +1605,31 @@ export async function sendDirectMessage(params: {
     lastMessageSenderId: params.sender.ownerId,
     lastMessageAt: serverTimestamp(),
     [`readBy.${params.sender.ownerId}`]: new Date().toISOString(),
+    [`typingBy.${params.sender.ownerId}`]: 0,
     updatedAt: serverTimestamp(),
   });
 
-  await pushNotification({
-    toUid: params.recipientUid,
-    fromUid: params.sender.ownerId,
-    fromUsername: params.sender.username,
-    kind: 'new_message',
-    title: `Message from @${params.sender.username}`,
-    body: preview.slice(0, 140),
-    targetTab: 'messages',
-    targetId: params.convId,
-  });
+  const targets =
+    params.recipientUids && params.recipientUids.length > 0
+      ? params.recipientUids.filter((id) => id && id !== params.sender.ownerId).slice(0, 15)
+      : params.recipientUid && params.recipientUid !== params.sender.ownerId
+      ? [params.recipientUid]
+      : [];
+
+  await Promise.all(
+    targets.map((toUid) =>
+      pushNotification({
+        toUid,
+        fromUid: params.sender.ownerId,
+        fromUsername: params.sender.username,
+        kind: 'new_message',
+        title: `Message from @${params.sender.username}`,
+        body: preview.slice(0, 140),
+        targetTab: 'messages',
+        targetId: params.convId,
+      })
+    )
+  );
 }
 
 export async function markConversationRead(convId: string, uid: string): Promise<void> {
@@ -1404,12 +1658,86 @@ export async function toggleMessageReaction(
   await updateDoc(doc(db, 'conversations', convId, 'messages', msg.id), { reactions: next });
 }
 
+export async function toggleStarDirectMessage(
+  convId: string,
+  msg: DirectMessage,
+  uid: string
+): Promise<void> {
+  const next = { ...(msg.starredBy || {}) };
+  if (next[uid]) delete next[uid];
+  else next[uid] = true;
+  await updateDoc(doc(db, 'conversations', convId, 'messages', msg.id), { starredBy: next });
+}
+
+export async function editDirectMessage(
+  convId: string,
+  msgId: string,
+  newText: string
+): Promise<void> {
+  await updateDoc(doc(db, 'conversations', convId, 'messages', msgId), {
+    text: newText.trim().slice(0, 3000),
+    editedAt: new Date().toISOString(),
+  });
+}
+
+export async function softDeleteDirectMessage(convId: string, msgId: string): Promise<void> {
+  await updateDoc(doc(db, 'conversations', convId, 'messages', msgId), {
+    text: '',
+    deleted: true,
+    editedAt: new Date().toISOString(),
+  });
+}
+
+export async function voteOnPoll(
+  convId: string,
+  msg: DirectMessage,
+  uid: string,
+  optionId: string
+): Promise<void> {
+  if (!msg.poll || msg.poll.closed) return;
+  const nextOptions = msg.poll.options.map((opt) => {
+    const has = opt.votes.includes(uid);
+    if (msg.poll?.multiSelect) {
+      if (opt.id !== optionId) return opt;
+      return { ...opt, votes: has ? opt.votes.filter((v) => v !== uid) : [...opt.votes, uid] };
+    }
+    if (opt.id === optionId) {
+      return { ...opt, votes: has ? opt.votes.filter((v) => v !== uid) : [...opt.votes, uid] };
+    }
+    return { ...opt, votes: opt.votes.filter((v) => v !== uid) };
+  });
+  await updateDoc(doc(db, 'conversations', convId, 'messages', msg.id), {
+    poll: { ...msg.poll, options: nextOptions },
+  });
+}
+
+export async function forwardDirectMessage(
+  targetConv: Conversation,
+  sender: CommunityProfile,
+  original: DirectMessage
+): Promise<void> {
+  await sendDirectMessage({
+    convId: targetConv.id,
+    sender,
+    recipientUids: targetConv.participantIds,
+    text: original.text,
+    media: original.media,
+    chartShare: original.chartShare,
+    tabShare: original.tabShare,
+    forwarded: true,
+    forwardedFrom: original.senderUsername,
+    disappearingTimer: targetConv.disappearingTimer,
+  });
+}
+
 export async function togglePinDirectMessage(convId: string, msg: DirectMessage): Promise<void> {
   const nextPin = !msg.pinned;
   await updateDoc(doc(db, 'conversations', convId, 'messages', msg.id), { pinned: nextPin });
   await updateDoc(doc(db, 'conversations', convId), {
     pinnedMessageId: nextPin ? msg.id : '',
-    pinnedMessageText: nextPin ? (msg.text || 'Attachment').slice(0, 400) : '',
+    pinnedMessageText: nextPin
+      ? (msg.text || (msg.poll ? `Poll: ${msg.poll.question}` : 'Attachment')).slice(0, 400)
+      : '',
     updatedAt: serverTimestamp(),
   });
 }
@@ -1800,13 +2128,19 @@ export async function createCommunityGroup(params: {
     updatedAt: serverTimestamp(),
   });
 
-  await setDoc(doc(db, 'communities', communityId, 'members', params.owner.ownerId), {
-    uid: params.owner.ownerId,
-    username: params.owner.username,
-    displayName: params.owner.displayName,
-    role: 'owner',
-    joinedAt: serverTimestamp(),
-  });
+  const memberRef = doc(db, 'communities', communityId, 'members', params.owner.ownerId);
+  try {
+    await setDoc(memberRef, {
+      uid: params.owner.ownerId,
+      username: params.owner.username,
+      displayName: params.owner.displayName,
+      role: 'owner',
+      joinedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    const existingMember = await getDoc(memberRef).catch(() => null);
+    if (!existingMember?.exists()) throw err;
+  }
   return communityId;
 }
 
@@ -1818,14 +2152,22 @@ export async function ensureTopicCommunity(
   if (!def) return null;
   const communityId = `comm_${slug.replace(/-/g, '_')}`;
   const commRef = doc(db, 'communities', communityId);
-  const snap = await getDoc(commRef);
-  if (snap.exists()) {
+
+  let snap = null;
+  try {
+    snap = await getDoc(commRef);
+  } catch {
+    snap = null;
+  }
+
+  if (snap?.exists()) {
     const data = snap.data() as CommunityGroup;
     if (data.visibility === 'public' && !(data.memberIds || []).includes(owner.ownerId)) {
       await joinCommunity({ ...data, id: communityId }, owner);
     }
     return communityId;
   }
+
   try {
     return await createCommunityGroup({
       owner,
@@ -1864,20 +2206,40 @@ export async function joinCommunity(group: CommunityGroup, profile: CommunityPro
   }
 
   const memberRef = doc(db, 'communities', group.id, 'members', profile.ownerId);
-  const memberSnap = await getDoc(memberRef);
-  if (!memberSnap.exists()) {
-    await setDoc(memberRef, {
-      uid: profile.ownerId,
-      username: profile.username,
-      displayName: profile.displayName,
-      role: commData.ownerId === profile.ownerId ? 'owner' : 'member',
-      joinedAt: serverTimestamp(),
-    });
+  let memberExists = false;
+  try {
+    const memberSnap = await getDoc(memberRef);
+    memberExists = memberSnap.exists();
+  } catch {
+    memberExists = false;
+  }
+
+  if (!memberExists) {
+    try {
+      await setDoc(memberRef, {
+        uid: profile.ownerId,
+        username: profile.username,
+        displayName: profile.displayName,
+        role: commData.ownerId === profile.ownerId ? 'owner' : 'member',
+        joinedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      const code = (err as { code?: string })?.code;
+      if (code === 'permission-denied' || code === 'already-exists') {
+        const checkSnap = await getDoc(memberRef).catch(() => null);
+        if (!checkSnap?.exists()) throw err;
+      } else {
+        throw err;
+      }
+    }
   }
 
   const currentIds: string[] = Array.isArray(commData.memberIds) ? commData.memberIds : [];
   const currentCount = typeof commData.memberCount === 'number' ? commData.memberCount : currentIds.length;
   const alreadyIn = currentIds.includes(profile.ownerId);
+  if (alreadyIn && currentCount >= currentIds.length) {
+    return;
+  }
   if (!alreadyIn && currentIds.length >= 200) {
     throw new Error('This community has reached its current member limit (200).');
   }

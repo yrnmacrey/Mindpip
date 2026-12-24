@@ -30,6 +30,7 @@ import type {
 import {
   getCommunityProfile,
   openOrCreateConversation,
+  sendFriendRequest,
   subscribeBlockedUsers,
   subscribeCommunities,
   subscribeConversations,
@@ -44,6 +45,7 @@ import {
   touchCommunityActivity,
 } from '../../lib/communityService';
 import { ProfileEditorPanel } from './ProfilePanel';
+import { InstagramProfileView } from './InstagramProfileView';
 import { HomeFeedTab } from './HomeFeedTab';
 import { ExploreTradersTab, FriendsTab, PublicProfileModal } from './ExploreAndFriendsTab';
 import { MessagesTab } from './MessagesTab';
@@ -91,6 +93,7 @@ export function CommunityView() {
   const [inviteSessionFriendUid, setInviteSessionFriendUid] = useState<string | null>(null);
   const [showSetupTutorial, setShowSetupTutorial] = useState(false);
   const [showQuickTour, setShowQuickTour] = useState(false);
+  const [editingProfile, setEditingProfile] = useState(false);
 
   const [posts, setPosts] = useState<CommunityPost[]>([]);
   const [following, setFollowing] = useState<FollowEdge[]>([]);
@@ -207,6 +210,7 @@ export function CommunityView() {
     friendships.forEach((f) => f.memberIds.forEach((id) => id !== uid && s.add(id)));
     return s;
   }, [friendships, uid]);
+  const outReqSet = useMemo(() => new Set(outgoingReqs.map((r) => r.toUid)), [outgoingReqs]);
 
   const handleSelectAuthor = async (authorUid: string) => {
     const p = await getCommunityProfile(authorUid);
@@ -431,6 +435,10 @@ export function CommunityView() {
             outgoingReqs={outgoingReqs}
             following={following}
             blocked={blocked}
+            posts={posts}
+            savedPosts={savedPosts}
+            communities={communities}
+            sessions={sessions}
             activeConvId={activeConvId}
             onSelectConv={setActiveConvId}
             onInviteToSession={(friendUid) => {
@@ -438,6 +446,7 @@ export function CommunityView() {
               setActiveTab('sessions');
             }}
             onViewProfile={setViewedTrader}
+            onSelectAuthor={handleSelectAuthor}
             onOpenUpdates={() => setActiveTab('feed')}
             onOpenSessions={() => setActiveTab('sessions')}
             isAdmin={strictOwnerVerified}
@@ -512,16 +521,28 @@ export function CommunityView() {
 
         {activeTab === 'profile' && (
           <div className="h-full overflow-y-auto">
-            <ProfileEditorPanel
-              uid={uid}
-              initialDisplayName={user?.displayName || ''}
-              existingProfile={profile}
-              onSaved={(saved) => {
-                setProfile(saved);
-                setActiveTab('messages');
-              }}
-              onCancel={() => setActiveTab('messages')}
-            />
+            {editingProfile ? (
+              <ProfileEditorPanel
+                uid={uid}
+                initialDisplayName={user?.displayName || ''}
+                existingProfile={profile}
+                onSaved={(saved) => {
+                  setProfile(saved);
+                  setEditingProfile(false);
+                }}
+                onCancel={() => setEditingProfile(false)}
+              />
+            ) : (
+              <InstagramProfileView
+                trader={profile}
+                myProfile={profile}
+                isSelf
+                savedPosts={savedPosts}
+                allPublicPosts={posts}
+                onEditProfile={() => setEditingProfile(true)}
+                onCreatePost={() => setActiveTab('feed')}
+              />
+            )}
           </div>
         )}
 
@@ -553,8 +574,14 @@ export function CommunityView() {
           myProfile={profile}
           isFollowing={followingSet.has(viewedTrader.ownerId)}
           isFriend={friendSet.has(viewedTrader.ownerId)}
+          hasOutgoingReq={outReqSet.has(viewedTrader.ownerId)}
+          savedPosts={savedPosts}
+          allPublicPosts={posts}
           onClose={() => setViewedTrader(null)}
           onMessage={handleStartMessage}
+          onAddFriend={async (target) => {
+            await sendFriendRequest(profile, target);
+          }}
         />
       )}
 

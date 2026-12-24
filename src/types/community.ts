@@ -37,7 +37,7 @@ export interface CommunityMediaItem {
   name: string;
   mimeType: string;
   sizeBytes: number;
-  kind: 'image' | 'audio' | 'video';
+  kind: 'image' | 'audio' | 'video' | 'file';
   durationSec?: number;
   caption?: string;
 }
@@ -167,8 +167,54 @@ export interface BlockEdge {
   createdAt?: unknown;
 }
 
+export type DisappearingTimer = 'off' | '24h' | '7d' | '90d';
+
+export type ShareableAppTabId =
+  | 'feed'
+  | 'communities'
+  | 'explore'
+  | 'sessions'
+  | 'journal'
+  | 'overview'
+  | 'calendar'
+  | 'psychology'
+  | 'analytics'
+  | 'checklists'
+  | 'weekly'
+  | 'guardrails'
+  | 'strategies';
+
+export interface TabShareMeta {
+  tabId: ShareableAppTabId;
+  label: string;
+  scope: 'community' | 'workspace';
+  note?: string;
+  sharedByUid?: string;
+  sharedByUsername?: string;
+  updatedAt?: string;
+}
+
+export interface PollOption {
+  id: string;
+  text: string;
+  votes: string[]; // uids
+}
+
+export interface PollData {
+  question: string;
+  options: PollOption[];
+  multiSelect?: boolean;
+  closed?: boolean;
+}
+
 export interface Conversation {
-  id: string; // sorted pair dm_{uidA}_{uidB}
+  id: string; // dm_{uidA}_{uidB} for DMs, grp_{id} for group chats
+  kind?: 'dm' | 'group';
+  groupName?: string;
+  groupDescription?: string;
+  groupAvatarPreset?: string;
+  adminIds?: string[];
+  createdBy?: string;
   participantIds: string[];
   participantUsernames: Record<string, string>;
   participantDisplayNames: Record<string, string>;
@@ -178,6 +224,12 @@ export interface Conversation {
   pinnedMessageId?: string;
   pinnedMessageText?: string;
   readBy: Record<string, string>; // uid -> ISO timestamp
+  mutedBy?: Record<string, boolean>;
+  archivedBy?: Record<string, boolean>;
+  pinnedBy?: Record<string, boolean>;
+  typingBy?: Record<string, number>; // uid -> epoch ms
+  disappearingTimer?: DisappearingTimer;
+  activeSharedTab?: TabShareMeta;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -190,11 +242,19 @@ export interface DirectMessage {
   text: string;
   media?: CommunityMediaItem[];
   chartShare?: PostChartMeta;
+  poll?: PollData;
+  tabShare?: TabShareMeta;
   replyToId?: string;
   replyToText?: string;
   replyToSender?: string;
   reactions: Record<string, string>; // uid -> emoji
+  starredBy?: Record<string, boolean>; // uid -> true
   pinned?: boolean;
+  editedAt?: string;
+  deleted?: boolean;
+  forwarded?: boolean;
+  forwardedFrom?: string;
+  expiresAt?: string;
   createdAt?: unknown;
 }
 

@@ -35,7 +35,7 @@ function base64ToBlob(base64: string, mimeType: string): Blob {
 export async function uploadSharedMedia(
   rawBlob: Blob,
   name: string,
-  kind: 'image' | 'audio' | 'video',
+  kind: 'image' | 'audio' | 'video' | 'file',
   scope: 'public' | 'restricted',
   allowedIds: string[],
   extras?: { durationSec?: number; caption?: string }

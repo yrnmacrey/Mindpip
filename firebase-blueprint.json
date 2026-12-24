@@ -519,11 +519,11 @@
     },
     "/conversations/{convId}": {
       "schema": "object",
-      "description": "Friends-only direct message conversations."
+      "description": "Direct messages and private group chats with admins, read receipts, typing status, archive/mute/pin, disappearing timer, and synced shared app tabs."
     },
     "/conversations/{convId}/messages/{msgId}": {
       "schema": "object",
-      "description": "Real-time private messages, reactions, replies, charts, and voice notes."
+      "description": "Real-time DM and group chat messages supporting reactions, replies, edits, delete-for-everyone, forwards, stars, polls, tab shares, files, charts, and voice notes."
     },
     "/tradingSessions/{sessionId}": {
       "schema": "object",

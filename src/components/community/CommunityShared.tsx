@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Flag, Maximize2, Mic, Square, Volume2, X } from 'lucide-react';
+import { Download, Flag, Maximize2, Mic, Paperclip, Square, Volume2, X } from 'lucide-react';
 import { AVATAR_PRESETS, type CommunityMediaItem } from '../../types/community';
 import { getSharedMediaUrl } from '../../lib/sharedMediaVault';
 import { submitContentReport } from '../../lib/communityService';
@@ -9,11 +9,13 @@ export function TraderAvatar({
   avatarUrl,
   preset = 'emerald',
   size = 'md',
+  ring = false,
 }: {
   displayName: string;
   avatarUrl?: string;
   preset?: string;
-  size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
+  size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl' | '2xl';
+  ring?: boolean;
 }) {
   const sizeClass =
     size === 'xs'
@@ -24,6 +26,8 @@ export function TraderAvatar({
       ? 'w-12 h-12 text-base'
       : size === 'xl'
       ? 'w-16 h-16 text-xl'
+      : size === '2xl'
+      ? 'w-24 h-24 sm:w-28 sm:h-28 text-3xl'
       : 'w-9 h-9 text-sm';
 
   const bg = AVATAR_PRESETS.find((p) => p.id === preset)?.bg ?? 'bg-emerald-600';
@@ -33,21 +37,31 @@ export function TraderAvatar({
     .map((w) => w[0]?.toUpperCase() || '')
     .join('');
 
-  if (avatarUrl) {
-    return (
-      <img
-        src={avatarUrl}
-        alt={displayName}
-        className={`${sizeClass} rounded-full object-cover border mp-border shrink-0`}
-      />
-    );
-  }
+  const inner = avatarUrl ? (
+    <img
+      src={avatarUrl}
+      alt={displayName}
+      referrerPolicy="no-referrer"
+      className={`${sizeClass} rounded-full object-cover ${ring ? 'border-2 border-[color:var(--mp-bg)]' : 'border mp-border'} shrink-0`}
+    />
+  ) : (
+    <div
+      className={`${sizeClass} ${bg} text-white rounded-full font-semibold flex items-center justify-center shrink-0 select-none ${ring ? 'border-2 border-[color:var(--mp-bg)]' : ''}`}
+    >
+      {initials || 'T'}
+    </div>
+  );
+
+  if (!ring) return inner;
 
   return (
     <div
-      className={`${sizeClass} ${bg} text-white rounded-full font-semibold flex items-center justify-center shrink-0 select-none`}
+      className="p-[3px] rounded-full shrink-0"
+      style={{
+        background: 'linear-gradient(135deg, #089981 0%, #10b981 45%, #34d399 100%)',
+      }}
     >
-      {initials || 'T'}
+      {inner}
     </div>
   );
 }
@@ -160,6 +174,56 @@ export function SharedMediaAudio({ item }: { item: CommunityMediaItem }) {
         <span className="text-[11px] mp-faint tabular-nums shrink-0">{item.durationSec}s</span>
       ) : null}
     </div>
+  );
+}
+
+export function SharedMediaFile({ item }: { item: CommunityMediaItem }) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const handleDownload = async () => {
+    if (url) {
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = item.name || 'attachment';
+      a.click();
+      return;
+    }
+    setLoading(true);
+    try {
+      const resolved = await getSharedMediaUrl(item.mediaKey);
+      if (resolved) {
+        setUrl(resolved);
+        const a = document.createElement('a');
+        a.href = resolved;
+        a.download = item.name || 'attachment';
+        a.click();
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const sizeKb = Math.max(1, Math.round((item.sizeBytes || 0) / 1024));
+  const sizeLabel = sizeKb >= 1024 ? `${(sizeKb / 1024).toFixed(1)} MB` : `${sizeKb} KB`;
+
+  return (
+    <button
+      type="button"
+      onClick={() => void handleDownload()}
+      className="w-full min-w-[200px] max-w-[300px] rounded-xl border mp-border bg-black/5 dark:bg-black/25 px-3 py-2.5 flex items-center gap-2.5 text-left hover:opacity-90 cursor-pointer transition-opacity"
+    >
+      <div className="w-8 h-8 rounded-lg mp-green-bg flex items-center justify-center shrink-0">
+        <Paperclip className="w-4 h-4 mp-green" />
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="text-xs font-medium truncate">{item.name}</div>
+        <div className="text-[10.5px] mp-faint tabular-nums">
+          {loading ? 'Preparing…' : `${sizeLabel} · Document`}
+        </div>
+      </div>
+      <Download className="w-4 h-4 mp-muted shrink-0" />
+    </button>
   );
 }
 

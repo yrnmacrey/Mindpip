@@ -20,6 +20,7 @@ import type {
   FollowEdge,
   FriendRequest,
   Friendship,
+  SavedPostItem,
 } from '../../types/community';
 import {
   acceptFriendRequest,
@@ -29,7 +30,6 @@ import {
   findTraderByExactUsername,
   followTrader,
   formatRelativeTime,
-  listPostsByAuthor,
   removeFriend,
   sendFriendRequest,
   unblockUser,
@@ -38,6 +38,7 @@ import {
 import { smartFuzzySearch } from '../../lib/fuzzySearch';
 import { useTraderDirectory } from '../../lib/useTraderDirectory';
 import { ReportModal, TraderAvatar } from './CommunityShared';
+import { InstagramProfileView } from './InstagramProfileView';
 
 export function TraderCard({
   trader,
@@ -692,146 +693,53 @@ export function PublicProfileModal({
   myProfile,
   isFollowing,
   isFriend,
+  hasOutgoingReq = false,
+  savedPosts = [],
+  allPublicPosts = [],
   onClose,
   onMessage,
+  onAddFriend,
 }: {
   trader: CommunityProfile;
   myProfile: CommunityProfile;
   isFollowing: boolean;
   isFriend: boolean;
+  hasOutgoingReq?: boolean;
+  savedPosts?: SavedPostItem[];
+  allPublicPosts?: CommunityPost[];
   onClose: () => void;
   onMessage: (uid: string, username: string, displayName: string) => void;
+  onAddFriend?: (trader: CommunityProfile) => void;
 }) {
-  const [posts, setPosts] = useState<CommunityPost[]>([]);
-  const [followingNow, setFollowingNow] = useState(isFollowing);
-  const [showReport, setShowReport] = useState(false);
-
-  useEffect(() => {
-    listPostsByAuthor(trader.ownerId)
-      .then((list) => setPosts(list.filter((p) => p.visibility === 'public' || p.authorId === myProfile.ownerId || isFriend)))
-      .catch(() => {});
-  }, [trader.ownerId, myProfile.ownerId, isFriend]);
-
-  const toggleFollow = async () => {
-    if (followingNow) {
-      await unfollowTrader(myProfile.ownerId, trader.ownerId);
-      setFollowingNow(false);
-    } else {
-      await followTrader(myProfile, trader);
-      setFollowingNow(true);
-    }
-  };
-
   return (
-    <div className="fixed inset-0 z-[65] flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/60 mp-backdrop-enter" onClick={onClose} />
-      <div className="relative w-full max-w-lg max-h-[85vh] overflow-y-auto mp-surface border mp-border rounded-2xl p-5 mp-shadow mp-panel-enter space-y-4">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <TraderAvatar
-              displayName={trader.displayName}
-              avatarUrl={trader.avatarUrl}
-              preset={trader.avatarPreset}
-              size="xl"
-            />
-            <div>
-              <h3 className="text-base font-semibold mp-text">{trader.displayName}</h3>
-              <div className="text-xs mp-muted">@{trader.username}</div>
-              <div className="text-[11px] mp-faint mt-0.5">{trader.tradingStyle}</div>
-            </div>
-          </div>
-          <button type="button" onClick={onClose} className="p-1.5 rounded-lg mp-muted hover:mp-surface-2 cursor-pointer">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {trader.bio && <p className="text-xs mp-text leading-relaxed">{trader.bio}</p>}
-
-        <div className="flex items-center gap-5 text-xs mp-muted">
-          <span><strong className="mp-text">{trader.postsCount || 0}</strong> Posts</span>
-          <span><strong className="mp-text">{trader.followersCount || 0}</strong> Followers</span>
-          <span><strong className="mp-text">{trader.followingCount || 0}</strong> Following</span>
-          <span><strong className="mp-text">{trader.friendsCount || 0}</strong> Friends</span>
-        </div>
-
-        {trader.favoriteInstruments.length > 0 && (
-          <div className="flex flex-wrap gap-1.5">
-            {trader.favoriteInstruments.map((inst) => (
-              <span key={inst} className="text-[11px] px-2 py-0.5 rounded-lg border mp-border mp-surface-2 mp-muted">
-                {inst}
-              </span>
-            ))}
-          </div>
-        )}
-
-        {trader.ownerId !== myProfile.ownerId && (
-          <div className="flex flex-wrap items-center gap-2 pt-1">
-            <button
-              type="button"
-              onClick={toggleFollow}
-              className={`px-3.5 py-1.5 rounded-xl border text-xs cursor-pointer ${
-                followingNow ? 'mp-border mp-surface-2 mp-text' : 'mp-green-bg mp-green-border font-semibold'
-              }`}
-            >
-              {followingNow ? 'Following' : 'Follow'}
-            </button>
-            {isFriend && (
-              <button
-                type="button"
-                onClick={() => {
-                  onClose();
-                  onMessage(trader.ownerId, trader.username, trader.displayName);
-                }}
-                className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-xl border mp-border mp-surface-2 text-xs mp-text cursor-pointer"
-              >
-                <MessageSquare className="w-3.5 h-3.5" /> Message
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => blockUser(myProfile.ownerId, trader.ownerId, trader.username).then(onClose)}
-              className="px-3 py-1.5 rounded-xl border mp-border text-xs mp-muted hover:mp-red cursor-pointer"
-            >
-              Block
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowReport(true)}
-              className="px-3 py-1.5 rounded-xl border mp-border text-xs mp-muted hover:mp-red cursor-pointer"
-            >
-              Report
-            </button>
-          </div>
-        )}
-
-        <div className="border-t mp-border-subtle pt-3 space-y-2">
-          <h4 className="text-xs font-semibold mp-muted">Published posts ({posts.length})</h4>
-          {posts.length === 0 ? (
-            <p className="text-xs mp-faint">No visible posts yet.</p>
-          ) : (
-            posts.map((p) => (
-              <div key={p.id} className="rounded-xl border mp-border mp-surface-2 p-3 space-y-1 text-xs">
-                <div className="flex items-center justify-between text-[11px] mp-faint">
-                  <span className="capitalize">{p.category}</span>
-                  <span>{formatRelativeTime(p.createdAt)}</span>
-                </div>
-                {p.title && <div className="font-semibold mp-text">{p.title}</div>}
-                <p className="mp-muted line-clamp-3 leading-relaxed">{p.body}</p>
-              </div>
-            ))
-          )}
-        </div>
-
-        {showReport && (
-          <ReportModal
-            reporterId={myProfile.ownerId}
-            reporterUsername={myProfile.username}
-            targetType="user"
-            targetId={trader.ownerId}
-            targetLabel={`@${trader.username}`}
-            onClose={() => setShowReport(false)}
-          />
-        )}
+    <div
+      className="fixed inset-0 z-[65] flex items-center justify-center p-2 sm:p-5"
+      role="dialog"
+      aria-modal="true"
+    >
+      <div className="absolute inset-0 bg-black/65 mp-backdrop-enter" onClick={onClose} />
+      <div className="relative w-full max-w-4xl max-h-[92vh] overflow-y-auto mp-surface border mp-border rounded-2xl mp-shadow mp-panel-enter">
+        <button
+          type="button"
+          onClick={onClose}
+          className="sticky top-3 float-right mr-3 mt-3 z-20 p-2 rounded-full mp-surface-2 mp-muted hover:mp-text mp-shadow-sm cursor-pointer"
+          aria-label="Close profile"
+        >
+          <X className="w-4 h-4" />
+        </button>
+        <InstagramProfileView
+          trader={trader}
+          myProfile={myProfile}
+          isSelf={trader.ownerId === myProfile.ownerId}
+          isFollowing={isFollowing}
+          isFriend={isFriend}
+          hasOutgoingReq={hasOutgoingReq}
+          savedPosts={savedPosts}
+          allPublicPosts={allPublicPosts}
+          onMessage={onMessage}
+          onAddFriend={onAddFriend}
+          onClose={onClose}
+        />
       </div>
     </div>
   );
