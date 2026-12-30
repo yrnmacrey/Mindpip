@@ -125,8 +125,30 @@ export interface StreakMilestone {
   badgeLabel: string;
 }
 
-export type PetMood = 'happy' | 'excited' | 'curious' | 'sleepy' | 'encouraging' | 'celebrating';
+export type PetMood =
+  | 'happy'
+  | 'excited'
+  | 'curious'
+  | 'sleepy'
+  | 'encouraging'
+  | 'celebrating'
+  | 'confused'
+  | 'surprised'
+  | 'proud'
+  | 'mischievous'
+  | 'concerned'
+  | 'sad';
 export type PetActionType = 'login' | 'entry' | 'checklist' | 'sticky' | 'voice' | 'pet';
+export type PetHomeEnv = 'studio' | 'zen' | 'meadow';
+export type CompanionContextEvent =
+  | 'journal_complete'
+  | 'checklist_complete'
+  | 'weekly_review'
+  | 'no_trade_day'
+  | 'losing_day'
+  | 'rule_break'
+  | 'milestone'
+  | 'break_reminder';
 
 export const PET_STAGES: PetStage[] = [
   { stage: 1, name: 'Little Buddy', minStreak: 0, minXp: 0, tagline: 'Ready to learn your journaling rhythm.', accent: '#f5d0a9' },
@@ -179,6 +201,8 @@ export interface StreakPetState {
   lastCheer: string;
   motionEnabled: boolean;
   threeDEnabled: boolean;
+  autonomousEnabled: boolean;
+  homeEnv: PetHomeEnv;
   achievedMilestones: number[];
   updatedAt: string;
 }
@@ -338,6 +362,8 @@ export function loadPetState(uid?: string | null): StreakPetState {
     lastCheer: assignedInfo.greeting,
     motionEnabled: true,
     threeDEnabled: true,
+    autonomousEnabled: true,
+    homeEnv: 'studio',
     achievedMilestones: [],
     updatedAt: new Date().toISOString(),
   };
@@ -369,6 +395,11 @@ export function loadPetState(uid?: string | null): StreakPetState {
       lastCheer: typeof parsed.lastCheer === 'string' ? parsed.lastCheer : speciesInfo.greeting,
       motionEnabled: typeof parsed.motionEnabled === 'boolean' ? parsed.motionEnabled : true,
       threeDEnabled: typeof parsed.threeDEnabled === 'boolean' ? parsed.threeDEnabled : true,
+      autonomousEnabled: typeof parsed.autonomousEnabled === 'boolean' ? parsed.autonomousEnabled : true,
+      homeEnv:
+        parsed.homeEnv === 'studio' || parsed.homeEnv === 'zen' || parsed.homeEnv === 'meadow'
+          ? parsed.homeEnv
+          : 'studio',
       achievedMilestones: Array.isArray(parsed.achievedMilestones)
         ? parsed.achievedMilestones.filter((n): n is number => typeof n === 'number')
         : [],
@@ -493,6 +524,13 @@ export function recordPetActivity(
   };
   savePetState(uid, next);
   window.dispatchEvent(new CustomEvent('trademind-pet-updated', { detail: next }));
+  if (mergedMilestones.length > current.achievedMilestones.length) {
+    triggerCompanionEvent('milestone');
+  } else if (gainedXp > 0 && action === 'entry') {
+    triggerCompanionEvent('journal_complete');
+  } else if (gainedXp > 0 && action === 'checklist') {
+    triggerCompanionEvent('checklist_complete');
+  }
   return next;
 }
 
@@ -533,6 +571,94 @@ export function setPetThreeDEnabled(uid: string | null | undefined, enabled: boo
   savePetState(uid, next);
   window.dispatchEvent(new CustomEvent('trademind-pet-updated', { detail: next }));
   return next;
+}
+
+export function setPetAutonomousEnabled(uid: string | null | undefined, enabled: boolean): StreakPetState {
+  const current = loadPetState(uid);
+  const next: StreakPetState = {
+    ...current,
+    autonomousEnabled: enabled,
+    updatedAt: new Date().toISOString(),
+  };
+  savePetState(uid, next);
+  window.dispatchEvent(new CustomEvent('trademind-pet-updated', { detail: next }));
+  return next;
+}
+
+export function setPetHomeEnv(uid: string | null | undefined, homeEnv: PetHomeEnv): StreakPetState {
+  const current = loadPetState(uid);
+  const next: StreakPetState = {
+    ...current,
+    homeEnv,
+    updatedAt: new Date().toISOString(),
+  };
+  savePetState(uid, next);
+  window.dispatchEvent(new CustomEvent('trademind-pet-updated', { detail: next }));
+  return next;
+}
+
+export interface CompanionEventPayload {
+  event: CompanionContextEvent;
+  message: string;
+  mood: PetMood;
+  action: 'celebrate' | 'proud' | 'dance' | 'concerned' | 'encouraging' | 'wakeup' | 'wave';
+}
+
+const CONTEXT_EVENT_RESPONSES: Record<CompanionContextEvent, Omit<CompanionEventPayload, 'event'>> = {
+  journal_complete: {
+    message: 'Honest page saved! Your consistency is real.',
+    mood: 'celebrating',
+    action: 'celebrate',
+  },
+  checklist_complete: {
+    message: 'Every box checked — crisp discipline.',
+    mood: 'proud',
+    action: 'proud',
+  },
+  weekly_review: {
+    message: 'Weekly review complete! That is elite process.',
+    mood: 'celebrating',
+    action: 'dance',
+  },
+  no_trade_day: {
+    message: 'Patience is a winning position too. Well held!',
+    mood: 'proud',
+    action: 'proud',
+  },
+  losing_day: {
+    message: 'Tough session. Breathe — one trade never defines you.',
+    mood: 'concerned',
+    action: 'concerned',
+  },
+  rule_break: {
+    message: 'No shame here. Let us write it down and learn gently.',
+    mood: 'concerned',
+    action: 'encouraging',
+  },
+  milestone: {
+    message: 'Consistency milestone unlocked! So proud of you!',
+    mood: 'celebrating',
+    action: 'celebrate',
+  },
+  break_reminder: {
+    message: 'Stretch break? Fresh eyes make calmer decisions.',
+    mood: 'encouraging',
+    action: 'wakeup',
+  },
+};
+
+export function triggerCompanionEvent(event: CompanionContextEvent, customMessage?: string): CompanionEventPayload {
+  const spec = CONTEXT_EVENT_RESPONSES[event];
+  const payload: CompanionEventPayload = {
+    event,
+    message: customMessage || spec.message,
+    mood: spec.mood,
+    action: spec.action,
+  };
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('trademind-pet-event', { detail: payload }));
+  }
+  return payload;
 }
 
 export function getPetStageInfo(streak: number, totalXp: number): {

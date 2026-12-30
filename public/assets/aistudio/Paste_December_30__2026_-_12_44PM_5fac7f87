@@ -1,0 +1,1144 @@
+# TRADEMIND — WORLD-CLASS 3D COMPANION CHARACTERS, ANIMATION & PERSONALITY SYSTEM
+
+## THE CREATIVE VISION
+
+Transform TradeMind's streak pets into genuinely lovable, beautifully animated 3D characters.
+
+I want the quality of character design, animation, facial expressions, visual storytelling and personality associated with the world's best animated studios.
+
+Study the animation philosophies, craftsmanship and artistic principles demonstrated by:
+
+- Pixar Animation Studios: Inside Out, WALL-E, Up, Luca, Toy Story, Ratatouille, Finding Nemo and Monsters, Inc.
+- Walt Disney Animation Studios: Zootopia, Tangled, Lilo & Stitch, Frozen and Encanto.
+- Illumination: Despicable Me, Minions, The Secret Life of Pets and Sing.
+- DreamWorks Animation: How to Train Your Dragon, Kung Fu Panda, Puss in Boots: The Last Wish and The Bad Guys.
+- Sony Pictures Animation: Spider-Man: Into the Spider-Verse and The Mitchells vs. the Machines.
+- Aardman Animations: Wallace & Gromit and Shaun the Sheep.
+- Studio Ghibli: My Neighbor Totoro and Spirited Away.
+
+Study what makes these characters memorable: silhouette, expression, animation timing, personality, physical behaviour, emotional communication, material quality, colour, lighting and visual storytelling.
+
+Use these films as creative and technical references, not templates to copy.
+
+Do not recreate copyrighted characters, exact character designs, signature assets or distinctive proprietary appearances.
+
+Create original TradeMind characters with their own identities.
+
+The goal is to make users emotionally attached to their companions.
+
+When a user opens TradeMind, their pet should feel like a little character who lives there, recognises their activity, celebrates their progress, gets curious, rests, plays and occasionally does something unexpected.
+
+It must never feel like a generic animated mascot.
+
+---
+
+# PART 1 — CHARACTER DESIGN
+
+## 1. Create a distinctive character universe
+
+Develop an original collection of adorable 3D companions.
+
+The characters should have:
+
+- Large expressive eyes.
+- Beautifully designed faces.
+- Distinctive silhouettes.
+- Soft, appealing proportions.
+- Carefully designed body shapes.
+- Expressive ears, tails or other character-specific features.
+- Beautifully crafted materials.
+- Appealing colour combinations.
+- Distinct personalities.
+- Recognisable individual movement styles.
+
+Their appearance should feel like a combination of premium animated-film character design and a beautifully crafted modern digital companion.
+
+They must look professionally modelled rather than assembled from basic geometric shapes.
+
+### Character proportions
+
+Prioritise:
+
+- Expressive heads.
+- Large but proportionate eyes.
+- Compact, appealing bodies.
+- Clearly readable paws and feet.
+- Soft transitions between body parts.
+- Attractive silhouettes.
+- Strong facial readability at small screen sizes.
+
+Make the eyes a major part of their personality.
+
+Develop detailed eyes with:
+
+- Layered iris geometry.
+- Clear pupils.
+- Soft reflections.
+- Multiple controlled catchlights.
+- Subtle eyelid geometry.
+- Independent eye movement.
+- Eye convergence and focus.
+- Natural blinking.
+
+Avoid permanently wide-open eyes.
+
+The pet should look around, focus on things, blink naturally and occasionally close its eyes when relaxing.
+
+### Original character collection
+
+Develop at least six original pet species.
+
+Examples of creative directions:
+
+1. A fluffy little fox with expressive ears and a bushy tail.
+2. A round, soft bear cub with a playful personality.
+3. A tiny rabbit with long expressive ears.
+4. A small cat with curious eyes and graceful movement.
+5. A little penguin with charming waddling movement.
+6. An original fantasy creature with an unusual silhouette.
+
+These are creative starting points. Develop the designs into original, coherent characters.
+
+Each pet must have:
+
+- A distinct personality.
+- Unique proportions.
+- Unique idle behaviour.
+- Unique movement.
+- Unique reactions.
+- Unique facial expressions.
+- Unique animations.
+- A characteristic way of showing affection.
+
+Do not create six recoloured versions of the same model.
+
+## 2. Build a character design bible
+
+For every character, define:
+
+- Character name.
+- Species.
+- Personality.
+- Temperament.
+- Silhouette.
+- Colour palette.
+- Material properties.
+- Eye design.
+- Facial expression range.
+- Movement style.
+- Idle behaviour.
+- Walking style.
+- Running style.
+- Jumping style.
+- Sleeping pose.
+- Celebration style.
+- Interaction preferences.
+- Character-specific sound profile.
+
+Create consistent character specifications so every animation feels like the same individual.
+
+---
+
+# PART 2 — THE ART OF CHARACTER ANIMATION
+
+## 3. Apply the principles of exceptional animation
+
+Use the classical animation principles as a foundation.
+
+### Anticipation
+
+Every significant action should have an appropriate preparatory movement.
+
+Before jumping, the pet should crouch.
+
+Before running, it should lean forward.
+
+Before turning, it should subtly shift its weight.
+
+Before reacting, it should establish a readable pose.
+
+Avoid animations that start suddenly without preparation.
+
+### Squash and stretch
+
+Use controlled deformation to create life.
+
+The body should compress on impact.
+
+The body should stretch slightly during jumps.
+
+Cheeks and soft body parts should respond subtly to movement.
+
+Maintain consistent volume and attractive proportions.
+
+Do not distort the model excessively.
+
+### Follow-through and overlapping action
+
+Different parts of the body should not stop simultaneously.
+
+The tail should continue moving after the body settles.
+
+Ears should respond to turns.
+
+The head should settle after the torso.
+
+Soft body parts should have controlled secondary movement.
+
+### Arcs
+
+Movement should follow natural, appealing trajectories.
+
+Head turns, paw movements, jumps and body movement should avoid mechanical straight-line transitions.
+
+### Timing and spacing
+
+Animation speed must communicate personality.
+
+A curious pet should move differently from a confident pet.
+
+A sleepy pet should have slower movements and longer pauses.
+
+An excited pet should have energetic movements without becoming frantic.
+
+### Secondary action
+
+Use small supporting movements:
+
+- Tail swishing.
+- Ear flicks.
+- Paw adjustments.
+- Nose movement.
+- Gentle breathing.
+- Head tilts.
+- Eye movements.
+- Small body shifts.
+
+These actions make the pet feel alive between major animations.
+
+### Appeal
+
+Every pose must be attractive and readable.
+
+The pet should look adorable from the front, side and three-quarter view.
+
+Avoid awkward silhouettes, unnatural limb positioning and distorted facial expressions.
+
+---
+
+# PART 3 — FACIAL ACTING AND EMOTIONAL EXPRESSION
+
+## 4. Make facial expressions a complete animation system
+
+The pet's face must be capable of communicating a wide range of emotions.
+
+Create dedicated facial states:
+
+- Happy.
+- Curious.
+- Excited.
+- Sleepy.
+- Relaxed.
+- Proud.
+- Playful.
+- Surprised.
+- Confused.
+- Thoughtful.
+- Encouraging.
+- Affectionate.
+- Disappointed but supportive.
+
+Each state should use combinations of:
+
+- Eye shape.
+- Eyelid position.
+- Eyebrow movement where applicable.
+- Pupil direction.
+- Head angle.
+- Mouth shape.
+- Ear position.
+- Body posture.
+
+Do not simply change the mouth texture to communicate every emotion.
+
+The whole character should participate in the expression.
+
+### Eye behaviour
+
+Create natural eye movement.
+
+The pet should:
+
+- Look towards the mouse pointer when appropriate.
+- Occasionally look towards interesting interface elements.
+- Follow an object during an interaction.
+- Look at the user when acknowledging them.
+- Look away during a shy or sleepy moment.
+- Blink independently of major animations.
+- Occasionally perform a double blink.
+- Use subtle eye narrowing for curiosity.
+- Use softer eyelids when relaxing.
+
+Eye tracking must be subtle and must never distract from reading or interacting with the application.
+
+### Micro-expressions
+
+Introduce small facial changes that make the pet feel alive.
+
+Examples:
+
+- A brief surprised expression.
+- A slow blink.
+- A tiny smile.
+- A curious eye movement.
+- A momentary cheek puff.
+- A small head tilt.
+- A brief expression of concentration.
+
+Avoid constant exaggerated expressions.
+
+The character should have quiet moments too.
+
+---
+
+# PART 4 — ANIMATION LIBRARY
+
+## 5. Create a complete reusable animation library
+
+Every pet must have a polished animation collection.
+
+### Idle animations
+
+The idle state is especially important because users will see it frequently.
+
+Create multiple variations:
+
+- Gentle breathing.
+- Occasional blinking.
+- Looking around.
+- Looking towards the user.
+- Curious head tilt.
+- Ear twitch.
+- Tail swish.
+- Small posture adjustment.
+- Gentle body bounce.
+- Brief sitting adjustment.
+- Looking at its paws.
+- Relaxed stretching.
+- Soft yawning.
+- Looking towards the surrounding interface.
+
+Do not loop one identical idle animation continuously.
+
+Develop a collection of idle variations and select between them naturally.
+
+### Locomotion
+
+Create:
+
+- Walking.
+- Running.
+- Trotting.
+- Hopping.
+- Waddling where appropriate.
+- Turning.
+- Stopping.
+- Sitting down.
+- Standing up.
+- Changing direction.
+
+Each movement must respect the character's anatomy.
+
+Avoid generic human-like movement on animals that should move differently.
+
+### Celebration animations
+
+Create beautiful celebratory moments:
+
+- Happy jumping.
+- Excited bouncing.
+- Little victory dance.
+- Spinning.
+- Tail wagging.
+- Clapping or paw gestures where anatomically appropriate.
+- Proud standing pose.
+- Happy little wiggle.
+- Excited interaction with a reward object.
+
+Celebrations should be short, charming and satisfying.
+
+### Rest and sleep
+
+Create:
+
+- Sitting comfortably.
+- Curling up.
+- Lying down.
+- Falling asleep.
+- Gentle sleeping breathing.
+- Ear twitch during sleep.
+- Tiny sleep movement.
+- Waking up.
+- Stretching after waking.
+
+Sleeping should feel genuinely peaceful.
+
+### Playful animations
+
+Create:
+
+- Chasing a small floating object.
+- Pawing at an object.
+- Looking at its reflection.
+- Playing with its tail where appropriate.
+- Rolling around.
+- Gentle hopping.
+- Curious exploration.
+- Looking behind itself.
+- Playing with a small toy.
+
+Make these behaviours occasional rather than constant.
+
+### Interaction animations
+
+Create dedicated animations for:
+
+- Greeting the user.
+- Reacting to a click.
+- Receiving a pet.
+- Being praised.
+- Being rewarded.
+- Being selected.
+- Being switched to another character.
+- Receiving a new accessory.
+- Reaching a milestone.
+- Celebrating a streak.
+
+Every animation should transition smoothly into another state.
+
+---
+
+# PART 5 — PERSONALITY AND AUTONOMOUS BEHAVIOUR
+
+## 6. Give every pet a believable personality
+
+Do not make every pet behave identically.
+
+Create a personality system.
+
+For example:
+
+### The playful pet
+
+- Frequently curious.
+- Enjoys small hops.
+- Occasionally plays with objects.
+- Has energetic celebrations.
+- Likes interacting with the user.
+
+### The sleepy pet
+
+- Moves slowly.
+- Frequently stretches.
+- Has relaxed expressions.
+- Sometimes falls asleep.
+- Wakes up gently when interacted with.
+
+### The curious pet
+
+- Looks around.
+- Tilts its head.
+- Investigates nearby objects.
+- Uses expressive eye movements.
+- Reacts to interface changes.
+
+### The confident pet
+
+- Has a more upright posture.
+- Uses decisive movements.
+- Celebrates proudly.
+- Appears composed.
+- Shows affection through subtle gestures.
+
+### The shy pet
+
+- Occasionally looks away.
+- Uses small movements.
+- Has gentle expressions.
+- Gradually becomes more expressive as the user interacts with it.
+
+These personalities should be distinct but equally appealing.
+
+## 7. Create autonomous behaviour
+
+The pet must not be completely dependent on user clicks.
+
+Introduce a controlled autonomous behaviour system.
+
+While the user is navigating the application, the pet can occasionally:
+
+- Look around.
+- Change its sitting position.
+- Stretch.
+- Blink.
+- Look towards the cursor.
+- Play with a small object.
+- Walk a short distance within its designated area.
+- Curl up for a rest.
+- React to a relevant milestone.
+
+Use weighted random selection with cooldowns.
+
+Avoid repeating the same animation too frequently.
+
+The pet should never interrupt the user.
+
+It should never randomly cover important buttons, financial information or journal content.
+
+It should remain within defined safe movement boundaries.
+
+Autonomous behaviour must be paused when:
+
+- The user is typing.
+- The user is recording audio.
+- A modal is open.
+- The user is performing an important trading task.
+- The application is in an accessibility-reduced-motion mode.
+
+---
+
+# PART 6 — MAKE THE PET FEEL LIKE IT LIVES INSIDE TRADEMIND
+
+## 8. Create an interactive companion environment
+
+Do not place the pet inside an empty black rectangle.
+
+Give it a beautifully designed little environment that belongs to the TradeMind interface.
+
+Possible elements:
+
+- A small resting cushion.
+- A soft platform.
+- A little bed.
+- A tiny plant.
+- A small toy.
+- A decorative object.
+- Subtle environmental lighting.
+- A soft contact shadow.
+
+Keep the environment minimal and beautifully integrated.
+
+The pet should remain the focal point.
+
+Do not turn the application into a children's game.
+
+The surrounding environment must complement the premium trading platform.
+
+### Environmental interaction
+
+The pet can occasionally:
+
+- Approach its toy.
+- Sit on its cushion.
+- Lie down.
+- Look at a floating object.
+- Interact with its environment.
+- Return to its resting position.
+
+Create natural transitions between these behaviours.
+
+### Movement within the website
+
+The pet should be allowed to move around selected areas of the website.
+
+However, implement a defined movement system rather than allowing it to wander randomly across the screen.
+
+Create designated movement zones.
+
+Examples:
+
+- Calendar companion area.
+- Small floating companion area.
+- Pet home or character screen.
+- Milestone celebration area.
+
+The pet may occasionally transition between safe positions, but it must never obstruct essential controls.
+
+---
+
+# PART 7 — THE STREAK AND PROGRESSION SYSTEM
+
+## 9. Make the pet grow alongside the trader
+
+The pet should develop a meaningful relationship with the user's trading journey.
+
+Its progression should reflect consistency and healthy habits, not simply profitability.
+
+Possible progression indicators:
+
+- Journal consistency.
+- Completed reflections.
+- Checklist adherence.
+- Weekly reviews.
+- Preparation routines.
+- Healthy trading habits.
+
+Do not reward excessive trading.
+
+Do not punish users for taking a legitimate break or respecting a no-trade day.
+
+### Streak progression
+
+Create visually satisfying milestone moments.
+
+Examples:
+
+- First completed journal.
+- First three-day consistency milestone.
+- First week of reflection.
+- First completed weekly review.
+- First month of consistent journaling.
+- First major discipline milestone.
+
+Each milestone can unlock:
+
+- New accessories.
+- New resting environments.
+- New toys.
+- New animations.
+- New cosmetic details.
+- New character customisations.
+
+### Growth animations
+
+As the pet progresses:
+
+- Its confidence can develop.
+- Its resting environment can become more personalised.
+- New idle animations can unlock.
+- It can receive accessories.
+- It can develop new celebratory behaviours.
+
+Do not change its original identity or proportions drastically.
+
+### Important emotional rule
+
+The pet must not shame the user.
+
+If a streak breaks, the pet should remain affectionate.
+
+No crying, guilt-inducing expressions, rejection or punitive behaviour.
+
+Use gentle encouragement and positive reinforcement.
+
+The character should support a healthy relationship with trading.
+
+---
+
+# PART 8 — THE VISUAL QUALITY OF THE 3D MODELS
+
+## 10. Materials and rendering
+
+The pets must have high-quality 3D materials.
+
+Avoid the cheap plastic appearance common in generic 3D assets.
+
+Use physically based materials with carefully controlled roughness, specular response and surface detail.
+
+Where appropriate, implement:
+
+- Soft fur or stylised groomed fur.
+- Smooth skin-like materials.
+- Soft fabric.
+- Glossy but controlled eyes.
+- Detailed paw pads.
+- Subtle nose highlights.
+- Fine surface variation.
+- Natural-looking material transitions.
+
+The overall style should be stylised and beautiful rather than photorealistic.
+
+### Fur and softness
+
+Where the character has fur, make it feel soft.
+
+Use a performance-appropriate approach:
+
+- Stylised geometry.
+- Carefully designed fur cards where useful.
+- Shader-based surface variation.
+- Controlled silhouettes.
+
+Do not use excessively expensive real-time fur systems if they compromise browser performance.
+
+### Lighting
+
+Create a carefully art-directed lighting setup.
+
+Use:
+
+- Soft key lighting.
+- Gentle fill lighting.
+- Subtle rim lighting.
+- Beautiful contact shadows.
+- Soft environmental illumination.
+- Controlled highlights in the eyes.
+
+The character should remain visually appealing in both light and dark themes.
+
+Avoid harsh lighting and overexposed highlights.
+
+### Camera
+
+Create carefully selected character camera angles.
+
+Use:
+
+- Three-quarter view for the default presentation.
+- Front view for facial interactions.
+- Slightly lower angles for confident poses where appropriate.
+- Controlled camera movement during celebrations.
+
+Do not rotate the camera constantly.
+
+Camera movement must be deliberate.
+
+---
+
+# PART 9 — SOUND AND PERSONALITY
+
+## 11. Optional character sound system
+
+Create an optional sound design system.
+
+Sounds should be subtle and charming.
+
+Possible sound categories:
+
+- Soft footsteps.
+- Gentle landing sounds.
+- Tiny happy vocalisations.
+- Soft yawns.
+- Sleep sounds.
+- Playful reactions.
+- Celebration sounds.
+- Small environmental interactions.
+
+Create original sounds.
+
+Do not imitate recognisable copyrighted character voices.
+
+Sound must be optional.
+
+Provide controls for:
+
+- All pet sounds.
+- Celebration sounds.
+- Environmental sounds.
+- Volume.
+
+Respect the user's device and browser audio settings.
+
+Never play unexpected loud sounds.
+
+The pet must remain expressive without sound.
+
+---
+
+# PART 10 — WEBSITE IMPLEMENTATION
+
+## 12. Use a real 3D animation system
+
+Implement actual 3D characters rather than using static images, animated GIFs or pre-rendered video clips as the primary pet experience.
+
+Preferred technology:
+
+- React Three Fiber.
+- Three.js.
+- @react-three/drei.
+- GLTF/GLB models.
+- glTF-compatible skeletal animation.
+- AnimationMixer or an equivalent animation controller.
+- Blend shapes/morph targets where appropriate.
+
+Use optimised, rigged character models.
+
+Build reusable animation controllers.
+
+### Character rig
+
+The character rig should support:
+
+- Root movement.
+- Body movement.
+- Head rotation.
+- Eye movement.
+- Eyelid control.
+- Facial expressions.
+- Tail movement.
+- Ear movement.
+- Individual limb movement.
+- Paw articulation.
+
+Use IK where appropriate.
+
+Create separate animation clips for major actions and blend between them.
+
+### Animation state machine
+
+Implement a structured state machine with states such as:
+
+- Idle.
+- Curious.
+- Happy.
+- Walking.
+- Running.
+- Jumping.
+- Celebrating.
+- Playing.
+- Resting.
+- Sleeping.
+- Waking.
+- Interacting.
+- Greeting.
+
+Transitions must use controlled blending.
+
+Do not abruptly switch animation clips.
+
+Use animation priority so an important interaction can temporarily override an idle animation.
+
+Avoid conflicting animation commands.
+
+### Animation variation
+
+Create multiple variants of important states.
+
+For example:
+
+Idle A: breathing and blinking.
+
+Idle B: looking around.
+
+Idle C: head tilt.
+
+Idle D: stretching.
+
+Idle E: tail movement.
+
+Choose variations through a controlled behaviour scheduler.
+
+Use sensible cooldowns to prevent repetition.
+
+### Physics
+
+Use lightweight, carefully controlled secondary motion.
+
+Use physics or spring-based motion where appropriate for:
+
+- Tail.
+- Ears.
+- Soft body movement.
+- Accessories.
+
+Do not allow physics to destabilise the character.
+
+The character must remain deterministic enough to perform reliable interactions.
+
+---
+
+# PART 11 — INTERACTIVE PET BEHAVIOUR
+
+## 13. Build meaningful interactions
+
+The pet should respond to user input.
+
+Examples:
+
+**Single click**
+- Looks towards the cursor.
+- Acknowledges the interaction.
+- Performs a small reaction.
+
+**Repeated clicks**
+- Reacts playfully.
+- Changes expression.
+- Performs a special interaction after a controlled number of clicks.
+
+**Hover**
+- Briefly follows the cursor.
+- Tilts its head.
+- Shows curiosity.
+
+**Petting interaction**
+- Responds with a happy expression.
+- Closes its eyes.
+- Moves its head gently.
+- Performs a relaxed animation.
+
+**Reward interaction**
+- Receives a small visual reward.
+- Celebrates.
+- Returns to its idle state.
+
+**Character selection**
+- Performs a unique introduction animation.
+
+Do not make every click trigger a large animation.
+
+Small interactions should have small responses.
+
+Create a satisfying range of responses.
+
+---
+
+# PART 12 — TRADEMIND CONTEXTUAL AWARENESS
+
+## 14. Connect the pet to meaningful application events
+
+The pet should respond to real user activity.
+
+Examples:
+
+When a user completes a journal:
+- It gives a little celebratory reaction.
+
+When a user completes a checklist:
+- It acknowledges the achievement.
+
+When a user completes a weekly reflection:
+- It performs a proud or happy animation.
+
+When a user achieves a consistency milestone:
+- It celebrates.
+
+When a user takes a planned rest day:
+- It can relax alongside them.
+
+When a user has a difficult trading day:
+- It remains calm and supportive.
+
+When the user opens the calendar:
+- It can appear in its calendar environment.
+
+When the user visits the pet home:
+- It can perform more expressive autonomous behaviours.
+
+Do not link its happiness exclusively to profits or winning trades.
+
+Do not use P&L alone as a measure of user progress.
+
+The pet's emotional reactions must reinforce healthy trading psychology.
+
+### Contextual behaviour rules
+
+Only trigger animations when the relevant event actually occurs.
+
+Avoid firing celebrations repeatedly because a component rerenders.
+
+Persist milestone acknowledgement where appropriate.
+
+Do not invent achievements.
+
+---
+
+# PART 13 — PET HOME AND CUSTOMISATION
+
+## 15. Create a dedicated pet experience
+
+Build a beautiful Pet Home screen.
+
+This should be a place where the user can interact with and personalise their companion.
+
+Include:
+
+- Large 3D character presentation.
+- Character name.
+- Character personality.
+- Current development stage.
+- Consistency progress.
+- Unlocked animations.
+- Available accessories.
+- Environment customisation.
+- Character selection.
+- Interaction controls.
+
+Allow users to:
+
+- Select their pet.
+- Rename it.
+- Change accessories.
+- Change its resting environment.
+- Select a preferred idle behaviour style.
+- Enable or disable autonomous movement.
+- Control sound.
+- Enable reduced motion.
+
+Make this experience visually delightful.
+
+Use animated previews when selecting accessories or characters.
+
+---
+
+# PART 14 — PERFORMANCE AND ACCESSIBILITY
+
+## 16. Maintain professional website performance
+
+The pet system must never make TradeMind feel slow.
+
+Implement:
+
+- Lazy loading.
+- Model compression.
+- Texture optimisation.
+- Level of detail where appropriate.
+- Efficient animation updates.
+- Controlled render-loop activity.
+- Asset caching.
+- Appropriate device capability detection.
+- Graceful fallback rendering.
+
+Do not continuously render expensive 3D scenes when nothing is changing.
+
+Use demand-based rendering when appropriate.
+
+Pause or reduce activity when the pet is not visible.
+
+Support lower-powered mobile devices.
+
+### Accessibility
+
+Respect reduced-motion settings.
+
+Provide an option to disable the 3D pet.
+
+Provide a static visual fallback.
+
+Ensure pet interactions do not block access to other controls.
+
+Do not rely on colour alone to communicate pet states.
+
+Avoid flashing and excessively fast animation.
+
+The pet must not create distractions for users who want a focused trading workspace.
+
+---
+
+# PART 15 — ART DIRECTION AND ANIMATION QUALITY CONTROL
+
+## 17. Establish an animation production pipeline
+
+Do not build animations randomly.
+
+Use a professional production process:
+
+1. Establish the character concept.
+2. Develop silhouette and proportions.
+3. Create expression sheets.
+4. Design the character rig.
+5. Establish the personality.
+6. Create key poses.
+7. Develop animation clips.
+8. Refine timing and spacing.
+9. Add overlapping movement.
+10. Refine facial acting.
+11. Add secondary motion.
+12. Establish lighting and materials.
+13. Test the character in the actual website.
+14. Optimise performance.
+15. Review all animation transitions.
+
+Create a character animation test environment before integrating all characters into the production application.
+
+### Animation review checklist
+
+Review every animation for:
+
+- Clear intention.
+- Strong silhouette.
+- Natural weight.
+- Correct contact with the ground.
+- Appealing poses.
+- Smooth transitions.
+- Appropriate timing.
+- Believable follow-through.
+- Facial consistency.
+- Personality.
+- No unwanted clipping.
+- No awkward limb movement.
+- No mechanical repetition.
+
+Do not accept animations merely because they technically play.
+
+They must look intentional and professionally crafted.
+
+---
+
+# PART 16 — REQUIRED DEMONSTRATION
+
+## 18. Demonstrate the finished companion system
+
+Before considering this feature complete, demonstrate:
+
+1. A pet standing and breathing naturally.
+2. A complete idle variation sequence.
+3. Natural blinking and eye tracking.
+4. A curious head tilt.
+5. A full walking cycle.
+6. A running cycle.
+7. A jump with anticipation and landing.
+8. A playful interaction.
+9. A sleeping sequence.
+10. A waking sequence.
+11. A celebration.
+12. A gentle petting interaction.
+13. A character-specific personality behaviour.
+14. A streak milestone reaction.
+15. A context-aware response to journal completion.
+16. Smooth transitions between all relevant animation states.
+17. The same character in both light and dark modes.
+18. Responsive operation on desktop and mobile.
+
+The animations must be visible and functional in the actual application.
+
+Do not merely display a collection of static character renders and claim the animation system is complete.
+
+---
+
+# FINAL CREATIVE DIRECTION
+
+I want TradeMind's pets to become one of the most memorable parts of the product.
+
+They should have the charm of great animated-film characters, the personality of a beloved companion and the polish of a premium modern game.
+
+The character should make people smile when they open the website.
+
+It should be adorable without being childish, expressive without being chaotic, playful without being distracting and emotionally supportive without being manipulative.
+
+I want users to recognise their own pet immediately.
+
+I want them to notice when it performs a new behaviour.
+
+I want them to enjoy seeing it celebrate a milestone.
+
+I want them to feel that it has a little personality of its own.
+
+Most importantly, I do not want a generic 3D animal with large eyes.
+
+I want a genuinely designed and animated character.
+
+**Make the pet feel alive. Give it charm, warmth, humour, curiosity, personality and emotional presence.**
+
+The quality bar is world-class animated character craftsmanship, translated into an interactive, lightweight and beautifully integrated web experience.
+
+Do not sacrifice animation quality for unnecessary visual effects.
+
+Do not sacrifice usability for decoration.
+
+Make every movement meaningful.
+
+Make every expression intentional.
+
+Make every character lovable.
+
+This is a core part of the TradeMind identity, not a decorative extra.

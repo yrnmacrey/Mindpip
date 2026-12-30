@@ -6,6 +6,7 @@ import {
   getSpeciesInfo,
   loadPetState,
   recordPetActivity,
+  type CompanionEventPayload,
   type PetMood,
   type StreakPetState,
 } from '../lib/streakPet';
@@ -156,8 +157,32 @@ export function FloatingStreakDog({ uid, entryDates = [] }: FloatingStreakDogPro
       }
     };
     window.addEventListener('trademind-pet-updated', handler);
-    return () => window.removeEventListener('trademind-pet-updated', handler);
-  }, [triggerJoy]);
+
+    const onContextEvent = (e: Event) => {
+      const payload = (e as CustomEvent<CompanionEventPayload>).detail;
+      if (!payload) return;
+      setMood(payload.mood);
+      setPose(payload.action);
+      setActionName(payload.action);
+      setActionSeq((s) => s + 1);
+      flashBubble(payload.message, 4600);
+      if (payload.mood === 'celebrating') {
+        setHeartKey((k) => k + 1);
+        setShowHeart(true);
+      }
+      window.setTimeout(() => {
+        setShowHeart(false);
+        setPose('idle');
+        setMood('happy');
+      }, 2600);
+    };
+    window.addEventListener('trademind-pet-event', onContextEvent);
+
+    return () => {
+      window.removeEventListener('trademind-pet-updated', handler);
+      window.removeEventListener('trademind-pet-event', onContextEvent);
+    };
+  }, [triggerJoy, flashBubble]);
 
   // Initial friendly greeting pop-in settle
   useEffect(() => {
@@ -183,15 +208,19 @@ export function FloatingStreakDog({ uid, entryDates = [] }: FloatingStreakDogPro
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  // Periodically vanish & reappear in a different spot (no hovering across screen!)
+  // Periodically vanish & reappear in a different spot — respects autonomous toggle & pauses while user types!
   useEffect(() => {
-    if (!motionAllowed || paused || hidden || dragging) return;
+    if (!motionAllowed || !pet.autonomousEnabled || paused || hidden || dragging) return;
     const interval = window.setInterval(() => {
       if (Date.now() < pauseUntilRef.current || hovered || bubble) return;
+      const el = document.activeElement as HTMLElement | null;
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) {
+        return;
+      }
       hopToAnotherSpot();
     }, 14500);
     return () => window.clearInterval(interval);
-  }, [motionAllowed, paused, hidden, dragging, hovered, bubble, hopToAnotherSpot]);
+  }, [motionAllowed, pet.autonomousEnabled, paused, hidden, dragging, hovered, bubble, hopToAnotherSpot]);
 
   // Smooth cursor eye tracking
   useEffect(() => {
@@ -420,6 +449,7 @@ export function FloatingStreakDog({ uid, entryDates = [] }: FloatingStreakDogPro
                 dragVelocityX={dragVelX}
                 actionSeq={actionSeq}
                 actionName={actionName}
+                autonomousEnabled={pet.autonomousEnabled}
                 reduceMotion={!motionAllowed}
                 use3D={pet.threeDEnabled}
               />
