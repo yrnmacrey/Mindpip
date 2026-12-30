@@ -10,6 +10,7 @@ import {
   type StreakPetState,
 } from '../lib/streakPet';
 import { StreakPetCharacter } from './StreakPetCharacter';
+import { StreakPet3D } from './StreakPet3D';
 
 interface FloatingStreakDogProps {
   uid?: string | null;
@@ -387,16 +388,17 @@ export function FloatingStreakDog({ uid, entryDates = [] }: FloatingStreakDogPro
               dragging ? 'cursor-grabbing scale-110' : 'cursor-grab hover:scale-105'
             }`}
           >
-            <div style={{ transform: spot.facingLeft ? 'scaleX(-1)' : 'scaleX(1)' }}>
-              <StreakPetCharacter
+            <div style={{ transform: spot.facingLeft && !pet.threeDEnabled ? 'scaleX(-1)' : 'none' }}>
+              <StreakPet3D
                 stage={current.stage}
                 species={pet.species}
                 size={PET_SIZE}
                 pose={pose}
                 mood={mood}
-                lookX={look.x}
+                lookX={pet.threeDEnabled ? (spot.facingLeft ? -0.45 : 0.45) + look.x * 0.45 : look.x}
                 lookY={look.y}
                 reduceMotion={!motionAllowed}
+                use3D={pet.threeDEnabled}
               />
             </div>
           </button>

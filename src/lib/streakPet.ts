@@ -178,6 +178,7 @@ export interface StreakPetState {
   dailyTasks: Record<string, Partial<Record<PetActionType, boolean>>>;
   lastCheer: string;
   motionEnabled: boolean;
+  threeDEnabled: boolean;
   achievedMilestones: number[];
   updatedAt: string;
 }
@@ -336,6 +337,7 @@ export function loadPetState(uid?: string | null): StreakPetState {
     dailyTasks: {},
     lastCheer: assignedInfo.greeting,
     motionEnabled: true,
+    threeDEnabled: true,
     achievedMilestones: [],
     updatedAt: new Date().toISOString(),
   };
@@ -366,6 +368,7 @@ export function loadPetState(uid?: string | null): StreakPetState {
       dailyTasks: parsed.dailyTasks && typeof parsed.dailyTasks === 'object' ? parsed.dailyTasks : {},
       lastCheer: typeof parsed.lastCheer === 'string' ? parsed.lastCheer : speciesInfo.greeting,
       motionEnabled: typeof parsed.motionEnabled === 'boolean' ? parsed.motionEnabled : true,
+      threeDEnabled: typeof parsed.threeDEnabled === 'boolean' ? parsed.threeDEnabled : true,
       achievedMilestones: Array.isArray(parsed.achievedMilestones)
         ? parsed.achievedMilestones.filter((n): n is number => typeof n === 'number')
         : [],
@@ -513,6 +516,18 @@ export function setPetMotionEnabled(uid: string | null | undefined, enabled: boo
   const next: StreakPetState = {
     ...current,
     motionEnabled: enabled,
+    updatedAt: new Date().toISOString(),
+  };
+  savePetState(uid, next);
+  window.dispatchEvent(new CustomEvent('trademind-pet-updated', { detail: next }));
+  return next;
+}
+
+export function setPetThreeDEnabled(uid: string | null | undefined, enabled: boolean): StreakPetState {
+  const current = loadPetState(uid);
+  const next: StreakPetState = {
+    ...current,
+    threeDEnabled: enabled,
     updatedAt: new Date().toISOString(),
   };
   savePetState(uid, next);

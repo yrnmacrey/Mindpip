@@ -12,8 +12,11 @@ export type CheckInPhase = 'before_trading' | 'before_entry' | 'during_trade' | 
 export type RecordingMoment = 'Before Trading' | 'During Trade' | 'After Trading';
 export type CalendarDayStatus = 'traded' | 'deliberate_no_trade' | 'no_valid_setup' | 'did_not_trade';
 
+export type DisplayFormat = 'currency' | 'percent' | 'r' | 'pips' | 'privacy';
+
 export type NavSection =
   | 'overview'
+  | 'trades'
   | 'journal'
   | 'calendar'
   | 'psychology'

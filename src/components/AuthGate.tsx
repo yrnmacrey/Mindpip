@@ -481,9 +481,17 @@ export function AuthGate({
                   </>
                 )}
 
-                <p className="pt-3 border-t mp-border-subtle text-[11px] mp-faint leading-relaxed">
-                  A profitable rule-breaking trade is not a good trade. A disciplined loss still proves your edge.
-                </p>
+                <div className="pt-3.5 border-t mp-border-subtle space-y-2.5">
+                  <blockquote className="space-y-1">
+                    <p className="font-book italic text-[13px] mp-text leading-relaxed">
+                      &ldquo;Break the pattern today or the loop will repeat itself tomorrow.&rdquo;
+                    </p>
+                    <footer className="text-[11px] font-medium mp-green">&mdash; {DEVELOPER_NAME}</footer>
+                  </blockquote>
+                  <p className="text-[11px] mp-faint leading-relaxed">
+                    A profitable rule-breaking trade is not a good trade. A disciplined loss still proves your edge.
+                  </p>
+                </div>
               </div>
             </div>
           </div>

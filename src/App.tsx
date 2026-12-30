@@ -21,6 +21,14 @@ import {
   X,
   Users,
   HelpCircle,
+  ArrowLeftRight,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Search,
+  Plus,
+  Mic,
+  FileText,
+  Sparkles,
 } from 'lucide-react';
 import { AppProvider, useApp } from './contexts/AppContext';
 import type { NavSection } from './types/mindpip';
@@ -35,6 +43,7 @@ import { FloatingStreakDog } from './components/FloatingStreakDog';
 import { computeJournalingDates } from './lib/streakPet';
 import { JournalWorkspace } from './components/JournalWorkspace';
 import { OverviewView } from './components/OverviewView';
+import { TradesView, type TradesInitialFilter } from './components/TradesView';
 import { CalendarView } from './components/CalendarView';
 import { PsychologyView } from './components/PsychologyView';
 import { AnalyticsView } from './components/AnalyticsView';
@@ -61,11 +70,12 @@ interface NavItem {
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { id: 'journal', label: 'Journal', icon: BookOpen, group: 'core' },
   { id: 'overview', label: 'Overview', icon: LayoutDashboard, group: 'core' },
+  { id: 'trades', label: 'Trades', icon: ArrowLeftRight, group: 'core' },
+  { id: 'journal', label: 'Journal', icon: BookOpen, group: 'core' },
   { id: 'calendar', label: 'Calendar', icon: CalendarDays, group: 'core' },
-  { id: 'psychology', label: 'Psychology', icon: Brain, group: 'core' },
   { id: 'analytics', label: 'Analytics', icon: BarChart3, group: 'core' },
+  { id: 'psychology', label: 'Psychology', icon: Brain, group: 'core' },
   { id: 'coach', label: 'AI Coach', icon: MessageSquare, group: 'core' },
   { id: 'community', label: 'Community', icon: Users, group: 'core' },
   { id: 'checklists', label: 'Checklists', icon: CheckSquare, group: 'tools' },
@@ -83,6 +93,13 @@ function WorkspaceShell({ splashDone }: { splashDone: boolean }) {
     user,
     entries,
     calendarDays,
+    notebooks,
+    sections,
+    strategies,
+    preferences,
+    accountFilter,
+    setAccountFilter,
+    createEntry,
     authReady,
     authLoading,
     authError,
@@ -109,13 +126,50 @@ function WorkspaceShell({ splashDone }: { splashDone: boolean }) {
   // Journal is the flagship default destination
   const [activeNav, setActiveNav] = useState<NavSection>('journal');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('tm_sidebar_collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [deepLinkEntryId, setDeepLinkEntryId] = useState<string | null>(null);
+  const [tradesInitialFilter, setTradesInitialFilter] = useState<TradesInitialFilter | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [createMenuOpen, setCreateMenuOpen] = useState(false);
   const [verifyMessage, setVerifyMessage] = useState<string | null>(null);
   const [resendCooldown, setResendCooldown] = useState(0);
   const [checkingVerify, setCheckingVerify] = useState(false);
   const [showWebsiteTour, setShowWebsiteTour] = useState(false);
   const [confirmSignOutOpen, setConfirmSignOutOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+
+  const toggleSidebar = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('tm_sidebar_collapsed', next ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen((v) => !v);
+      } else if (e.key === 'Escape') {
+        setSearchOpen(false);
+        setCreateMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const requestSignOut = () => {
     setMobileMenuOpen(false);
@@ -403,23 +457,101 @@ function WorkspaceShell({ splashDone }: { splashDone: boolean }) {
     setMobileMenuOpen(false);
   };
 
-  const navigate = (nav: NavSection) => {
-    setActiveNav(nav);
+  const openTrades = (filter?: TradesInitialFilter) => {
+    setTradesInitialFilter(filter || null);
+    setActiveNav('trades');
     setMobileMenuOpen(false);
   };
 
-  const visibleNav = NAV_ITEMS.filter((item) => !item.devOnly || isDeveloper);
+  const navigate = (nav: NavSection) => {
+    setActiveNav(nav);
+    setMobileMenuOpen(false);
+    setCreateMenuOpen(false);
+  };
 
-  const renderNavGroup = (group: NavItem['group'], heading?: string, addTourAttrs = false) => (
+  const handleQuickCreate = async (kind: 'trade' | 'reflection' | 'voice' | 'weekly' | 'strategy' | 'community') => {
+    setCreateMenuOpen(false);
+    if (kind === 'weekly') {
+      navigate('weekly');
+      return;
+    }
+    if (kind === 'strategy') {
+      navigate('strategies');
+      return;
+    }
+    if (kind === 'community') {
+      navigate('community');
+      return;
+    }
+    const targetNb = notebooks[0];
+    const targetSec = sections.find((s) => s.notebookId === targetNb?.id) || sections[0];
+    if (!targetNb || !targetSec) {
+      navigate('journal');
+      return;
+    }
+    const today = new Date();
+    const dateISO = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+    const timeStr = `${String(today.getHours()).padStart(2, '0')}:${String(today.getMinutes()).padStart(2, '0')}`;
+    const defaultTitle =
+      kind === 'trade'
+        ? 'New trade log'
+        : kind === 'voice'
+          ? 'Voice reflection'
+          : 'Daily reflection';
+    const createdId = await createEntry({
+      notebookId: targetNb.id,
+      sectionId: targetSec.id,
+      entryType: kind,
+      title: defaultTitle,
+      date: dateISO,
+      time: timeStr,
+      accountType: accountFilter === 'Combined' ? preferences?.defaultAccountType || 'Demo' : accountFilter,
+      outcome: kind === 'trade' ? 'Open' : 'N/A',
+      direction: kind === 'trade' ? 'Long' : 'N/A',
+    });
+    openEntry(createdId);
+  };
+
+  const visibleNav = NAV_ITEMS.filter((item) => !item.devOnly || isDeveloper);
+  const currentNavMeta = visibleNav.find((i) => i.id === activeNav) || visibleNav[0];
+  const userInitials = (user?.displayName || user?.email || 'TM')
+    .split(/[\s@.]+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase())
+    .join('') || 'TM';
+
+  const normalizedSearch = searchQuery.trim().toLowerCase();
+  const matchedPages = visibleNav.filter((i) =>
+    !normalizedSearch || i.label.toLowerCase().includes(normalizedSearch)
+  );
+  const matchedEntries = entries
+    .filter((e) => {
+      if (!normalizedSearch) return true;
+      const hay = `${e.title} ${e.instrument || ''} ${e.strategyName || ''} ${e.date} ${(e.tags || []).join(' ')}`.toLowerCase();
+      return hay.includes(normalizedSearch);
+    })
+    .slice(0, 8);
+  const matchedStrategies = strategies
+    .filter((s) => !normalizedSearch || s.name.toLowerCase().includes(normalizedSearch))
+    .slice(0, 5);
+
+  const renderNavGroup = (
+    group: NavItem['group'],
+    heading?: string,
+    addTourAttrs = false,
+    compact = false
+  ) => (
     <div
       className="space-y-0.5"
       data-tour={addTourAttrs && group === 'tools' ? 'nav-planning' : undefined}
     >
-      {heading && (
+      {heading && !compact && (
         <p className="px-3 pt-4 pb-1 text-[10px] font-semibold uppercase tracking-[0.14em] mp-faint">
           {heading}
         </p>
       )}
+      {heading && compact && <div className="my-2 mx-2 border-t mp-border-subtle" />}
       {visibleNav
         .filter((i) => i.group === group)
         .map((item) => {
@@ -429,9 +561,12 @@ function WorkspaceShell({ splashDone }: { splashDone: boolean }) {
             <button
               key={item.id}
               type="button"
+              title={compact ? item.label : undefined}
               data-tour={addTourAttrs ? `nav-${item.id}` : undefined}
               onClick={() => navigate(item.id)}
-              className={`relative w-full flex items-center gap-2.5 px-3 py-2 text-[12.5px] rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`relative w-full flex items-center ${
+                compact ? 'justify-center px-0 py-2.5' : 'gap-2.5 px-3 py-2'
+              } text-[12.5px] rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 active
                   ? 'mp-green-bg mp-green font-semibold'
                   : 'mp-muted hover:mp-text hover:mp-surface-2/70'
@@ -444,8 +579,8 @@ function WorkspaceShell({ splashDone }: { splashDone: boolean }) {
                   style={{ backgroundColor: 'var(--mp-green)' }}
                 />
               )}
-              <Icon className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">{item.label}</span>
+              <Icon className="w-4 h-4 shrink-0" />
+              {!compact && <span className="truncate">{item.label}</span>}
             </button>
           );
         })}
@@ -462,13 +597,27 @@ function WorkspaceShell({ splashDone }: { splashDone: boolean }) {
           />
         );
       case 'overview':
-        return <OverviewView onNavigate={navigate} onOpenEntry={openEntry} />;
+        return (
+          <OverviewView
+            onNavigate={navigate}
+            onOpenEntry={openEntry}
+            onOpenTrades={openTrades}
+          />
+        );
+      case 'trades':
+        return (
+          <TradesView
+            initialFilter={tradesInitialFilter}
+            onFilterConsumed={() => setTradesInitialFilter(null)}
+            onOpenEntry={openEntry}
+          />
+        );
       case 'calendar':
         return <CalendarView onOpenEntry={openEntry} />;
       case 'psychology':
         return <PsychologyView />;
       case 'analytics':
-        return <AnalyticsView />;
+        return <AnalyticsView onOpenTrades={openTrades} />;
       case 'coach':
         return <AiCoachView />;
       case 'checklists':
@@ -538,56 +687,85 @@ function WorkspaceShell({ splashDone }: { splashDone: boolean }) {
 
       {/* Main Layout */}
       <div className="flex-1 flex min-h-0 overflow-hidden">
-        {/* Desktop compact left rail */}
-        <aside className="hidden md:flex w-52 shrink-0 border-r mp-border-subtle mp-surface flex-col justify-between min-h-0">
+        {/* Desktop collapsible left rail */}
+        <aside
+          className={`hidden md:flex ${
+            sidebarCollapsed ? 'w-[68px]' : 'w-[228px]'
+          } shrink-0 border-r mp-border mp-sidebar flex-col justify-between min-h-0 transition-[width] duration-200 ease-out`}
+        >
           <div className="flex flex-col min-h-0">
-            <div className="px-4 py-4 border-b mp-border-subtle flex items-center">
+            <div
+              className={`h-14 border-b mp-border-subtle flex items-center ${
+                sidebarCollapsed ? 'justify-center px-2' : 'justify-between px-4'
+              }`}
+            >
+              {!sidebarCollapsed && (
+                <button
+                  type="button"
+                  onClick={() => navigate('overview')}
+                  className="cursor-pointer text-left truncate"
+                  aria-label="TradeMind Home"
+                >
+                  <MindpipWordmark size="sm" />
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => navigate('journal')}
-                className="cursor-pointer text-left"
-                aria-label="TradeMind Home"
+                onClick={toggleSidebar}
+                className="p-1.5 rounded-lg mp-muted hover:mp-text hover:mp-surface-2 cursor-pointer shrink-0"
+                title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+                aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
               >
-                <MindpipWordmark size="sm" />
+                {sidebarCollapsed ? (
+                  <PanelLeftOpen className="w-4 h-4" />
+                ) : (
+                  <PanelLeftClose className="w-4 h-4" />
+                )}
               </button>
             </div>
-            <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-1">
-              {renderNavGroup('core', undefined, true)}
-              {renderNavGroup('tools', 'Planning', true)}
-              {renderNavGroup('system', 'Workspace', true)}
+            <nav className={`flex-1 overflow-y-auto py-3 space-y-1 ${sidebarCollapsed ? 'px-2' : 'px-3'}`}>
+              {renderNavGroup('core', undefined, true, sidebarCollapsed)}
+              {renderNavGroup('tools', 'Planning', true, sidebarCollapsed)}
+              {renderNavGroup('system', 'Workspace', true, sidebarCollapsed)}
             </nav>
           </div>
 
-          <div className="p-3 border-t mp-border-subtle space-y-1.5">
-            <StreakPetWidget uid={user?.uid} entryDates={entryDates} variant="compact" />
-            <div className="px-3 pb-0.5">
-              <p className="font-hand text-[15px] mp-muted truncate">
-                You&apos;re one trade away.
-              </p>
-            </div>
+          <div className={`border-t mp-border-subtle space-y-1 ${sidebarCollapsed ? 'p-2' : 'p-3'}`}>
+            {!sidebarCollapsed && (
+              <StreakPetWidget uid={user?.uid} entryDates={entryDates} variant="compact" />
+            )}
             <button
               type="button"
+              title="Site guide"
               onClick={() => setShowWebsiteTour(true)}
-              className="w-full flex items-center gap-2.5 px-3 py-2 text-xs mp-muted hover:mp-text rounded-xl hover:mp-surface-2/60 cursor-pointer transition-colors"
+              className={`w-full flex items-center ${
+                sidebarCollapsed ? 'justify-center px-0 py-2' : 'gap-2.5 px-3 py-1.5'
+              } text-xs mp-muted hover:mp-text rounded-xl hover:mp-surface-2/60 cursor-pointer transition-colors`}
             >
-              <HelpCircle className="w-3.5 h-3.5" />
-              <span>Site guide</span>
+              <HelpCircle className="w-3.5 h-3.5 shrink-0" />
+              {!sidebarCollapsed && <span>Site guide</span>}
             </button>
             <button
               type="button"
+              title={theme === 'dark' ? 'Light theme' : 'Dark theme'}
               onClick={toggleTheme}
-              className="w-full flex items-center gap-2.5 px-3 py-2 text-xs mp-muted hover:mp-text rounded-xl hover:mp-surface-2/60 cursor-pointer transition-colors"
+              className={`w-full flex items-center ${
+                sidebarCollapsed ? 'justify-center px-0 py-2' : 'gap-2.5 px-3 py-1.5'
+              } text-xs mp-muted hover:mp-text rounded-xl hover:mp-surface-2/60 cursor-pointer transition-colors`}
             >
-              {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
-              <span>{theme === 'dark' ? 'Light theme' : 'Dark theme'}</span>
+              {theme === 'dark' ? <Sun className="w-3.5 h-3.5 shrink-0" /> : <Moon className="w-3.5 h-3.5 shrink-0" />}
+              {!sidebarCollapsed && <span>{theme === 'dark' ? 'Light theme' : 'Dark theme'}</span>}
             </button>
             <button
               type="button"
+              title="Sign out"
               onClick={requestSignOut}
-              className="w-full flex items-center gap-2.5 px-3 py-2 text-xs mp-muted hover:mp-text rounded-xl hover:mp-surface-2/60 cursor-pointer transition-colors"
+              className={`w-full flex items-center ${
+                sidebarCollapsed ? 'justify-center px-0 py-2' : 'gap-2.5 px-3 py-1.5'
+              } text-xs mp-muted hover:mp-text rounded-xl hover:mp-surface-2/60 cursor-pointer transition-colors`}
             >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>Sign out</span>
+              <LogOut className="w-3.5 h-3.5 shrink-0" />
+              {!sidebarCollapsed && <span>Sign out</span>}
             </button>
           </div>
         </aside>
@@ -595,7 +773,7 @@ function WorkspaceShell({ splashDone }: { splashDone: boolean }) {
         {/* Mobile Drawer */}
         {mobileMenuOpen && (
           <div className="fixed inset-0 z-50 md:hidden flex">
-            <div className="mp-drawer-enter w-64 mp-surface border-r mp-border-subtle flex flex-col justify-between h-full mp-shadow">
+            <div className="mp-drawer-enter w-64 mp-sidebar border-r mp-border flex flex-col justify-between h-full mp-shadow">
               <div className="flex flex-col min-h-0">
                 <div className="px-4 py-3.5 border-b mp-border-subtle flex items-center justify-between">
                   <MindpipWordmark size="sm" />
@@ -651,42 +829,130 @@ function WorkspaceShell({ splashDone }: { splashDone: boolean }) {
 
         {/* Content viewport */}
         <div className="flex-1 flex flex-col min-w-0 min-h-0">
-          {/* Mobile-only compact header */}
-          <header className="md:hidden flex items-center justify-between px-4 py-2.5 border-b mp-border-subtle mp-surface shrink-0">
-            <div className="flex items-center gap-2.5">
+          {/* Unified Desktop & Mobile Global Header Bar */}
+          <header className="h-14 flex items-center justify-between gap-3 px-4 md:px-6 border-b mp-border mp-sidebar shrink-0 relative z-20">
+            <div className="flex items-center gap-2.5 min-w-0">
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(true)}
-                className="p-1.5 rounded-xl mp-muted hover:mp-surface-2 cursor-pointer"
+                className="md:hidden p-1.5 rounded-lg mp-muted hover:mp-surface-2 cursor-pointer"
                 aria-label="Open navigation"
               >
                 <Menu className="w-4 h-4" />
               </button>
-              <MindpipWordmark size="sm" />
+              <div className="md:hidden">
+                <MindpipWordmark size="sm" />
+              </div>
+              <div className="hidden md:flex items-center gap-2 text-xs min-w-0">
+                <span className="mp-faint">TradeMind</span>
+                <span className="mp-faint">/</span>
+                <span className="font-semibold mp-text truncate">{currentNavMeta.label}</span>
+              </div>
             </div>
-            <div className="flex items-center gap-1.5">
+
+            <div className="flex items-center gap-2 shrink-0">
+              {/* Global Search Trigger */}
               <button
                 type="button"
-                onClick={() => setShowWebsiteTour(true)}
-                className="p-2 rounded-full border mp-border mp-surface-2 mp-muted cursor-pointer"
-                aria-label="Open site guide"
+                onClick={() => setSearchOpen(true)}
+                className="inline-flex items-center gap-2 h-8 px-2.5 md:px-3 rounded-lg border mp-border mp-input text-xs mp-muted hover:mp-text transition-colors cursor-pointer"
+                title="Search entries, strategies, or pages (Ctrl+K)"
+                aria-label="Global search"
               >
-                <HelpCircle className="w-3.5 h-3.5" />
+                <Search className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden lg:inline whitespace-nowrap">Search…</span>
+                <kbd className="hidden lg:inline font-mono text-[10px] px-1.5 py-0.5 rounded mp-surface-2 mp-faint">
+                  ⌘K
+                </kbd>
               </button>
+
+              {/* Global Account Scope Selector */}
+              <div className="hidden sm:flex items-center rounded-lg border mp-border mp-input p-0.5">
+                {(['Live', 'Demo', 'Combined'] as const).map((acct) => {
+                  const active = accountFilter === acct;
+                  return (
+                    <button
+                      key={acct}
+                      type="button"
+                      onClick={() => setAccountFilter(acct)}
+                      className={`px-2 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                        active ? 'mp-green-bg mp-green' : 'mp-muted hover:mp-text'
+                      }`}
+                    >
+                      {acct}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Quick Create Dropdown */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setCreateMenuOpen((v) => !v)}
+                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-semibold mp-green-deep hover:opacity-90 cursor-pointer whitespace-nowrap"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">New</span>
+                </button>
+                {createMenuOpen && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-30"
+                      onClick={() => setCreateMenuOpen(false)}
+                    />
+                    <div className="mp-panel-enter absolute right-0 top-10 z-40 w-52 rounded-xl border mp-border mp-surface mp-shadow p-1.5 space-y-0.5">
+                      {[
+                        { id: 'trade', label: 'Trade entry', icon: ArrowLeftRight },
+                        { id: 'reflection', label: 'Daily reflection', icon: FileText },
+                        { id: 'voice', label: 'Voice note', icon: Mic },
+                        { id: 'weekly', label: 'Weekly prep', icon: CalendarClock },
+                        { id: 'strategy', label: 'Strategy note', icon: Library },
+                        { id: 'community', label: 'Community post', icon: Sparkles },
+                      ].map((item) => {
+                        const ItemIcon = item.icon;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => void handleQuickCreate(item.id as 'trade' | 'reflection' | 'voice' | 'weekly' | 'strategy' | 'community')}
+                            className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs mp-text hover:mp-surface-2 transition-colors cursor-pointer text-left"
+                          >
+                            <ItemIcon className="w-3.5 h-3.5 mp-green shrink-0" />
+                            <span>{item.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+              </div>
+
               <button
                 type="button"
                 onClick={toggleTheme}
-                className="p-2 rounded-full border mp-border mp-surface-2 mp-muted cursor-pointer"
+                className="p-1.5 rounded-lg border mp-border mp-input mp-muted hover:mp-text cursor-pointer"
                 aria-label="Toggle theme"
+                title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
               >
                 {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => navigate('settings')}
+                className="hidden sm:flex items-center justify-center w-8 h-8 rounded-full border mp-border mp-surface-2 text-[11px] font-semibold mp-text hover:mp-green-border cursor-pointer"
+                title={user?.email || 'Profile & settings'}
+                aria-label="Profile and settings"
+              >
+                {userInitials}
               </button>
             </div>
           </header>
 
           <DeskStatusBar />
 
-          <main className="flex-1 min-h-0 overflow-hidden mp-doodle-bg">
+          <main className="flex-1 min-h-0 overflow-hidden mp-doodle-bg pb-14 md:pb-0">
             {dataLoading && activeNav === 'journal' ? (
               <div className="h-full flex items-center justify-center text-sm font-book italic mp-muted mp-panel-enter">
                 Gathering your journal pages…
@@ -697,8 +963,161 @@ function WorkspaceShell({ splashDone }: { splashDone: boolean }) {
               </div>
             )}
           </main>
+
+          {/* Compact Mobile Bottom Navigation */}
+          <nav
+            className="md:hidden fixed bottom-0 inset-x-0 z-30 h-14 border-t mp-border mp-sidebar flex items-center justify-around px-1"
+            aria-label="Mobile quick navigation"
+          >
+            {[
+              { id: 'overview' as const, label: 'Overview', icon: LayoutDashboard },
+              { id: 'trades' as const, label: 'Trades', icon: ArrowLeftRight },
+              { id: 'journal' as const, label: 'Journal', icon: BookOpen },
+              { id: 'calendar' as const, label: 'Calendar', icon: CalendarDays },
+            ].map((item) => {
+              const Icon = item.icon;
+              const active = activeNav === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => navigate(item.id)}
+                  className={`flex flex-col items-center justify-center gap-0.5 flex-1 h-full text-[10px] cursor-pointer ${
+                    active ? 'mp-green font-semibold' : 'mp-muted'
+                  }`}
+                >
+                  <Icon className="w-4 h-4" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="flex flex-col items-center justify-center gap-0.5 flex-1 h-full text-[10px] mp-muted cursor-pointer"
+            >
+              <Menu className="w-4 h-4" />
+              <span>More</span>
+            </button>
+          </nav>
         </div>
       </div>
+
+      {/* Global Command Search Modal (Ctrl/Cmd+K) */}
+      {searchOpen && (
+        <div className="fixed inset-0 z-[110] flex items-start justify-center pt-[10vh] px-4">
+          <div
+            className="mp-backdrop-enter absolute inset-0 bg-black/55 backdrop-blur-[2px]"
+            onClick={() => setSearchOpen(false)}
+          />
+          <div className="mp-panel-enter relative w-full max-w-lg rounded-2xl mp-surface border mp-border mp-shadow overflow-hidden">
+            <div className="flex items-center gap-2.5 px-4 py-3 border-b mp-border-subtle">
+              <Search className="w-4 h-4 mp-muted shrink-0" />
+              <input
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                autoFocus
+                placeholder="Jump to a page, instrument, trade, or strategy…"
+                className="flex-1 bg-transparent text-sm mp-text placeholder:mp-faint border-0 focus:ring-0 focus:shadow-none"
+              />
+              <button
+                type="button"
+                onClick={() => setSearchOpen(false)}
+                className="text-[11px] font-mono px-1.5 py-0.5 rounded mp-surface-2 mp-muted cursor-pointer"
+              >
+                ESC
+              </button>
+            </div>
+            <div className="max-h-[58vh] overflow-y-auto p-2 space-y-3">
+              {matchedPages.length > 0 && (
+                <div>
+                  <p className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] mp-faint">
+                    Pages
+                  </p>
+                  <div className="space-y-0.5">
+                    {matchedPages.slice(0, 6).map((p) => {
+                      const PIcon = p.icon;
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => {
+                            setSearchOpen(false);
+                            setSearchQuery('');
+                            navigate(p.id);
+                          }}
+                          className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs mp-text hover:mp-surface-2 cursor-pointer text-left"
+                        >
+                          <PIcon className="w-3.5 h-3.5 mp-green shrink-0" />
+                          <span>{p.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {matchedEntries.length > 0 && (
+                <div>
+                  <p className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] mp-faint">
+                    Recent Journal & Trades
+                  </p>
+                  <div className="space-y-0.5">
+                    {matchedEntries.map((e) => (
+                      <button
+                        key={e.id}
+                        type="button"
+                        onClick={() => {
+                          setSearchOpen(false);
+                          setSearchQuery('');
+                          openEntry(e.id);
+                        }}
+                        className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs mp-text hover:mp-surface-2 cursor-pointer text-left"
+                      >
+                        <span className="truncate">
+                          {e.instrument ? `${e.instrument} · ` : ''}
+                          {e.title || 'Untitled entry'}
+                        </span>
+                        <span className="font-mono text-[10px] mp-faint shrink-0">{e.date}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {matchedStrategies.length > 0 && (
+                <div>
+                  <p className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.12em] mp-faint">
+                    Strategies
+                  </p>
+                  <div className="space-y-0.5">
+                    {matchedStrategies.map((s) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => {
+                          setSearchOpen(false);
+                          setSearchQuery('');
+                          openTrades({ tab: 'all', strategy: s.name });
+                        }}
+                        className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs mp-text hover:mp-surface-2 cursor-pointer text-left"
+                      >
+                        <span className="truncate">{s.name}</span>
+                        <span className="text-[10px] mp-green shrink-0">View trades →</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {matchedPages.length === 0 && matchedEntries.length === 0 && matchedStrategies.length === 0 && (
+                <p className="py-6 text-center text-xs mp-faint">No matching records found.</p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       <FloatingStreakDog uid={user?.uid} entryDates={entryDates} />
       {showWebsiteTour && (
         <WebsiteTour

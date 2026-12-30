@@ -45,6 +45,7 @@ import {
   type StreakPetState,
 } from '../lib/streakPet';
 import { StreakPetCharacter } from './StreakPetCharacter';
+import { StreakPet3D } from './StreakPet3D';
 
 interface CalendarViewProps {
   onOpenEntry: (id: string) => void;
@@ -608,16 +609,17 @@ export function CalendarView({ onOpenEntry }: CalendarViewProps) {
                     className="cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--mp-green)] rounded-full transition-transform hover:scale-105"
                     aria-label={`Interact with ${pet.petName}`}
                   >
-                    <StreakPetCharacter
+                    <StreakPet3D
                       stage={currentStage.stage}
                       species={pet.species}
                       mood={mood}
-                      pose={pose}
-                      size={90}
+                      pose={pose === 'nap' ? 'sleep' : pose === 'walk' ? 'idle' : pose}
+                      size={108}
                       lookX={look.x}
                       lookY={look.y}
                       showCushion={walkSlot === 0}
                       reduceMotion={reduceMotion}
+                      use3D={pet.threeDEnabled}
                     />
                   </button>
                 </div>

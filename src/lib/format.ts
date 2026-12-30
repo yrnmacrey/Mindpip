@@ -147,6 +147,15 @@ export function netRealised(entry: JournalEntry): number {
   return typeof entry.realisedPnL === 'number' && Number.isFinite(entry.realisedPnL) ? entry.realisedPnL : 0;
 }
 
+export const formatCurrency = formatMoney;
+
+export function getChecklistPercent(entry: JournalEntry): number | null {
+  const items = entry.checklistSnapshot?.items;
+  if (!items || items.length === 0) return null;
+  const checked = items.filter((i) => i.checked).length;
+  return Math.round((checked / items.length) * 100);
+}
+
 export function safeTimestampMs(ts: unknown): number {
   if (!ts) return 0;
   if (typeof ts === 'number') return ts;

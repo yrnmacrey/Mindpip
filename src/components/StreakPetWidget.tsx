@@ -12,11 +12,13 @@ import {
   rerollPetSpecies,
   setPetMotionEnabled,
   setPetSpecies,
+  setPetThreeDEnabled,
   todayLocalISO,
   type PetSpecies,
   type StreakPetState,
 } from '../lib/streakPet';
 import { StreakPetCharacter } from './StreakPetCharacter';
+import { StreakPet3D } from './StreakPet3D';
 
 interface PetIllustrationProps {
   stage: number;
@@ -170,14 +172,15 @@ export function StreakPetWidget({ uid, entryDates = [], variant = 'card' }: Stre
             className="relative cursor-pointer focus:outline-none hover:scale-105 transition-transform"
             title="Tap to cheer your companion"
           >
-            <StreakPetCharacter
+            <StreakPet3D
               stage={current.stage}
               species={pet.species}
-              size={116}
-              pose={bouncing ? 'bounce' : 'idle'}
+              size={140}
+              pose={bouncing ? 'celebrate' : 'wave'}
               mood={bouncing ? 'excited' : 'happy'}
               showCushion
               reduceMotion={!pet.motionEnabled}
+              use3D={pet.threeDEnabled}
             />
           </button>
           <p className="relative font-hand text-xl mp-green leading-tight">&ldquo;{pet.lastCheer}&rdquo;</p>
@@ -262,16 +265,27 @@ export function StreakPetWidget({ uid, entryDates = [], variant = 'card' }: Stre
           )}
         </div>
 
-        {/* Spot Appearance Toggle */}
-        <label className="flex items-center justify-between px-3 py-2.5 rounded-xl mp-surface-2 text-xs cursor-pointer">
-          <span className="mp-text font-medium">Let {pet.petName} appear in different spots</span>
-          <input
-            type="checkbox"
-            checked={pet.motionEnabled}
-            onChange={(e) => setPet(setPetMotionEnabled(uid, e.target.checked))}
-            className="accent-emerald-600 w-4 h-4 cursor-pointer"
-          />
-        </label>
+        {/* Appearance & 3D Mode Toggles */}
+        <div className="space-y-2">
+          <label className="flex items-center justify-between px-3 py-2.5 rounded-xl mp-surface-2 text-xs cursor-pointer">
+            <span className="mp-text font-medium">3D animated companion mode</span>
+            <input
+              type="checkbox"
+              checked={pet.threeDEnabled}
+              onChange={(e) => setPet(setPetThreeDEnabled(uid, e.target.checked))}
+              className="accent-emerald-600 w-4 h-4 cursor-pointer"
+            />
+          </label>
+          <label className="flex items-center justify-between px-3 py-2.5 rounded-xl mp-surface-2 text-xs cursor-pointer">
+            <span className="mp-text font-medium">Let {pet.petName} appear in different spots</span>
+            <input
+              type="checkbox"
+              checked={pet.motionEnabled}
+              onChange={(e) => setPet(setPetMotionEnabled(uid, e.target.checked))}
+              className="accent-emerald-600 w-4 h-4 cursor-pointer"
+            />
+          </label>
+        </div>
 
         {/* Daily Care Habits */}
         <div className="space-y-2">
@@ -367,13 +381,14 @@ export function StreakPetWidget({ uid, entryDates = [], variant = 'card' }: Stre
           className="shrink-0 cursor-pointer hover:scale-105 transition-transform"
           title={`Tap to cheer ${pet.petName}`}
         >
-          <StreakPetCharacter
+          <StreakPet3D
             stage={current.stage}
             species={pet.species}
-            size={64}
+            size={72}
             pose={bouncing ? 'bounce' : 'idle'}
             mood={bouncing ? 'excited' : 'happy'}
             reduceMotion={!pet.motionEnabled}
+            use3D={pet.threeDEnabled}
           />
         </button>
         <div className="min-w-0 flex-1 space-y-1">

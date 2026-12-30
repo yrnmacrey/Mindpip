@@ -1,0 +1,2490 @@
+# TRADEMIND — MASTER PRODUCT REDESIGN, EXPANSION & DEVELOPMENT SPECIFICATION
+
+## PROJECT DIRECTIVE
+
+Act as an elite product development team combining:
+
+- A principal product designer.
+- A world-class fintech UI/UX designer.
+- A senior full-stack engineer.
+- A trading systems and analytics specialist.
+- A data architect.
+- An AI product engineer.
+- A 3D character and animation designer.
+- A social platform architect.
+- A QA and security engineering team.
+
+Your task is to take my existing **TradeMind** application and transform it into a premium, fully interactive trading journal, analytics, psychology and social trading platform.
+
+This is an upgrade and expansion of an existing application.
+
+**Do not discard the current project, start from scratch unnecessarily, or remove existing working functionality.**
+
+First inspect the existing codebase, current database, authentication, components, design system, routes and integrations. Establish what already works, what is partially implemented and what is only a visual prototype.
+
+Preserve existing working features and data. Upgrade the architecture where necessary without destroying existing functionality.
+
+The project must become a cohesive, working application rather than a collection of attractive static screens.
+
+---
+
+# PART 1 — THE PRODUCT VISION
+
+## 1. What TradeMind is
+
+TradeMind is a premium trading performance and psychology platform for Forex and other financial-market traders.
+
+It combines:
+
+1. A deeply organised personal trading journal.
+2. Automated trade importing and management.
+3. Professional trading analytics.
+4. Trading psychology and behavioural tracking.
+5. AI-powered performance coaching.
+6. Strategy development and backtesting.
+7. Trade replay and execution review.
+8. An interactive trading calendar.
+9. A personal 3D streak companion.
+10. Friends, communities and collaborative trading sessions.
+11. Risk management and accountability.
+12. Weekly and monthly performance reporting.
+
+The Journal is the heart of the platform.
+
+The Dashboard is the main performance command centre.
+
+The Community is an additional social feature.
+
+The overall philosophy:
+
+**THE TRADER IS THE EDGE.**
+
+TradeMind must help users understand not only how much they made or lost, but why they made particular decisions, whether they followed their process and how their behaviour develops over time.
+
+A winning trade that breaks the rules is not automatically a good trade.
+
+A losing trade that follows a well-defined plan can still represent excellent execution.
+
+Maintain this distinction throughout the application.
+
+## 2. Product positioning
+
+Use TradeZella as a functional benchmark for the depth of the trading dashboard, analytics, performance reports, trade management and trading-data workflows.
+
+However, create an original TradeMind product identity.
+
+Do not copy TradeZella's logo, proprietary artwork, exact screen layouts or visual assets. Use its product capabilities and information architecture as competitive reference points, then produce a more distinctive TradeMind interface.
+
+TradeMind should offer:
+
+- The analytical depth expected of a serious trading journal.
+- A better personal journaling experience.
+- Deeper behavioural and psychological insight.
+- More enjoyable and natural interactions.
+- Excellent data accuracy and exportability.
+- A social layer for collaboration and learning.
+- A distinctive 3D mascot experience.
+
+The product must feel premium and professional without looking cold or corporate.
+
+---
+
+# PART 2 — COMPLETE VISUAL IDENTITY AND DESIGN SYSTEM
+
+## 3. Overall aesthetic direction
+
+Completely elevate the quality and consistency of the interface.
+
+I want a refined modern fintech experience with personality.
+
+The application should look like a product that has been professionally designed and polished by a world-class software company.
+
+The style should combine:
+
+- Premium trading-terminal information density.
+- Editorial typography.
+- Beautiful data visualisations.
+- Carefully spaced content.
+- Personal notebook design.
+- Modern social-product interactions.
+- Tasteful character animation.
+
+Avoid:
+
+- Generic SaaS dashboards.
+- Repetitive equal-sized KPI cards.
+- Excessive transparency.
+- Excessive glassmorphism.
+- Random gradient backgrounds.
+- Glowing borders everywhere.
+- Unnecessary floating panels.
+- Crowded interfaces.
+- Spreadsheet-style journal pages.
+- Oversized headings that waste space.
+- Decorative elements that interfere with usability.
+- Cartoonish design outside the pet character.
+
+The goal is a visually interesting product with excellent information architecture.
+
+## 4. Colour system
+
+Create a consistent design-token system.
+
+### Dark mode
+
+Use:
+
+- Main background: approximately #101211.
+- Primary surfaces: approximately #191E1B.
+- Secondary surfaces: approximately #202622.
+- Primary text: #F4F6F4.
+- Secondary text: #9EA7A1.
+- Borders: subtle charcoal and silver.
+- Positive accent: refined green.
+- Negative accent: restrained red.
+- Neutral indicators: muted grey.
+
+### Light mode
+
+Use:
+
+- Main background: warm off-white.
+- Primary surfaces: clean white.
+- Secondary surfaces: very light grey.
+- Primary text: deep charcoal.
+- Secondary text: muted grey.
+- Borders: light neutral grey.
+- Positive accent: consistent green.
+- Negative accent: consistent red.
+
+Do not use gold as a general brand accent.
+
+Gold is an instrument users may trade, not the application's brand colour.
+
+Use the same semantic colours in both themes.
+
+## 5. Typography and components
+
+Use a refined, readable typography system.
+
+Establish:
+
+- Display typography.
+- Page headings.
+- Section headings.
+- Body text.
+- Compact data labels.
+- Numeric and financial typography.
+- Form labels.
+- Helper text.
+
+Use tabular numerals for financial values so that data aligns cleanly.
+
+Create a reusable component library for:
+
+- Buttons.
+- Inputs.
+- Search fields.
+- Dropdowns.
+- Selectors.
+- Tabs.
+- Cards.
+- Data tables.
+- Calendar cells.
+- Navigation.
+- Charts.
+- Modals.
+- Notifications.
+- Tooltips.
+- Menus.
+- Empty states.
+- Loading states.
+- Progress indicators.
+- Audio players.
+- Chart attachments.
+- 3D mascot containers.
+
+Keep component styling consistent across the entire application.
+
+## 6. Animation and interaction quality
+
+The application must feel responsive and enjoyable.
+
+Implement:
+
+- Smooth page transitions.
+- Subtle hover states.
+- Animated graph transitions.
+- Attractive tab switching.
+- Smooth dropdown opening.
+- Responsive buttons.
+- Satisfying checklist completion.
+- Interactive calendar selection.
+- Smooth accordion expansion.
+- Attractive audio-recording animations.
+- Animated 3D pets.
+- Subtle success feedback.
+- Useful empty-state animations.
+
+All animations must have a purpose.
+
+Avoid constant distracting movement.
+
+Support reduced-motion preferences.
+
+---
+
+# PART 3 — COMPLETE APPLICATION ARCHITECTURE
+
+## 7. Main navigation
+
+Create a refined application navigation system.
+
+Recommended main sidebar:
+
+1. Overview.
+2. Journal.
+3. Analytics.
+4. Calendar.
+5. Strategies.
+6. Backtesting.
+7. Trade Replay.
+8. AI Coach.
+9. Community.
+10. Risk Guardrails.
+11. Knowledge Library.
+12. Reports.
+13. Settings.
+
+The sidebar should:
+
+- Be compact.
+- Be collapsible.
+- Support icons and labels.
+- Highlight the active destination.
+- Preserve navigation state.
+- Work on desktop, tablet and mobile.
+
+Use a compact bottom-navigation experience on mobile where appropriate.
+
+The Journal must remain highly visible.
+
+Community is an additional feature, not a replacement for the existing product.
+
+Do not overload the primary navigation with every small feature. Put related tools under logical subpages.
+
+## 8. Global application header
+
+Create a refined global header containing:
+
+- Page context or breadcrumb.
+- Date-range context where relevant.
+- Global search.
+- Quick-create action.
+- Notifications.
+- Account selector where relevant.
+- Theme toggle.
+- User profile menu.
+
+The quick-create action should allow the user to begin:
+
+- A trade journal entry.
+- A daily reflection.
+- A voice note.
+- A market preparation plan.
+- A strategy note.
+- A social post.
+- A collaborative trading session.
+
+Make these actions accessible without navigating through multiple pages.
+
+---
+
+# PART 4 — THE DASHBOARD: TRADEMIND PERFORMANCE COMMAND CENTRE
+
+## 9. Dashboard design direction
+
+The dashboard is a major priority.
+
+Use TradeZella's trading-performance dashboard as the reference for analytical depth, organisation, chart presentation and filtering capabilities.
+
+I want the TradeMind dashboard to feel like a professional trading command centre.
+
+It should show users how their trading is performing at a glance and give them a way to investigate the underlying data.
+
+However, maintain TradeMind's visual identity and avoid simply copying another application's dashboard.
+
+The Dashboard must look impressive, sophisticated, useful and easy to navigate.
+
+Use a deliberate information hierarchy.
+
+Do not put every possible statistic on the screen at once.
+
+The dashboard should be customisable so that users can decide which performance modules matter most to them.
+
+## 10. Dashboard header
+
+Include:
+
+- Welcome message.
+- User's display name.
+- Current date.
+- Selected date range.
+- Trading account selector.
+- Live/Demo filter.
+- Instrument filter.
+- Strategy filter.
+- Refresh or sync status.
+- Export action.
+- Customise Dashboard action.
+
+Date ranges should include:
+
+- Today.
+- Yesterday.
+- This week.
+- Last week.
+- This month.
+- Last month.
+- Last 30 days.
+- Last 90 days.
+- Year to date.
+- Custom range.
+- All time.
+
+Allow multiple filters to work together.
+
+Persist filter preferences appropriately.
+
+## 11. Primary performance metrics
+
+Create an elegant row or carefully arranged group of financial performance indicators.
+
+Include:
+
+**Net P&L**
+
+Total realised result for the selected range.
+
+**Win Rate**
+
+Percentage of winning closed trades.
+
+**Profit Factor**
+
+Gross profits divided by the absolute value of gross losses.
+
+**Expectancy**
+
+Average expected profit or loss per trade based on historical performance.
+
+**Total Trades**
+
+Number of closed trades in the selected period.
+
+**Average Win**
+
+Average result of winning trades.
+
+**Average Loss**
+
+Average result of losing trades.
+
+**Average Risk/Reward**
+
+Average realised risk-to-reward ratio where data supports it.
+
+**Maximum Drawdown**
+
+Largest peak-to-trough drawdown in the defined equity series.
+
+**Average R-Multiple**
+
+Average result measured in units of initial trade risk.
+
+These metrics should be selectable or configurable.
+
+Use comparisons against the previous equivalent period where meaningful.
+
+Display useful contextual information such as percentage change or sample size.
+
+Never compare incomplete or incompatible data.
+
+## 12. Separate financial and psychology indicators
+
+Do not combine financial performance and psychology into a single arbitrary score.
+
+The Dashboard should clearly distinguish:
+
+**Financial performance**
+- Net P&L.
+- Win rate.
+- Profit factor.
+- Expectancy.
+- Drawdown.
+- Trade count.
+- Average win/loss.
+- R-multiple.
+
+**Execution quality**
+- Rule adherence.
+- Checklist adherence.
+- Plan adherence.
+- Risk discipline.
+- Execution consistency.
+
+**Psychological development**
+- Emotional awareness.
+- Emotional regulation.
+- Patience.
+- Impulse control.
+- Self-reflection.
+- Consistency of preparation and review.
+
+A financially profitable trader is not automatically a psychologically disciplined trader.
+
+## 13. Main performance chart
+
+Create a large, beautiful central performance chart.
+
+It should support:
+
+- Equity curve.
+- Cumulative realised P&L.
+- Daily P&L.
+- Weekly P&L.
+- Monthly P&L.
+
+Provide a clear chart-type selector.
+
+Allow users to:
+
+- Hover over data points.
+- See exact values.
+- View a date-specific summary.
+- Compare different periods.
+- Filter by account.
+- Filter by instrument.
+- Filter by strategy.
+- Zoom into date ranges.
+
+Use clean grid lines and restrained colours.
+
+Make profitable and losing periods easy to distinguish.
+
+Avoid overly decorative charts that obscure the numbers.
+
+## 14. Dashboard analytics modules
+
+Build the following modules as reusable dashboard widgets.
+
+### A. Trading calendar preview
+
+A compact calendar showing daily realised performance.
+
+Clicking a day opens the detailed Calendar view.
+
+### B. Performance by instrument
+
+Show performance by:
+
+- XAU/USD.
+- XAG/USD.
+- EUR/USD.
+- GBP/USD.
+- USD/JPY.
+- Other supported instruments.
+
+Display trade count, P&L, win rate and expectancy where appropriate.
+
+### C. Performance by strategy
+
+Compare strategies using:
+
+- Net P&L.
+- Win rate.
+- Profit factor.
+- Average R.
+- Execution quality.
+
+### D. Performance by weekday
+
+Show whether the trader performs differently on:
+
+- Monday.
+- Tuesday.
+- Wednesday.
+- Thursday.
+- Friday.
+- Saturday and Sunday where relevant.
+
+### E. Performance by time of day
+
+Allow analysis by:
+
+- Asian session.
+- London session.
+- New York session.
+- Overlapping sessions.
+- Custom user-defined time blocks.
+
+Handle timezone conversion correctly.
+
+### F. Long versus short performance
+
+Compare:
+
+- Long trades.
+- Short trades.
+
+### G. Trade duration
+
+Show performance across configurable duration ranges.
+
+### H. Winning and losing distribution
+
+Display:
+
+- Average winner.
+- Average loser.
+- Largest win.
+- Largest loss.
+- Consecutive winners.
+- Consecutive losers.
+- Result distribution.
+
+### I. Most successful trading conditions
+
+Show which instruments, strategies, times and documented conditions have produced the strongest results.
+
+Avoid claims based on insufficient sample sizes.
+
+### J. Mistake analysis
+
+Show the most frequently documented mistakes.
+
+Examples:
+
+- Early exit.
+- Late entry.
+- FOMO.
+- Revenge trading.
+- Poor risk management.
+- Rule violation.
+- Overtrading.
+- Missed confirmation.
+
+### K. Psychology-performance relationship
+
+Compare recorded emotional conditions against results and execution quality.
+
+Examples:
+
+- Performance when calm.
+- Performance when stressed.
+- Prepared versus unprepared trades.
+- Confidence versus outcome.
+- Checklist completion versus execution.
+
+Label these as correlations unless the data establishes stronger evidence.
+
+### L. MAE and MFE
+
+Support maximum adverse excursion and maximum favourable excursion where adequate price and position data exists.
+
+### M. Running P&L
+
+Show the development of profit or loss through the life of a trade where execution-level data is available.
+
+## 15. Advanced dashboard functionality
+
+Support:
+
+- Customisable widget arrangement.
+- Hide/show widgets.
+- Rearrange dashboard modules.
+- Save dashboard layouts.
+- Create named dashboard views.
+- Compare date ranges.
+- Drill down into individual trades.
+- Export selected report data.
+- Open associated journal entries.
+- View the data behind every metric.
+
+Every chart and metric must be based on real stored or imported data.
+
+Do not use fake statistics in a live user dashboard.
+
+For a new user, show an attractive onboarding state explaining what information will appear as they add trades.
+
+## 16. Dashboard visual hierarchy
+
+Use a balanced desktop layout with approximately:
+
+- A compact header and filter bar.
+- A clear financial summary region.
+- A large performance chart.
+- A calendar or recent activity component.
+- Smaller instrument, strategy and session analysis modules.
+- A separate execution/psychology section.
+- Optional AI insight panel.
+
+Use a flexible grid with clear hierarchy.
+
+Do not force every module into the initial viewport.
+
+Let users scroll naturally and customise the page.
+
+The overall visual quality should feel comparable to a premium professional trading analytics platform.
+
+---
+
+# PART 5 — AUTOMATED TRADE IMPORTING AND DATA MANAGEMENT
+
+## 17. Broker and platform integrations
+
+Automated importing is a major capability that TradeMind must develop.
+
+Prioritise Forex platforms.
+
+Target integrations include:
+
+- MetaTrader 5.
+- MetaTrader 4.
+- cTrader.
+- TradeLocker.
+- DXtrade.
+- OANDA.
+- Additional commonly used Forex brokers and prop-firm platforms.
+
+Do not claim every platform supports direct syncing.
+
+Research the actual integration method for each platform.
+
+Support a combination of:
+
+- Official APIs where available.
+- Secure broker integrations.
+- Approved third-party integrations.
+- CSV imports.
+- Other documented export formats.
+
+Never ask users to share broker passwords through ordinary application forms.
+
+Use secure authentication and least-privilege access.
+
+## 18. Trade import workflow
+
+Build a premium trade import experience.
+
+Allow users to:
+
+- Connect an account.
+- Select a platform.
+- Import historical trading data.
+- Upload CSV files.
+- Preview imported records.
+- Map unsupported symbols.
+- Review detected accounts.
+- Confirm import.
+- See import progress.
+- Review import errors.
+- Re-run failed imports.
+- View the last successful sync.
+
+## 19. Import accuracy requirements
+
+Implement:
+
+- Duplicate detection.
+- Stable external trade identifiers.
+- Partial-close handling.
+- Multiple entry handling.
+- Position aggregation.
+- Multiple exits.
+- Stop-loss and target information.
+- Pending-order handling where supported.
+- Open versus closed positions.
+- Broker timezone mapping.
+- User timezone display.
+- Symbol normalisation.
+- Decimal precision.
+- Contract-size awareness.
+- Currency conversion where necessary.
+- Import reconciliation.
+- Error logs.
+- Reversible corrections.
+
+Never silently duplicate trades.
+
+Never silently delete existing records during resynchronisation.
+
+Preserve the original source data.
+
+Allow users to inspect the imported source values.
+
+## 20. Simplified financial entry
+
+Important user-experience requirement:
+
+Do not force users to manually enter swaps, commissions or fees in journal forms.
+
+Remove separate manual swaps and fees fields from the regular journaling workflow.
+
+Where broker imports include reported net results, preserve those source values appropriately.
+
+For manual journal entries, allow the user to record the trade's result directly.
+
+Do not create extra financial administration just to complete a journal entry.
+
+---
+
+# PART 6 — THE FLAGSHIP JOURNAL
+
+## 21. Journal product direction
+
+The Journal is the most important part of TradeMind.
+
+It must feel like a premium private trading notebook rather than a conventional trade table.
+
+Use a notebook organisation inspired by Microsoft OneNote.
+
+Structure:
+
+**Notebooks → Sections → Pages**
+
+Example notebooks:
+
+- Trading Journal.
+- Psychology.
+- Strategies.
+- Learning.
+- General Notes.
+
+Example sections:
+
+- December 2026.
+- Gold Trades.
+- Forex Trades.
+- Weekly Reflections.
+- Breakout Strategy.
+- Trading Psychology.
+
+Each trade or reflection becomes a page.
+
+Support:
+
+- Create.
+- Rename.
+- Delete.
+- Reorder.
+- Favourite.
+- Search.
+- Filter.
+- Duplicate templates.
+- Recently opened pages.
+- Subpages where appropriate.
+
+## 22. Journal interface
+
+Create three main areas:
+
+1. Compact application navigation.
+2. Collapsible notebook and page browser.
+3. Large writing workspace.
+
+The selected journal page should occupy most of the available screen space.
+
+Do not permanently fill the page with analytics widgets.
+
+No permanently visible right-hand psychology dashboard.
+
+No mandatory charts.
+
+No crowded card grids.
+
+Let the user focus on writing and documenting trades.
+
+## 23. Fast trade creation
+
+Make trade capture extremely easy.
+
+Use selectors rather than forcing repeated manual typing.
+
+### Instrument selector
+
+Include Forex majors:
+
+- EUR/USD.
+- GBP/USD.
+- USD/JPY.
+- USD/CHF.
+- AUD/USD.
+- USD/CAD.
+- NZD/USD.
+
+Include crosses:
+
+- EUR/GBP.
+- EUR/JPY.
+- EUR/CHF.
+- EUR/AUD.
+- EUR/CAD.
+- EUR/NZD.
+- GBP/JPY.
+- GBP/CHF.
+- GBP/AUD.
+- GBP/CAD.
+- GBP/NZD.
+- AUD/JPY.
+- AUD/NZD.
+- AUD/CAD.
+- AUD/CHF.
+- NZD/JPY.
+- NZD/CAD.
+- NZD/CHF.
+- CAD/JPY.
+- CHF/JPY.
+
+Include:
+
+- XAU/USD — Gold.
+- XAG/USD — Silver.
+
+Provide:
+
+- Search.
+- Recent instruments.
+- Favourites.
+- Popular instruments.
+- Custom instrument creation.
+
+Allow additional instruments including indices and other markets where supported.
+
+### Account type
+
+Each entry needs:
+
+- Live.
+- Demo.
+
+Allow a default account type with per-entry override.
+
+Keep Live and Demo records clearly separate in reports.
+
+### Trade direction
+
+- Long/Buy.
+- Short/Sell.
+
+### Other trade fields
+
+- Date.
+- Time.
+- Entry price.
+- Stop-loss.
+- Take-profit.
+- Position size.
+- Risk amount or percentage.
+- Strategy.
+- Trade result.
+- Trade duration.
+- Optional notes.
+
+Keep advanced details expandable.
+
+Use recent selections and smart defaults.
+
+## 24. Before, During and After trade structure
+
+### Before the trade
+
+Capture:
+
+- Market bias.
+- Instrument.
+- Strategy.
+- Setup.
+- Reason for entry.
+- Market context.
+- Confidence.
+- Emotional state.
+- Intended entry.
+- Stop-loss.
+- Take-profit.
+- Invalidation.
+- Risk plan.
+- Screenshot.
+- Voice recording.
+
+### During the trade
+
+Capture:
+
+- Decisions.
+- Updated screenshots.
+- Emotional changes.
+- Urges.
+- Adjustments.
+- Early-exit temptations.
+- Reasons for holding.
+- Changes to original plan.
+- Voice notes.
+
+### After the trade
+
+Capture:
+
+- Result.
+- Rule adherence.
+- Checklist adherence.
+- Execution rating.
+- Emotional reaction.
+- What went well.
+- What went wrong.
+- Lessons.
+- Corrective action.
+
+Do not require every field.
+
+Provide a quick-entry path and allow users to complete the remaining reflection later.
+
+## 25. Embedded trading checklists
+
+The checklist must be inside each individual journal entry.
+
+Allow:
+
+- Custom items.
+- Reordering.
+- Required and optional items.
+- Strategy templates.
+- Instrument templates.
+- Entry and exit checklists.
+- Notes against individual items.
+- Interactive completion.
+- Historical checklist snapshots.
+
+Each trade must retain the exact checklist version used at the time.
+
+Do not change old records when a checklist template is edited.
+
+## 26. Voice journaling
+
+Allow recording directly inside the Journal.
+
+Support:
+
+- Record.
+- Pause.
+- Resume.
+- Playback.
+- Multiple recordings per entry.
+- Rename.
+- Delete.
+- Upload existing audio.
+- Duration metadata.
+- Recording timestamps.
+- Waveform display.
+- Optional transcription.
+- Searchable transcripts.
+
+Contexts:
+
+- Before Trading.
+- During Trading.
+- After Trading.
+
+Preserve the original audio.
+
+Transcription and AI analysis must remain separate from the source recording.
+
+Require permission before AI analyses audio.
+
+## 27. Decision timeline
+
+Each trade should also have a chronological event timeline.
+
+Display:
+
+- Preparation.
+- Entry.
+- Checklist state.
+- During-trade updates.
+- Screenshots.
+- Emotional changes.
+- Exit.
+- Post-trade reflection.
+- AI review.
+
+Preserve the original plan and all meaningful changes.
+
+Never overwrite the original intention with the final result.
+
+## 28. Missed trade journal
+
+Add a journal entry type for opportunities the user did not take.
+
+Record:
+
+- Instrument.
+- Setup.
+- Market bias.
+- Why the trade was not taken.
+- Whether the setup was valid.
+- Whether the decision was deliberate.
+- Whether hesitation played a role.
+- What happened afterwards.
+- What was learned.
+
+Distinguish between:
+
+- Correctly avoided invalid setups.
+- Deliberately avoided valid setups.
+- Missed setups due to hesitation.
+- Missed setups due to distraction.
+
+Do not reward users merely for increasing trade volume.
+
+---
+
+# PART 7 — TRADING CALENDAR AND 3D STREAK COMPANIONS
+
+## 29. Calendar redesign
+
+The Calendar must be beautiful, interactive and homey while retaining analytical usefulness.
+
+Include:
+
+- Monthly calendar.
+- Daily realised P&L.
+- Trade count.
+- Instruments traded.
+- Live/Demo filtering.
+- Strategy filters.
+- Journal activity indicators.
+- Missed-trade records.
+- No-trade days.
+- Daily detail panel.
+- Direct journal links.
+
+Use:
+
+- Green for profitable days.
+- Red for losing days.
+- Neutral for days without trading activity.
+- A separate indicator for journalled no-trade days.
+
+Distinguish between:
+
+- No valid setup.
+- Deliberate no-trade.
+- No trading activity.
+- Trades taken.
+
+Clicking a date should reveal:
+
+- Trades.
+- Results.
+- Journal entries.
+- Checklist adherence.
+- Psychology notes.
+- Screenshots.
+- Relevant session records.
+
+## 30. Replace the 2D streak pet with a proper 3D pet system
+
+This is a major visual feature.
+
+The existing 2D mascot must be upgraded into a beautiful 3D character.
+
+I do not want a flat image or emoji that simply moves across the screen.
+
+I want a real 3D companion with depth, shading, volume, expressive eyes and a carefully designed personality.
+
+### 3D visual style
+
+Create a premium, cute, rounded, plush-like character.
+
+The pet should have:
+
+- A soft rounded body.
+- Large expressive eyes.
+- Small paws.
+- A distinctive face.
+- Subtle fur, plush or smooth material treatment.
+- Soft lighting and shadows.
+- Expressive eyebrows or eye movements.
+- A recognisable silhouette.
+- Beautifully polished animation.
+
+Think of an adorable 3D animated companion from a high-quality modern game.
+
+Do not copy existing copyrighted characters.
+
+### Pet selection
+
+Create multiple original pet types that users can choose from.
+
+Examples:
+
+- Plush cat.
+- Little fox.
+- Round bunny.
+- Tiny bear.
+- Soft blob creature.
+- Other original cute companion designs.
+
+Every pet must have consistent 3D quality and animation standards.
+
+Users should be able to choose a companion and optionally customise approved features such as colour, accessories and name.
+
+### Actual 3D implementation
+
+Use genuine 3D models and rendering.
+
+Prefer:
+
+- Three.js.
+- React Three Fiber where the project uses React.
+- GLB/glTF models.
+- Real 3D meshes.
+- Materials.
+- Lighting.
+- Shadows.
+- Animation clips or procedural animation.
+
+If GLB assets are not supplied, create an initial procedural 3D character using well-shaped 3D geometry and materials.
+
+Do not substitute a 2D sprite, emoji, flat illustration or ordinary image and claim it is a 3D pet.
+
+Structure the application so higher-quality rigged 3D models can replace the procedural models later.
+
+### Pet animations
+
+Create animations for:
+
+- Idle breathing.
+- Blinking.
+- Looking around.
+- Walking.
+- Running.
+- Sitting.
+- Lying down.
+- Sleeping.
+- Waving.
+- Happy bounce.
+- Excited jump.
+- Curious head tilt.
+- Celebrating.
+- Gentle reaction to cursor movement.
+- Returning to its resting position.
+
+Expressions must be consistent with the pet's personality.
+
+### Movement around the website
+
+The pet should feel like a little companion living inside TradeMind.
+
+Allow it to move within carefully defined safe areas.
+
+Examples:
+
+- Walking near the bottom edge of the dashboard.
+- Sitting near the calendar.
+- Peeking beside the streak display.
+- Resting in its own small habitat.
+- Occasionally wandering through a designated empty area.
+- Returning to a safe resting position.
+
+It must never cover important buttons, form inputs, chart information or journal text.
+
+The movement should be occasional and natural, never constant or distracting.
+
+Keep it performant.
+
+### Pet reactions
+
+Happy when the user completes a meaningful journal entry.
+
+Excited when the user achieves a real consistency milestone.
+
+Curious when the user opens a new calendar period.
+
+Encouraging when the user returns after a break.
+
+Relaxed when the user records preparation or reflections.
+
+Never shame users for losing money, missing a day or taking a break.
+
+### Pet interaction
+
+Allow users to:
+
+- Click the pet to interact.
+- Give it a name.
+- Choose its appearance.
+- View its current mood.
+- See its milestone reactions.
+- Control movement and sound.
+- Disable movement.
+- Enable reduced-motion settings.
+
+Do not use manipulative notifications or force users to maintain a streak.
+
+## 31. Streak logic
+
+The streak is based on meaningful journaling activity, not profitability.
+
+A day counts when the user completes at least one meaningful reflection, journal entry or preparation activity.
+
+A trade is not required.
+
+A documented deliberate no-trade day can count.
+
+Show:
+
+- Current journaling streak.
+- Longest streak.
+- Total journaling days.
+- Monthly activity.
+- Next milestone.
+
+Suggested milestones:
+
+- 3 days.
+- 7 days.
+- 14 days.
+- 30 days.
+- 60 days.
+- 100 days.
+
+Save milestones and use subtle celebrations.
+
+Make the scoring rule visible and transparent.
+
+---
+
+# PART 8 — ADVANCED TRADING ANALYTICS
+
+## 32. Performance analytics
+
+Create a dedicated Analytics area with TradeZella-level analytical ambitions.
+
+Support:
+
+- Net P&L.
+- Gross profit where source data supports it.
+- Win rate.
+- Loss rate.
+- Profit factor.
+- Expectancy.
+- Average win.
+- Average loss.
+- Maximum drawdown.
+- Average R-multiple.
+- Largest win.
+- Largest loss.
+- Trade count.
+- Consecutive winners.
+- Consecutive losers.
+- Recovery factor.
+- Risk/reward analysis.
+- Trade duration.
+- Performance by instrument.
+- Performance by strategy.
+- Performance by day.
+- Performance by time.
+- Performance by session.
+- Long/short analysis.
+- MAE.
+- MFE.
+- Running P&L.
+- Performance by tags.
+
+Provide filters for:
+
+- Account.
+- Live/Demo.
+- Instrument.
+- Strategy.
+- Time period.
+- Direction.
+- Trading session.
+- Custom tags.
+- Trade quality.
+- Checklist completion.
+
+Allow comparison between different periods.
+
+Do not overstate statistical confidence.
+
+Display sample sizes.
+
+## 33. Psychology and execution analytics
+
+Create a separate analytics experience for behavioural development.
+
+Measure:
+
+- Emotional awareness.
+- Emotional regulation.
+- Discipline.
+- Rule adherence.
+- Patience.
+- Impulse control.
+- Self-reflection.
+- Quality of preparation.
+- Consistency of review.
+
+Proposed Growth Index:
+
+- Emotional awareness: 20%.
+- Emotional regulation: 25%.
+- Discipline and rule adherence: 25%.
+- Patience and impulse control: 15%.
+- Self-reflection and learning: 15%.
+
+Formula:
+
+Growth Index = 0.20A + 0.25R + 0.25D + 0.15P + 0.15L.
+
+Each dimension is evaluated on a 0–100 scale based on documented evidence.
+
+Display:
+
+- Current score.
+- Historical score.
+- Change from baseline.
+- Evidence coverage.
+- Confidence.
+- Missing information.
+- Relevant journal records.
+
+Never inflate scores because users create more entries.
+
+Insufficient information must display as unavailable, not zero or a fabricated score.
+
+Keep Growth Index separate from financial performance.
+
+## 34. Behavioural cross-analysis
+
+Allow users to investigate:
+
+- Which emotions are associated with rule-breaking.
+- Which conditions produce the strongest execution quality.
+- Performance after consecutive losses.
+- Preparation versus no preparation.
+- Trading outside planned hours.
+- Strategy performance by emotional state.
+- Checklist completion versus execution.
+- Trading while stressed.
+- Premature exits.
+- Overtrading patterns.
+- Impulse entries.
+- Hesitation and missed trades.
+
+Provide links to the source trades.
+
+Label correlations appropriately.
+
+---
+
+# PART 9 — AI COACH AND AI INTELLIGENCE
+
+## 35. TradeMind AI Coach
+
+Build a powerful AI assistant integrated into the entire application.
+
+It should be accessible from a dedicated page and through contextual actions.
+
+Capabilities:
+
+- Review trades.
+- Analyse trading history.
+- Search relevant journal entries.
+- Summarise a trading week.
+- Identify documented recurring mistakes.
+- Analyse psychology records.
+- Compare planned versus actual behaviour.
+- Review strategy performance.
+- Review rule adherence.
+- Suggest corrective exercises.
+- Help with market preparation.
+- Explain performance reports.
+- Answer questions about personal trading data.
+
+The AI must be grounded in actual user records.
+
+## 36. Evidence-based AI
+
+Every meaningful behavioural insight should include:
+
+- Observation.
+- Supporting evidence.
+- Number of relevant records.
+- Date range.
+- Confidence or evidence coverage.
+- Link to relevant trades or reflections.
+- Suggested corrective action.
+
+Distinguish between observation, interpretation and recommendation.
+
+Never diagnose the user.
+
+Never claim to know an emotion or motive without evidence.
+
+Do not confuse a winning trade with good execution.
+
+Do not shame a trader for a loss.
+
+## 37. AI tagging and editing safeguards
+
+AI may suggest:
+
+- Tags.
+- Journal summaries.
+- Trade classifications.
+- Strategy mappings.
+- Reflections.
+- Corrections.
+
+But it must never silently make large-scale changes to historical data.
+
+Require approval for meaningful batch edits.
+
+Maintain version history.
+
+Include undo and restore.
+
+Allow users to compare before and after.
+
+AI must not destroy original journal notes or audio.
+
+## 38. AI context and privacy
+
+Where permitted, AI should understand the page currently being viewed and the relevant user-selected historical context.
+
+Allow users to control:
+
+- Which notebooks AI can access.
+- Whether audio transcription is allowed.
+- Whether voice analysis is allowed.
+- Whether social content is included.
+- Whether AI memory is enabled.
+- Whether sensitive data may be processed.
+
+Private journal content must never be used to generate public social content without explicit approval.
+
+Do not use private data for model training without explicit informed consent.
+
+---
+
+# PART 10 — STRATEGIES, PLAYBOOKS AND BACKTESTING
+
+## 39. Strategy library
+
+Create a dedicated strategy workspace.
+
+Allow users to create strategy playbooks with:
+
+- Strategy name.
+- Description.
+- Instruments.
+- Timeframes.
+- Market conditions.
+- Entry rules.
+- Exit rules.
+- Stop-loss logic.
+- Take-profit logic.
+- Risk guidelines.
+- Required confirmations.
+- Invalid conditions.
+- Chart examples.
+- Screenshots.
+- Notes.
+
+Link actual trades to strategies.
+
+Track the performance and execution quality of each strategy.
+
+Allow strategy-specific checklist templates.
+
+## 40. Manual backtesting
+
+Build a manual historical strategy testing environment.
+
+Allow users to:
+
+- Select an instrument.
+- Select a timeframe.
+- Choose a historical period.
+- Navigate historical candles.
+- Reveal future candles step by step.
+- Mark entries.
+- Place simulated stops and targets.
+- Record risk.
+- Close simulated trades.
+- Record notes.
+- Review outcomes.
+
+Store backtesting records separately from real trade records.
+
+## 41. Automated backtesting
+
+Plan an AI-assisted strategy testing capability.
+
+Allow the user to describe a strategy in ordinary language and translate the description into a structured strategy specification.
+
+Require the user to review the translated rules before testing.
+
+Support configurable:
+
+- Instrument.
+- Timeframe.
+- Date range.
+- Trading sessions.
+- Trading days.
+- Entry conditions.
+- Exit conditions.
+- Stop-loss rules.
+- Take-profit rules.
+- Risk model.
+
+Report:
+
+- Total tests.
+- Net result.
+- Win rate.
+- Profit factor.
+- Expectancy.
+- Maximum drawdown.
+- Average R.
+- Trade distribution.
+- Individual test records.
+
+Do not pretend the system can test a strategy unless it has reliable historical price data.
+
+Be explicit about data availability, slippage assumptions, spreads and simulation limitations.
+
+Prevent overclaiming hypothetical results.
+
+## 42. Trade Replay
+
+Create a replay experience that lets the trader revisit actual trading decisions against historical chart movement.
+
+Where data is available, show:
+
+- Entry.
+- Exit.
+- Position changes.
+- Stop movement.
+- Target changes.
+- Price development.
+- Running P&L.
+- MAE/MFE.
+- Timeline events.
+- Journal notes.
+- Screenshots.
+
+Allow replay speed controls and date navigation.
+
+Connect replay to the decision timeline in the Journal.
+
+Do not create fabricated chart history.
+
+If the data needed for exact replay is unavailable, identify the limitation and support a clearly labelled partial review.
+
+---
+
+# PART 11 — DAILY ROUTINES AND PREPARATION
+
+## 43. Daily trading preparation
+
+Create a structured daily preparation experience.
+
+Include:
+
+- Market focus.
+- Instruments to watch.
+- Market bias.
+- Areas of interest.
+- Important news.
+- Trading session.
+- Planned setups.
+- Invalid conditions.
+- Confidence.
+- Emotional readiness.
+- Daily risk limits.
+
+Allow screenshots and voice preparation notes.
+
+## 44. Trading readiness check-in
+
+Before trading, ask concise questions about:
+
+- Mood.
+- Stress.
+- Sleep or energy, optionally.
+- Confidence.
+- Focus.
+- Willingness to accept a loss.
+- Emotional readiness.
+
+Do not make the check-in excessively long.
+
+Keep the experience simple and fast.
+
+## 45. Daily close-out
+
+At the end of a trading day, prompt the user to reflect on:
+
+- What happened.
+- What was planned.
+- What was executed.
+- Which rules were respected.
+- Which mistakes occurred.
+- What needs improvement.
+- What to focus on next session.
+
+## 46. Weekly preparation and review
+
+Preserve the planned recurring routines.
+
+Default timezone: Africa/Nairobi.
+
+Allow users to change timezone in Settings.
+
+**Sunday preparation reminder: 09:00 local time.**
+
+Prompt traders to:
+
+- Select instruments to monitor.
+- Explain their reasoning.
+- Record analysis.
+- Mark areas of interest.
+- Define bias.
+- Attach screenshots.
+- State awaited confirmation.
+- Define invalidation.
+- Record confidence.
+
+Preserve the original Sunday plan and allow updates without overwriting previous reasoning.
+
+**Saturday weekly evaluation: 03:00 local time.**
+
+Include:
+
+- Performance.
+- Checklist adherence.
+- Emotional patterns.
+- Execution quality.
+- Psychology progress.
+- AI Coach review.
+- Strategy results.
+- Comparison between original market analysis and actual market behaviour.
+
+Evaluate reasoning quality, not merely whether the directional prediction was correct.
+
+Implement scheduling and email only when the required backend scheduler and email integration are properly configured.
+
+---
+
+# PART 12 — RISK GUARDRAILS
+
+## 47. Personal risk management
+
+Build a Risk Guardrails area.
+
+Allow users to configure:
+
+- Maximum risk per trade.
+- Daily loss limit.
+- Weekly loss limit.
+- Maximum number of trades per day.
+- Maximum consecutive losses before a review prompt.
+- Allowed trading hours.
+- Maximum exposure where data supports it.
+- Cool-down period after a configured breach.
+
+Provide warnings and optional trading pauses.
+
+Do not execute orders or interfere with broker accounts.
+
+The tool should support self-imposed discipline and decision-making.
+
+Allow users to review guardrail breaches in their Journal.
+
+---
+
+# PART 13 — TRADEMIND COMMUNITY
+
+## 48. Community is an additional application feature
+
+Create a new navigation section called Community.
+
+Do not allow Community to replace the personal Journal or the performance dashboard.
+
+Community should have its own internal navigation:
+
+- Home Feed.
+- Explore.
+- Friends.
+- Messages.
+- Trading Sessions.
+- Communities.
+
+## 49. Social feed
+
+Allow traders to publish:
+
+- Market analysis.
+- Chart breakdowns.
+- Trade recaps.
+- Psychology reflections.
+- Education.
+- Questions.
+- Voice notes.
+- Short videos.
+- Trading lessons.
+- Weekly summaries.
+
+Support:
+
+- Likes.
+- Comments.
+- Replies.
+- Reactions.
+- Reposts.
+- Saves.
+- Collections.
+- Following.
+
+Provide feed categories:
+
+- For You.
+- Following.
+- Friends.
+- Educational.
+- Market Discussions.
+- Latest.
+
+Allow chronological feeds.
+
+Do not reward exaggerated profit claims or unsafe trading behaviour.
+
+## 50. User profiles and unique usernames
+
+Each user must have a globally unique username.
+
+Use case-insensitive uniqueness enforced in the database.
+
+Allow:
+
+- Display name.
+- Unique username.
+- Profile photo.
+- Bio.
+- Favourite instruments.
+- Trading interests.
+- Public/private profile.
+- Published posts.
+- Followers.
+- Following.
+- Friends.
+- Saved public highlights.
+
+Following and friendship must be separate.
+
+## 51. Stories and publishing
+
+Add temporary Trade Stories.
+
+Allow text, screenshot, video and voice stories.
+
+Default expiration can be 24 hours, with saved highlights.
+
+Audience options:
+
+- Public followers.
+- Friends.
+- Close circle.
+- Private.
+
+Create a publishing tool for:
+
+- Posts.
+- Chart analysis.
+- Educational carousels.
+- Trade recaps.
+- Psychology reflections.
+- Voice notes.
+- Videos.
+- Questions.
+
+Allow users to turn selected private journal content into a social post only after an explicit content-selection and preview process.
+
+Never auto-publish journal information.
+
+## 52. Friends and messaging
+
+Allow:
+
+- Friend requests.
+- Accept/decline.
+- Remove friend.
+- Block.
+- Direct messages.
+- Image sharing.
+- Screenshot sharing.
+- Voice notes.
+- Replies.
+- Reactions.
+- Pinned messages.
+- Search.
+
+Voice notes must preserve original audio.
+
+## 53. Voice calls and collaborative trading sessions
+
+Allow friends to initiate private voice calls.
+
+Use actual real-time audio technology where configured.
+
+Include:
+
+- Incoming call.
+- Accept.
+- Decline.
+- Mute.
+- Unmute.
+- End call.
+- Connection status.
+- Call duration.
+- Reconnection.
+- Minimise call.
+
+Create private Trading Sessions.
+
+Support:
+
+- Multiple participants.
+- Real-time discussion.
+- Voice calls.
+- Voice notes.
+- Chart screenshots.
+- Annotations.
+- Shared market analysis.
+- Shared checklist.
+- Session summary.
+- Session history.
+
+## 54. Collaborative checklist
+
+Each participant must have individual acknowledgement states.
+
+Record:
+
+- Who checked an item.
+- When it was checked.
+- Whether each participant acknowledges it.
+- Comments and disagreements.
+- Pending conditions.
+
+Never treat one person's tick as automatic agreement from everyone.
+
+Completing the checklist must not execute a trade.
+
+## 55. Trade Circles
+
+Create public and private trading communities.
+
+Examples:
+
+- Gold Traders.
+- Forex Majors.
+- Trading Psychology.
+- Price Action.
+- Beginners.
+- Strategy Research.
+- Scalping.
+- Swing Trading.
+- Risk Management.
+
+Support:
+
+- Community feed.
+- Discussion.
+- Group messaging.
+- Resource libraries.
+- Pinned posts.
+- Events.
+- Moderation.
+- Group sessions.
+
+## 56. Journal and community integration
+
+Allow participants to selectively import shared session information into their private journals.
+
+Preserve private data.
+
+Each user decides what to save.
+
+Maintain original authorship and session references.
+
+---
+
+# PART 14 — THE KNOWLEDGE LIBRARY
+
+## 57. Personal and community learning
+
+Create a Knowledge Library containing:
+
+- Personal learning notes.
+- Strategy explanations.
+- Trading psychology material.
+- Saved community posts.
+- Chart examples.
+- Educational resources.
+- Personal lessons.
+- Research collections.
+
+Allow users to organise material by topic.
+
+Connect learning resources to relevant trades and strategies.
+
+Make it possible to open a strategy rule and see the trades associated with it.
+
+---
+
+# PART 15 — REPORTS AND DATA PORTABILITY
+
+## 58. Personal reports
+
+Generate attractive:
+
+- Daily reports.
+- Weekly reports.
+- Monthly reports.
+- Quarterly reviews.
+- Annual reviews.
+- Strategy reports.
+- Psychology reports.
+- Execution-quality reports.
+
+Include both financial and behavioural information, clearly separated.
+
+Allow users to export PDFs.
+
+## 59. Complete data ownership
+
+Data portability is a major product requirement.
+
+Allow users to export:
+
+- Trades.
+- Journal pages.
+- Notebook structures.
+- Checklists.
+- Screenshots.
+- Voice recordings.
+- Transcripts.
+- Strategies.
+- Reports.
+- AI analysis.
+- Session notes.
+
+Support CSV and structured exports where appropriate.
+
+Provide a comprehensive archive download.
+
+Users must be able to export their personal data without manually saving each note one by one.
+
+## 60. Version history and recovery
+
+Maintain a history of important changes.
+
+Allow users to:
+
+- Undo accidental changes.
+- Restore previous journal content.
+- Review AI modifications.
+- Recover deleted content where retention policy permits.
+- See when important records were modified.
+
+Never let an AI operation permanently rewrite important historical records without a recoverable version.
+
+---
+
+# PART 16 — SECURITY, PRIVACY AND DATA INTEGRITY
+
+## 61. Privacy by design
+
+Implement:
+
+- Secure authentication.
+- Server-side authorisation.
+- Private storage.
+- Row-level security where appropriate.
+- Encryption in transit and at rest.
+- Secure attachment access.
+- Permission-aware sharing.
+- Account deletion and data export.
+- Session expiry.
+- Audit logs.
+
+Keep personal journals private by default.
+
+Protect voice recordings.
+
+Require explicit permission for AI audio analysis.
+
+Do not use private content to generate public posts.
+
+Do not use personal data to train models without explicit informed consent.
+
+## 62. Financial data integrity
+
+Preserve original imported records.
+
+Separate raw broker data from user-edited journal annotations.
+
+Store the original source information, any corrected values and an audit history.
+
+Use clear distinctions between:
+
+- Open trades.
+- Closed trades.
+- Realised results.
+- Unrealised results.
+- Live accounts.
+- Demo accounts.
+- Manual records.
+- Imported records.
+- Real trading results.
+- Backtest results.
+
+Never mix simulated backtest results with real trading performance.
+
+Never mix Demo and Live results without clearly labelling the view.
+
+---
+
+# PART 17 — TECHNICAL ARCHITECTURE
+
+## 63. Reuse existing technology wherever possible
+
+Inspect the existing repository before changing its architecture.
+
+If the application already uses a suitable stack, preserve it.
+
+If a stack needs to be established, use a maintainable architecture such as:
+
+Frontend:
+- Next.js or existing React application.
+- TypeScript.
+- Tailwind CSS.
+- Reusable component architecture.
+- Accessible interaction patterns.
+
+Data:
+- PostgreSQL.
+- Supabase or equivalent authentication and database services.
+- Secure object storage.
+
+Realtime:
+- Realtime messaging infrastructure.
+- WebRTC or managed voice services.
+- Realtime collaboration where needed.
+
+AI:
+- OpenAI or appropriately configured model APIs.
+- Server-side AI operations.
+- Explicit data permissions.
+- Structured AI outputs.
+
+Charts:
+- Appropriate interactive charting library.
+- Financial chart components.
+- Reliable historical data source.
+
+3D pets:
+- Three.js.
+- React Three Fiber if suitable.
+- Actual 3D geometry and materials.
+- GLB/glTF assets where available.
+
+Scheduling:
+- Reliable background scheduler.
+- Configured email provider for weekly reports and reminders.
+
+## 64. Suggested data entities
+
+Build the data model to support:
+
+- Users.
+- Profiles.
+- Accounts.
+- Broker connections.
+- Imported source records.
+- Trades.
+- Executions.
+- Instruments.
+- Strategies.
+- Playbooks.
+- Checklists.
+- Checklist templates.
+- Historical checklist snapshots.
+- Journal notebooks.
+- Notebook sections.
+- Journal pages.
+- Journal versions.
+- Journal timeline events.
+- Attachments.
+- Screenshots.
+- Audio recordings.
+- Transcripts.
+- Psychology check-ins.
+- AI reviews.
+- AI suggestions.
+- Growth Index snapshots.
+- Performance reports.
+- Backtests.
+- Replay sessions.
+- Calendar records.
+- Daily plans.
+- Weekly plans.
+- Weekly reviews.
+- Risk guardrail settings.
+- Social profiles.
+- Usernames.
+- Follows.
+- Friendships.
+- Friend requests.
+- Posts.
+- Stories.
+- Comments.
+- Reactions.
+- Conversations.
+- Messages.
+- Voice calls.
+- Trading Sessions.
+- Session participants.
+- Shared analysis.
+- Shared checklists.
+- Communities.
+- Community memberships.
+- Notifications.
+- Reports.
+- User settings.
+- Pet preferences.
+- Pet milestones.
+
+Keep personal data, shared content and publicly visible content properly separated.
+
+---
+
+# PART 18 — PERFORMANCE, ACCESSIBILITY AND RESPONSIVENESS
+
+## 65. Responsive design
+
+Support:
+
+- Desktop.
+- Tablet.
+- Mobile.
+
+Desktop:
+
+- Rich dashboard.
+- Collapsible sidebar.
+- Spacious Journal editor.
+- Detailed performance analytics.
+- Multi-panel workflows where appropriate.
+
+Mobile:
+
+- Compact navigation.
+- Fast trade capture.
+- Comfortable writing.
+- Easy screenshot attachment.
+- Voice recording.
+- Interactive checklists.
+- Calendar navigation.
+- Community feed and messaging.
+
+Do not simply shrink desktop components.
+
+Design mobile screens intentionally.
+
+## 66. Performance
+
+The application must remain fast despite advanced analytics, 3D pets and social features.
+
+Requirements:
+
+- Lazy-load heavy modules.
+- Lazy-load 3D environments.
+- Limit unnecessary chart rerenders.
+- Optimise large images.
+- Compress audio appropriately without destroying source quality.
+- Use paginated feed loading.
+- Use efficient database queries.
+- Cache suitable analytics.
+- Avoid loading all historical trades at once.
+- Provide skeleton loading states.
+
+Allow users to disable the 3D pet for performance or accessibility.
+
+## 67. Accessibility
+
+Support:
+
+- Keyboard navigation.
+- Clear focus states.
+- Screen reader labels.
+- Suitable contrast.
+- Accessible forms.
+- Reduced motion.
+- Text alternatives for visual states.
+- Controls that do not rely on colour alone.
+
+---
+
+# PART 19 — IMPLEMENTATION ORDER
+
+Do not attempt to implement all modules in one uncontrolled coding pass.
+
+Build the complete product architecture, but deliver the functionality in controlled stages.
+
+## Phase 1 — Core application and design system
+
+- Audit existing project.
+- Preserve current data and working features.
+- Establish visual design system.
+- Refine navigation.
+- Build responsive layouts.
+- Implement dark/light modes.
+- Upgrade Dashboard shell.
+
+## Phase 2 — Professional dashboard and analytics
+
+- Primary financial metrics.
+- Equity curve.
+- Daily performance.
+- Instrument analysis.
+- Strategy analysis.
+- Time/session analysis.
+- Drawdown.
+- Win rate.
+- Expectancy.
+- Filters.
+- Custom widgets.
+- Drill-down.
+
+## Phase 3 — Journal excellence
+
+- Notebook hierarchy.
+- Fast entry.
+- Currency selection.
+- Live/Demo.
+- Before/During/After.
+- Embedded checklists.
+- Voice recording.
+- Screenshot attachments.
+- Decision timeline.
+- Missed trades.
+- Data persistence.
+
+## Phase 4 — Trade data integrations
+
+- CSV importing.
+- MT5/MT4.
+- cTrader.
+- TradeLocker.
+- DXtrade.
+- Sync status.
+- Validation.
+- Duplicate detection.
+- Recovery and reconciliation.
+
+## Phase 5 — Psychology and AI
+
+- Emotional check-ins.
+- Execution quality.
+- Growth Index.
+- Psychological timeline.
+- Evidence-based AI Coach.
+- AI reports.
+- Version history and undo.
+
+## Phase 6 — 3D streak pets and Calendar
+
+- Genuine 3D models.
+- Pet selection.
+- Animations.
+- Pet interactions.
+- Streak calculations.
+- Calendar integration.
+- Milestone celebrations.
+- Performance optimisation.
+
+## Phase 7 — Strategies and advanced tools
+
+- Playbooks.
+- Manual backtesting.
+- Automated backtesting architecture.
+- Trade Replay.
+- Strategy analytics.
+
+## Phase 8 — Community
+
+- Profiles.
+- Usernames.
+- Following.
+- Friends.
+- Feed.
+- Messaging.
+- Voice notes.
+- Voice calls.
+- Trading Sessions.
+- Shared checklist.
+- Communities.
+
+## Phase 9 — Reports and production readiness
+
+- Weekly reports.
+- Export.
+- Recovery.
+- Security.
+- Performance optimisation.
+- Accessibility.
+- Complete testing.
+
+---
+
+# PART 20 — STRICT ACCEPTANCE CRITERIA
+
+## 68. Dashboard
+
+The dashboard must:
+
+- Look and feel like a professional trading analytics platform.
+- Provide clear financial metrics.
+- Display a useful performance chart.
+- Support date filters.
+- Support account and instrument filters.
+- Separate Live and Demo.
+- Provide access to individual trades.
+- Include analytics by instrument, strategy, time and weekday.
+- Separate psychology and execution from profitability.
+- Avoid unnecessary overcrowding.
+- Work with real user data.
+
+## 69. Journal
+
+The journal must:
+
+- Use notebooks, sections and pages.
+- Allow fast trade creation.
+- Offer searchable instrument selection.
+- Include Live/Demo.
+- Include a custom checklist inside each entry.
+- Support Before/During/After records.
+- Support voice recordings.
+- Preserve original audio.
+- Support screenshots.
+- Keep AI feedback separate.
+- Allow missed-trade records.
+- Remain comfortable to use on mobile.
+
+## 70. 3D pet
+
+The pet must:
+
+- Be an actual rendered 3D character.
+- Have a recognisable and consistent design.
+- Have large expressive eyes.
+- Support multiple animation states.
+- Move naturally within safe areas.
+- React to real user activity.
+- Support a selection of different pet designs.
+- Never cover important application controls.
+- Respect reduced-motion settings.
+- Remain optional and performant.
+
+## 71. Analytics and AI
+
+The analytics must:
+
+- Use actual saved or imported data.
+- Show sample sizes.
+- Separate Live/Demo.
+- Separate real trades from backtests.
+- Provide traceable source records.
+- Avoid misleading correlations.
+- Support data export.
+
+The AI must:
+
+- Use relevant records.
+- Cite the underlying trades and journal pages.
+- Avoid unsupported psychological claims.
+- Request approval for material edits.
+- Maintain version history.
+- Respect user privacy.
+
+## 72. Community
+
+Community must:
+
+- Be an additional module.
+- Support unique usernames.
+- Support friends and following separately.
+- Support private messaging.
+- Support chart sharing.
+- Support voice notes.
+- Support trading sessions.
+- Support collaborative checklists.
+- Preserve journal privacy.
+- Enforce backend permissions.
+
+---
+
+# FINAL CREATIVE DIRECTION
+
+TradeMind must feel like a complete premium trading ecosystem.
+
+I want the Dashboard to provide the analytical clarity and depth of an established trading-performance product.
+
+I want the Journal to be more enjoyable, organised and natural to use than a conventional trade log.
+
+I want the psychology system to reveal patterns that ordinary financial analytics miss.
+
+I want the AI to provide meaningful, evidence-based coaching.
+
+I want the Calendar to feel warm and personal, with genuinely beautiful 3D pets that give the product character.
+
+I want Community to let traders connect, exchange knowledge and work through trading preparation together.
+
+The whole application must feel like one coherent product with one visual identity.
+
+Do not turn every screen into a collection of cards.
+
+Do not sacrifice the Journal for the Dashboard.
+
+Do not sacrifice accuracy for impressive visuals.
+
+Do not fabricate data to make empty screens look populated.
+
+Do not represent integrations as operational when they are not configured.
+
+Do not replace existing functionality when extending the application.
+
+Do not claim a feature is finished until it has been tested.
+
+**The ultimate goal is to build TradeMind into a world-class trading journal and performance platform that combines the analytical strength of TradeZella with a much richer personal, psychological and social experience.**
+
+Make it beautiful. Make it intelligent. Make it accurate. Make it enjoyable to use.
+
+**Build TradeMind as a product traders genuinely want to return to every day.**
