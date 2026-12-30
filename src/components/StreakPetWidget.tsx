@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Flame, Check, Edit3, X, Sparkles, Shuffle, ChevronDown, ChevronUp } from 'lucide-react';
 import {
   PET_SPECIES,
@@ -19,6 +19,8 @@ import {
 } from '../lib/streakPet';
 import { StreakPetCharacter } from './StreakPetCharacter';
 import { StreakPet3D } from './StreakPet3D';
+import { SPECIES_SPECS } from '../lib/pet3d/speciesCatalog';
+import type { ActingAction } from '../lib/pet3d/animationEngine';
 
 interface PetIllustrationProps {
   stage: number;
@@ -52,6 +54,10 @@ export function StreakPetWidget({ uid, entryDates = [], variant = 'card' }: Stre
   const [bouncing, setBouncing] = useState(false);
   const [editingName, setEditingName] = useState(false);
   const [nameInput, setNameInput] = useState('');
+  const [orbitYaw, setOrbitYaw] = useState(0);
+  const [stageAction, setStageAction] = useState<ActingAction>('idle');
+  const [actionSeq, setActionSeq] = useState(0);
+  const orbitDragRef = useRef<{ px: number; startYaw: number; moved: boolean } | null>(null);
 
   useEffect(() => {
     const next = loadPetState(uid);
@@ -79,6 +85,21 @@ export function StreakPetWidget({ uid, entryDates = [], variant = 'card' }: Stre
     setBouncing(true);
     window.setTimeout(() => setBouncing(false), 580);
     setPet(recordPetActivity(uid, 'pet', entryDates));
+  };
+
+  const triggerStageAction = (act: ActingAction) => {
+    if (act === 'sleep') {
+      const nextAct: ActingAction = stageAction === 'sleep' ? 'idle' : 'sleep';
+      setStageAction(nextAct);
+      setActionSeq((s) => s + 1);
+      return;
+    }
+    setStageAction(act);
+    setActionSeq((s) => s + 1);
+    if (act === 'celebrate') {
+      setBouncing(true);
+      window.setTimeout(() => setBouncing(false), 1800);
+    }
   };
 
   const handleSaveName = () => {
@@ -163,31 +184,85 @@ export function StreakPetWidget({ uid, entryDates = [], variant = 'card' }: Stre
           </button>
         </div>
 
-        {/* Interactive Companion Showcase */}
-        <div className="relative rounded-2xl mp-surface-2 p-5 flex flex-col items-center text-center gap-2.5 overflow-hidden">
-          <div aria-hidden="true" className="mp-pet-ambient pointer-events-none absolute inset-0 opacity-70" />
-          <button
-            type="button"
-            onClick={handleCheerPet}
-            className="relative cursor-pointer focus:outline-none hover:scale-105 transition-transform"
-            title="Tap to cheer your companion"
+        {/* Interactive 3D Companion Showcase Stage (drag horizontally to turn, tap to boop) */}
+        <div className="relative rounded-2xl mp-surface-2 px-4 pt-4 pb-5 flex flex-col items-center text-center gap-2.5 overflow-hidden">
+          <div aria-hidden="true" className="mp-pet-ambient pointer-events-none absolute inset-0 opacity-75" />
+          <div
+            onPointerDown={(e) => {
+              orbitDragRef.current = { px: e.clientX, startYaw: orbitYaw, moved: false };
+              (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
+            }}
+            onPointerMove={(e) => {
+              const d = orbitDragRef.current;
+              if (!d) return;
+              const dx = e.clientX - d.px;
+              if (!d.moved && Math.abs(dx) > 4) d.moved = true;
+              if (d.moved) {
+                setOrbitYaw(d.startYaw + dx * 0.014);
+              }
+            }}
+            onPointerUp={() => {
+              const d = orbitDragRef.current;
+              orbitDragRef.current = null;
+              if (d && !d.moved) {
+                triggerStageAction('boop');
+                setPet(recordPetActivity(uid, 'pet', entryDates));
+              }
+            }}
+            onPointerCancel={() => {
+              orbitDragRef.current = null;
+            }}
+            className="relative cursor-grab active:cursor-grabbing touch-none select-none focus:outline-none"
+            title="Drag horizontally to spin · Tap to boop"
           >
             <StreakPet3D
               stage={current.stage}
               species={pet.species}
-              size={140}
-              pose={bouncing ? 'celebrate' : 'wave'}
-              mood={bouncing ? 'excited' : 'happy'}
+              size={200}
+              pose={stageAction === 'sleep' ? 'sleep' : bouncing ? 'celebrate' : 'idle'}
+              mood={stageAction === 'sleep' ? 'sleepy' : stageAction === 'curious' ? 'curious' : bouncing ? 'excited' : 'happy'}
+              orbitYaw={orbitYaw}
+              actionSeq={actionSeq}
+              actionName={stageAction}
               showCushion
               reduceMotion={!pet.motionEnabled}
               use3D={pet.threeDEnabled}
             />
-          </button>
+          </div>
+
+          {/* Unified minimal action strip right below character */}
+          <div className="relative flex flex-wrap items-center justify-center gap-1.5 pt-0.5">
+            {([
+              { id: 'wave', label: 'Wave' },
+              { id: 'jump', label: 'Jump' },
+              { id: 'spin', label: 'Spin' },
+              { id: 'celebrate', label: 'Cheer' },
+              { id: 'curious', label: 'Curious' },
+              { id: 'sleep', label: 'Nap' },
+            ] as const).map((act) => (
+              <button
+                key={act.id}
+                type="button"
+                onClick={() => triggerStageAction(act.id)}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer ${
+                  stageAction === act.id && act.id === 'sleep'
+                    ? 'mp-green-border mp-green-bg'
+                    : 'mp-border-subtle mp-surface hover:mp-green'
+                }`}
+              >
+                {act.label}
+              </button>
+            ))}
+          </div>
+
+          <p className="relative text-[10px] font-mono mp-faint">
+            Drag to turn · Tap to boop · {SPECIES_SPECS[pet.species]?.traitLabel || speciesInfo.vibe}
+          </p>
           <p className="relative font-hand text-xl mp-green leading-tight">&ldquo;{pet.lastCheer}&rdquo;</p>
           <p className="relative text-xs mp-muted">
             Stage {current.stage}: <span className="font-medium mp-text">{current.name}</span> · {current.tagline}
           </p>
-          <div className="relative flex items-center gap-4 text-xs font-mono pt-1 tabular-nums">
+          <div className="relative flex items-center gap-4 text-xs font-mono pt-0.5 tabular-nums">
             <span className="inline-flex items-center gap-1 mp-green font-semibold">
               <Flame className="w-3.5 h-3.5" />
               {streak}d streak

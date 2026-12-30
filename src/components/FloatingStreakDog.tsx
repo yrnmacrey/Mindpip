@@ -10,7 +10,8 @@ import {
   type StreakPetState,
 } from '../lib/streakPet';
 import { StreakPetCharacter } from './StreakPetCharacter';
-import { StreakPet3D } from './StreakPet3D';
+import { StreakPet3D, type Pet3DPose } from './StreakPet3D';
+import type { ActingAction } from '../lib/pet3d/animationEngine';
 
 interface FloatingStreakDogProps {
   uid?: string | null;
@@ -55,14 +56,17 @@ export function FloatingStreakDog({ uid, entryDates = [] }: FloatingStreakDogPro
   const [hidden, setHidden] = useState(false);
   const [hovered, setHovered] = useState(false);
   const [mood, setMood] = useState<PetMood>('happy');
-  const [pose, setPose] = useState<'idle' | 'bounce' | 'celebrate' | 'wave'>('wave');
+  const [pose, setPose] = useState<Pet3DPose>('wave');
+  const [actionSeq, setActionSeq] = useState(0);
+  const [actionName, setActionName] = useState<ActingAction>('wave');
+  const [dragVelX, setDragVelX] = useState(0);
   const [bubble, setBubble] = useState<string | null>(null);
   const [heartKey, setHeartKey] = useState(0);
   const [showHeart, setShowHeart] = useState(false);
   const [look, setLook] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
 
   const spotIdxRef = useRef(0);
-  const dragStartRef = useRef<{ px: number; py: number; ox: number; oy: number; moved: boolean } | null>(null);
+  const dragStartRef = useRef<{ px: number; py: number; ox: number; oy: number; lastX: number; lastT: number; moved: boolean } | null>(null);
   const pauseUntilRef = useRef(0);
   const bubbleTimerRef = useRef<number | null>(null);
   const relocTimerRef = useRef<number | null>(null);
@@ -82,9 +86,12 @@ export function FloatingStreakDog({ uid, entryDates = [] }: FloatingStreakDogPro
   }, []);
 
   const triggerJoy = useCallback(
-    (celebration = false, message?: string) => {
+    (celebration = false, message?: string, action?: ActingAction) => {
+      const nextAct: ActingAction = action || (celebration ? 'celebrate' : 'boop');
       setMood(celebration ? 'celebrating' : 'excited');
-      setPose(celebration ? 'celebrate' : 'bounce');
+      setPose(celebration ? 'celebrate' : nextAct === 'boop' ? 'boop' : 'bounce');
+      setActionName(nextAct);
+      setActionSeq((s) => s + 1);
       setHeartKey((k) => k + 1);
       setShowHeart(true);
       if (message) flashBubble(message, celebration ? 4600 : 3400);
@@ -219,6 +226,8 @@ export function FloatingStreakDog({ uid, entryDates = [] }: FloatingStreakDogPro
       py: e.clientY,
       ox: spot.x,
       oy: spot.y,
+      lastX: e.clientX,
+      lastT: performance.now(),
       moved: false,
     };
     setDragging(true);
@@ -229,6 +238,12 @@ export function FloatingStreakDog({ uid, entryDates = [] }: FloatingStreakDogPro
     if (!start) return;
     const dx = e.clientX - start.px;
     const dy = e.clientY - start.py;
+    const now = performance.now();
+    const dt = Math.max(8, now - start.lastT);
+    const vx = ((e.clientX - start.lastX) / dt) * 16;
+    start.lastX = e.clientX;
+    start.lastT = now;
+
     if (!start.moved && Math.hypot(dx, dy) > 6) {
       start.moved = true;
     }
@@ -237,6 +252,7 @@ export function FloatingStreakDog({ uid, entryDates = [] }: FloatingStreakDogPro
       const vh = window.innerHeight;
       const nx = Math.min(Math.max(8, start.ox + dx), Math.max(8, vw - PET_SIZE - 8));
       const ny = Math.min(Math.max(52, start.oy + dy), Math.max(52, vh - PET_SIZE - 8));
+      setDragVelX(Math.max(-18, Math.min(18, vx)));
       setSpot({ x: nx, y: ny, facingLeft: nx > vw * 0.5 });
     }
   };
@@ -245,13 +261,17 @@ export function FloatingStreakDog({ uid, entryDates = [] }: FloatingStreakDogPro
     const start = dragStartRef.current;
     dragStartRef.current = null;
     setDragging(false);
+    setDragVelX(0);
     if (!start) return;
     if (start.moved) {
       pauseUntilRef.current = Date.now() + 26000;
+      // Play cute landing bounce settle when dropped!
+      setActionName('jump');
+      setActionSeq((s) => s + 1);
     } else {
       const next = recordPetActivity(uid, 'pet', entryDates);
       setPet(next);
-      triggerJoy(false, next.lastCheer);
+      triggerJoy(false, next.lastCheer, Math.random() < 0.35 ? 'spin' : 'boop');
     }
   };
 
@@ -395,8 +415,11 @@ export function FloatingStreakDog({ uid, entryDates = [] }: FloatingStreakDogPro
                 size={PET_SIZE}
                 pose={pose}
                 mood={mood}
-                lookX={pet.threeDEnabled ? (spot.facingLeft ? -0.45 : 0.45) + look.x * 0.45 : look.x}
+                lookX={pet.threeDEnabled ? (spot.facingLeft ? -0.38 : 0.38) + look.x * 0.45 : look.x}
                 lookY={look.y}
+                dragVelocityX={dragVelX}
+                actionSeq={actionSeq}
+                actionName={actionName}
                 reduceMotion={!motionAllowed}
                 use3D={pet.threeDEnabled}
               />
