@@ -152,52 +152,69 @@ function makeCurvedTailTube(
   return geo;
 }
 
+function makeCurvedEyeCap(radius: number, thetaMax = 1.05, segments = 28): THREE.BufferGeometry {
+  // Spherical front dome cap with distortion-free planar radial UVs pointing along +Z
+  const geo = new THREE.SphereGeometry(radius, segments, 18, 0, Math.PI * 2, 0, thetaMax);
+  geo.rotateX(Math.PI / 2);
+  const pos = geo.attributes.position;
+  const uv = geo.attributes.uv;
+  const maxR = Math.max(0.0001, radius * Math.sin(thetaMax));
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    uv.setXY(i, x / maxR * 0.5 + 0.5, y / maxR * 0.5 + 0.5);
+  }
+  uv.needsUpdate = true;
+  geo.computeVertexNormals();
+  return geo;
+}
+
 function makePlushMaterial(
   color: number,
   roughness: number,
   sheen: number,
   bumpMap: THREE.Texture,
-  bumpScale = 0.012
+  bumpScale = 0.0085
 ): THREE.MeshPhysicalMaterial {
   return new THREE.MeshPhysicalMaterial({
     color,
-    roughness,
+    roughness: Math.max(0.8, roughness),
     metalness: 0.0,
-    sheen,
-    sheenRoughness: 0.65,
-    sheenColor: new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.52),
+    sheen: Math.min(0.36, sheen * 0.48),
+    sheenRoughness: 0.82,
+    sheenColor: new THREE.Color(color).lerp(new THREE.Color(0xf7efe4), 0.18),
     bumpMap,
     bumpScale,
   });
 }
 
-function makeSmoothSkinMaterial(color: number, roughness = 0.34): THREE.MeshPhysicalMaterial {
+function makeSmoothSkinMaterial(color: number, roughness = 0.58): THREE.MeshPhysicalMaterial {
   return new THREE.MeshPhysicalMaterial({
     color,
-    roughness,
+    roughness: Math.max(0.56, roughness),
     metalness: 0.0,
-    clearcoat: 0.35,
-    clearcoatRoughness: 0.28,
+    clearcoat: 0.12,
+    clearcoatRoughness: 0.55,
   });
 }
 
 function makeGlossNoseMaterial(color: number): THREE.MeshPhysicalMaterial {
   return new THREE.MeshPhysicalMaterial({
     color,
-    roughness: 0.14,
-    metalness: 0.05,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.08,
+    roughness: 0.24,
+    metalness: 0.02,
+    clearcoat: 0.6,
+    clearcoatRoughness: 0.18,
   });
 }
 
 function makeGoldMaterial(): THREE.MeshPhysicalMaterial {
   return new THREE.MeshPhysicalMaterial({
-    color: 0xe9b949,
-    roughness: 0.2,
-    metalness: 0.92,
-    clearcoat: 0.4,
-    clearcoatRoughness: 0.15,
+    color: 0xd4a948,
+    roughness: 0.28,
+    metalness: 0.86,
+    clearcoat: 0.22,
+    clearcoatRoughness: 0.24,
   });
 }
 
@@ -238,19 +255,19 @@ export function buildArticulatedPetRig(
   const isSleek = p.sheen < 0.35;
   const furMat = isSleek
     ? makeSmoothSkinMaterial(p.body, p.bodyRoughness)
-    : makePlushMaterial(p.body, p.bodyRoughness, p.sheen, plushBump, 0.014);
+    : makePlushMaterial(p.body, p.bodyRoughness, p.sheen, plushBump, 0.009);
   const secondaryMat = isSleek
-    ? makeSmoothSkinMaterial(p.bodySecondary ?? p.body, Math.min(0.95, p.bodyRoughness + 0.05))
-    : makePlushMaterial(p.bodySecondary ?? p.body, Math.min(0.95, p.bodyRoughness + 0.04), p.sheen * 0.85, plushBump, 0.012);
+    ? makeSmoothSkinMaterial(p.bodySecondary ?? p.body, Math.min(0.95, p.bodyRoughness + 0.06))
+    : makePlushMaterial(p.bodySecondary ?? p.body, Math.min(0.95, p.bodyRoughness + 0.04), p.sheen * 0.85, plushBump, 0.0085);
   const bellyMat = isSleek
-    ? makeSmoothSkinMaterial(p.belly, Math.min(0.95, p.bodyRoughness + 0.14))
-    : makePlushMaterial(p.belly, 0.94, Math.max(0.4, p.sheen), plushBump, 0.01);
-  const accentMat = makePlushMaterial(p.accent, Math.max(0.55, p.bodyRoughness - 0.06), p.sheen * 0.7, plushBump, 0.01);
-  const innerEarMat = makePlushMaterial(p.innerEar, 0.9, 0.6, plushBump, 0.008);
+    ? makeSmoothSkinMaterial(p.belly, Math.min(0.96, p.bodyRoughness + 0.14))
+    : makePlushMaterial(p.belly, 0.95, Math.max(0.28, p.sheen * 0.75), plushBump, 0.0075);
+  const accentMat = makePlushMaterial(p.accent, Math.max(0.76, p.bodyRoughness - 0.02), p.sheen * 0.65, plushBump, 0.008);
+  const innerEarMat = makePlushMaterial(p.innerEar, 0.92, 0.4, plushBump, 0.006);
   const eyelidMat = isSleek
     ? makeSmoothSkinMaterial(p.eyelid ?? p.body, p.bodyRoughness + 0.05)
-    : makePlushMaterial(p.eyelid ?? p.body, p.bodyRoughness, p.sheen * 0.8, plushBump, 0.008);
-  const browMat = makePlushMaterial(p.brow ?? p.accent, 0.82, 0.55, plushBump, 0.008);
+    : makePlushMaterial(p.eyelid ?? p.body, p.bodyRoughness, p.sheen * 0.72, plushBump, 0.006);
+  const browMat = makePlushMaterial(p.brow ?? p.accent, 0.88, 0.4, plushBump, 0.006);
   const noseMat = makeGlossNoseMaterial(p.nose);
   const goldMat = makeGoldMaterial();
 
@@ -396,10 +413,10 @@ export function buildArticulatedPetRig(
     });
     const membraneMat = new THREE.MeshPhysicalMaterial({
       color: p.accent,
-      roughness: 0.42,
-      sheen: 0.35,
+      roughness: 0.62,
+      sheen: 0.2,
       emissive: new THREE.Color(p.accent),
-      emissiveIntensity: 0.08,
+      emissiveIntensity: 0.02,
     });
     leftWing = new THREE.Group();
     leftWing.position.set(-0.26, 0.72, -0.34);
@@ -732,31 +749,48 @@ export function buildArticulatedPetRig(
     addMesh(noseGroup, new THREE.SphereGeometry(0.026, 10, 8), noseMat, 0.07, -0.01, 0.52, false);
     headGroup.add(noseGroup);
   } else if (spec.snoutStyle !== 'none') {
-    const muz = addMesh(headGroup, new THREE.SphereGeometry(0.25, 24, 18), bellyMat, 0, -0.11, 0.42, false);
-    muz.scale.set(spec.snoutStyle === 'cat' ? 1.1 : 1.18, spec.snoutStyle === 'cat' ? 0.72 : 0.8, 0.76);
-    addMesh(noseGroup, new THREE.SphereGeometry(0.068, 16, 12), noseMat, 0, -0.05, 0.59, false).scale.set(
-      spec.snoutStyle === 'cat' ? 1.18 : 1.3,
-      0.84,
-      0.82
+    const muz = addMesh(headGroup, new THREE.SphereGeometry(0.195, 24, 18), bellyMat, 0, -0.185, 0.42, false);
+    muz.scale.set(spec.snoutStyle === 'cat' ? 1.04 : 1.08, spec.snoutStyle === 'cat' ? 0.58 : 0.64, 0.68);
+    addMesh(noseGroup, new THREE.SphereGeometry(0.048, 16, 12), noseMat, 0, -0.132, 0.566, false).scale.set(
+      spec.snoutStyle === 'cat' ? 1.15 : 1.18,
+      0.78,
+      0.76
     );
     headGroup.add(noseGroup);
   } else {
     noseGroup = null;
   }
 
-  // Expressive sculpted smile arc (animates width & openness for happy chirps!)
+  // Sweet, tiny shy mouth seated flush below the delicate button nose
   if (!spec.isBird && spec.snoutStyle !== 'elephant_trunk' && spec.snoutStyle !== 'dolphin') {
-    const mouthZ = spec.snoutStyle === 'capybara' ? 0.67 : spec.snoutStyle === 'frog' ? 0.49 : spec.snoutStyle === 'none' ? 0.47 : 0.57;
-    const mouthY = spec.snoutStyle === 'capybara' ? -0.16 : spec.snoutStyle === 'frog' ? -0.11 : -0.16;
+    const isSoftSmile = spec.snoutStyle === 'capybara' || spec.snoutStyle === 'frog' || spec.snoutStyle === 'none';
+    const mouthZ =
+      spec.snoutStyle === 'capybara'
+        ? 0.675
+        : spec.snoutStyle === 'frog'
+          ? 0.465
+          : spec.snoutStyle === 'none'
+            ? 0.445
+            : 0.535;
+    const mouthY =
+      spec.snoutStyle === 'capybara' ? -0.175 : spec.snoutStyle === 'frog' ? -0.135 : spec.snoutStyle === 'none' ? -0.18 : -0.192;
     mouthGroup.position.set(0, mouthY, mouthZ);
-    const curve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(-0.095, 0.022, -0.02),
-      new THREE.Vector3(0, -0.028, 0.012),
-      new THREE.Vector3(0.095, 0.022, -0.02),
-    ]);
+    const curve = isSoftSmile
+      ? new THREE.CatmullRomCurve3([
+          new THREE.Vector3(-0.062, 0.012, -0.014),
+          new THREE.Vector3(0, -0.016, 0.008),
+          new THREE.Vector3(0.062, 0.012, -0.014),
+        ])
+      : new THREE.CatmullRomCurve3([
+          new THREE.Vector3(-0.056, 0.004, -0.014),
+          new THREE.Vector3(-0.03, -0.015, 0.004),
+          new THREE.Vector3(0, 0.007, 0.012),
+          new THREE.Vector3(0.03, -0.015, 0.004),
+          new THREE.Vector3(0.056, 0.004, -0.014),
+        ]);
     mouthArc = new THREE.Mesh(
-      new THREE.TubeGeometry(curve, 14, 0.014, 8, false),
-      new THREE.MeshBasicMaterial({ color: 0x2c1b18 })
+      new THREE.TubeGeometry(curve, 20, 0.011, 8, false),
+      new THREE.MeshBasicMaterial({ color: 0x3b2620 })
     );
     mouthGroup.add(mouthArc);
     headGroup.add(mouthGroup);
@@ -844,10 +878,10 @@ export function buildArticulatedPetRig(
     rightEar = new THREE.Group();
     const gillMat = new THREE.MeshPhysicalMaterial({
       color: p.accent,
-      roughness: 0.45,
-      sheen: 0.5,
+      roughness: 0.64,
+      sheen: 0.3,
       emissive: new THREE.Color(p.accent),
-      emissiveIntensity: 0.14,
+      emissiveIntensity: 0.03,
     });
     for (let i = -1; i <= 1; i++) {
       for (const side of [-1, 1] as const) {
@@ -917,11 +951,11 @@ export function buildArticulatedPetRig(
     headGroup.add(leftEar);
   }
 
-  // Expressive Feature-Animation Eyes (textured radial iris, dilatable pupil, clearcoated cornea, rotating upper+lower eyelids!)
+  // Smooth curved oversized Puss-in-Boots eyeball rig (radial-UV full-iris dome — ZERO floating flat discs or white ring!)
   const makeEye = (side: -1 | 1): EyeRig => {
     const r = spec.eyeStyle.radius;
     if (spec.hasFrogTurrets) {
-      addMesh(headGroup, new THREE.SphereGeometry(r * 1.38, 22, 16), furMat, side * spec.eyeStyle.spacing, spec.eyeStyle.yOffset, spec.eyeStyle.zOffset - 0.12);
+      addMesh(headGroup, new THREE.SphereGeometry(r * 1.24, 22, 16), furMat, side * spec.eyeStyle.spacing, spec.eyeStyle.yOffset, spec.eyeStyle.zOffset - 0.11);
     }
 
     const g = new THREE.Group();
@@ -931,94 +965,84 @@ export function buildArticulatedPetRig(
     g.position.set(bx, by, bz);
     g.rotation.z = -side * spec.eyeStyle.tiltZ;
 
-    // Warm slightly recessed white sclera sphere
-    const scleraMat = new THREE.MeshPhysicalMaterial({
-      color: 0xfbfbfc,
-      roughness: 0.12,
+    // Iconic oversized round pleading kitten eye orbs
+    const eyeScaleX = 1.07;
+    const eyeScaleY = 1.11;
+    const eyeScaleZ = 0.58;
+
+    // Deep velvety obsidian backing sphere (guarantees ZERO creepy white ring from any angle!)
+    const scleraMat = new THREE.MeshStandardMaterial({
+      color: 0x150e11,
+      roughness: 0.2,
       metalness: 0,
-      clearcoat: 0.85,
-      clearcoatRoughness: 0.06,
     });
-    const sclera = addMesh(g, new THREE.SphereGeometry(r, 24, 18), scleraMat, 0, 0, 0, false);
-    sclera.scale.set(0.96, 1.08, 0.62);
+    const sclera = addMesh(g, new THREE.SphereGeometry(r, 28, 22), scleraMat, 0, 0, 0, false);
+    sclera.scale.set(eyeScaleX, eyeScaleY, eyeScaleZ);
 
-    // Movable iris + pupil + specular catchlight rig (for natural Pixar gaze saccades!)
+    // Rotational eye pivot centered at (0, 0, 0) so the giant liquid orb rolls smoothly inside its socket!
     const pupilGroup = new THREE.Group();
-    pupilGroup.position.set(0, 0, r * 0.44);
-
-    const irisGeo = new THREE.CircleGeometry(r * 0.72, 28);
-    const irisMat = new THREE.MeshBasicMaterial({ map: irisTex });
-    const irisMesh = new THREE.Mesh(irisGeo, irisMat);
-    irisMesh.position.z = 0.015;
-    irisMesh.scale.set(0.96, 1.08, 1);
+    const eyeDomeGeo = makeCurvedEyeCap(r * 1.012, 1.24, 34);
+    const irisMat = new THREE.MeshBasicMaterial({
+      map: irisTex,
+    });
+    const irisMesh = new THREE.Mesh(eyeDomeGeo, irisMat);
+    irisMesh.scale.set(eyeScaleX, eyeScaleY, eyeScaleZ);
     pupilGroup.add(irisMesh);
 
-    // Dilatable velvety black pupil
+    // Invisible anchor kept for EyeRig compatibility
     const pupilMesh = new THREE.Mesh(
-      new THREE.CircleGeometry(r * 0.40, 24),
-      new THREE.MeshBasicMaterial({ color: 0x0b0d12 })
+      new THREE.BoxGeometry(0.001, 0.001, 0.001),
+      new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
     );
-    pupilMesh.position.z = 0.022;
-    pupilMesh.scale.set(0.96, 1.06, 1);
     pupilGroup.add(pupilMesh);
-
-    // Primary & secondary studio softbox catchlights (give instant life!)
-    const c1 = new THREE.Mesh(new THREE.CircleGeometry(r * 0.22, 16), new THREE.MeshBasicMaterial({ color: 0xffffff }));
-    c1.position.set(r * 0.26, r * 0.29, 0.032);
-    pupilGroup.add(c1);
-
-    const c2 = new THREE.Mesh(new THREE.CircleGeometry(r * 0.095, 12), new THREE.MeshBasicMaterial({ color: 0xfff8e6 }));
-    c2.position.set(-r * 0.21, -r * 0.26, 0.032);
-    pupilGroup.add(c2);
-
     g.add(pupilGroup);
 
-    // Clearcoat cornea dome lens for authentic wet specular glints
+    // Glossy watery glass cornea dome for authentic wet puppy/kitten-eye shimmer
     const cornea = new THREE.Mesh(
-      new THREE.SphereGeometry(r * 1.01, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.48),
+      new THREE.SphereGeometry(r * 1.024, 24, 18, 0, Math.PI * 2, 0, Math.PI * 0.48),
       new THREE.MeshPhysicalMaterial({
         color: 0xffffff,
         transparent: true,
-        opacity: 0.16,
-        roughness: 0.04,
+        opacity: 0.14,
+        roughness: 0.03,
         metalness: 0,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.03,
+        clearcoat: 0.92,
+        clearcoatRoughness: 0.04,
         depthWrite: false,
       })
     );
     cornea.rotation.x = Math.PI / 2;
-    cornea.scale.set(0.96, 0.62, 1.08);
+    cornea.scale.set(eyeScaleX, eyeScaleZ, eyeScaleY);
     g.add(cornea);
 
-    // Rotating upper eyelid dome shell (rotates from -Math.PI/2 open to 0 closed!)
+    // Rotating upper eyelid dome shell (wide-open pleading lash frame!)
     const upperLid = new THREE.Group();
     const uShell = new THREE.Mesh(
       new THREE.SphereGeometry(r * 1.06, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.54),
       eyelidMat
     );
-    uShell.scale.set(1.01, 1.12, 0.68);
+    uShell.scale.set(eyeScaleX * 1.03, eyeScaleY * 1.03, eyeScaleZ * 1.08);
     upperLid.add(uShell);
-    // Tiny subtle dark lash rim along upper lid edge
+    // Soft plush cocoa upper lash arc
     const lashRim = new THREE.Mesh(
-      new THREE.TorusGeometry(r * 1.05, r * 0.06, 8, 22, Math.PI),
-      new THREE.MeshBasicMaterial({ color: 0x221714 })
+      new THREE.TorusGeometry(r * 1.045, r * 0.036, 8, 24, Math.PI),
+      new THREE.MeshBasicMaterial({ color: 0x241715 })
     );
     lashRim.rotation.x = Math.PI / 2;
-    lashRim.scale.set(1.0, 0.68, 1.0);
+    lashRim.scale.set(eyeScaleX * 1.01, eyeScaleZ * 1.07, 1.0);
     upperLid.add(lashRim);
-    upperLid.rotation.x = -Math.PI * 0.48; // open resting angle
+    upperLid.rotation.x = -Math.PI * 0.44;
     g.add(upperLid);
 
-    // Rotating lower eyelid shell (pushes upward for Duchenne happy squints!)
+    // Rotating lower eyelid shell (cozy smiling squints)
     const lowerLid = new THREE.Group();
     const lShell = new THREE.Mesh(
       new THREE.SphereGeometry(r * 1.055, 22, 14, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5),
       eyelidMat
     );
-    lShell.scale.set(1.01, 1.12, 0.68);
+    lShell.scale.set(eyeScaleX * 1.03, eyeScaleY * 1.03, eyeScaleZ * 1.07);
     lowerLid.add(lShell);
-    lowerLid.rotation.x = Math.PI * 0.52; // tucked cleanly below eye
+    lowerLid.rotation.x = Math.PI * 0.52;
     g.add(lowerLid);
 
     headGroup.add(g);
@@ -1027,34 +1051,40 @@ export function buildArticulatedPetRig(
   const eyeLeft = makeEye(-1);
   const eyeRight = makeEye(1);
 
-  // Expressive floating eyebrows
+  // Soft tiny pleading forehead eyebrows gently tilted up at the center (Puss-in-Boots arch!)
+  const showVisibleBrows = !spec.isBird && !spec.hasFrogTurrets && species !== 'axolotl' && species !== 'capybara' && species !== 'dolphin';
   const makeBrow = (side: -1 | 1): THREE.Group => {
     const bg = new THREE.Group();
-    bg.position.set(side * (spec.eyeStyle.spacing + 0.01), spec.eyeStyle.yOffset + spec.eyeStyle.radius + 0.075, spec.eyeStyle.zOffset + 0.02);
-    const brow = addMesh(bg, new THREE.CapsuleGeometry(0.026, 0.088, 6, 10), browMat, 0, 0, 0, false);
-    brow.rotation.z = Math.PI / 2 + side * -0.14;
-    brow.scale.set(1, 1, 0.55);
+    bg.position.set(
+      side * spec.eyeStyle.spacing * 0.96,
+      spec.eyeStyle.yOffset + spec.eyeStyle.radius * 1.11 + 0.042,
+      Math.min(0.415, spec.eyeStyle.zOffset - 0.02)
+    );
+    bg.visible = showVisibleBrows;
+    const brow = addMesh(bg, new THREE.CapsuleGeometry(0.015, 0.052, 6, 10), browMat, 0, 0, 0, false);
+    brow.rotation.z = Math.PI / 2 + side * -0.16;
+    brow.scale.set(1, 1, 0.45);
     headGroup.add(bg);
     return bg;
   };
   const leftBrow = makeBrow(-1);
   const rightBrow = makeBrow(1);
 
-  // Soft airbrushed rosy cheek blush decals (opacity flares on petting/celebration!)
-  const blushGeo = new THREE.PlaneGeometry(0.24, 0.16);
-  const cheekLeftMat = new THREE.MeshBasicMaterial({ map: blushTex, transparent: true, depthWrite: false, opacity: 0.72 });
-  const cheekRightMat = new THREE.MeshBasicMaterial({ map: blushTex, transparent: true, depthWrite: false, opacity: 0.72 });
+  // Soft rosy cheek blushes glowing sweetly below the giant orbs
+  const blushGeo = new THREE.PlaneGeometry(0.21, 0.13);
+  const cheekLeftMat = new THREE.MeshBasicMaterial({ map: blushTex, transparent: true, depthWrite: false, opacity: 0.5 });
+  const cheekRightMat = new THREE.MeshBasicMaterial({ map: blushTex, transparent: true, depthWrite: false, opacity: 0.5 });
   const cl = new THREE.Mesh(blushGeo, cheekLeftMat);
-  cl.position.set(-0.36, -0.07, 0.44);
+  cl.position.set(-0.39, -0.135, 0.42);
   cl.rotation.y = -0.52;
   const cr = new THREE.Mesh(blushGeo, cheekRightMat);
-  cr.position.set(0.36, -0.07, 0.44);
+  cr.position.set(0.39, -0.135, 0.42);
   cr.rotation.y = 0.52;
   headGroup.add(cl, cr);
 
-  // Stage 2+: handcrafted stitched emerald leather collar & gleaming gold TradeMind medallion
+  // Stage 2+: handcrafted stitched sage-emerald leather collar & warm gold TradeMind medallion
   if (stage >= 2) {
-    const collarMat = new THREE.MeshPhysicalMaterial({ color: 0x1e6e48, roughness: 0.42, metalness: 0.06, sheen: 0.35 });
+    const collarMat = new THREE.MeshPhysicalMaterial({ color: 0x266348, roughness: 0.58, metalness: 0.04, sheen: 0.22 });
     const collar = addMesh(chestGroup, new THREE.TorusGeometry(0.38, 0.048, 14, 36), collarMat, 0, 0.84 * spec.bodyShape.height, 0.02);
     collar.rotation.x = Math.PI / 2;
 
@@ -1063,7 +1093,7 @@ export function buildArticulatedPetRig(
     const gem = addMesh(
       chestGroup,
       new THREE.OctahedronGeometry(0.042, 0),
-      new THREE.MeshPhysicalMaterial({ color: 0x43b879, roughness: 0.08, metalness: 0.15, clearcoat: 1.0 }),
+      new THREE.MeshPhysicalMaterial({ color: 0x3f966a, roughness: 0.18, metalness: 0.1, clearcoat: 0.55 }),
       0,
       0.74 * spec.bodyShape.height,
       0.435,
@@ -1072,11 +1102,11 @@ export function buildArticulatedPetRig(
     gem.scale.set(0.85, 1.05, 0.55);
   }
 
-  // Stage 3+: satin emerald bandana scarf with 2-joint physics-swaying fabric tail!
+  // Stage 3+: soft sage-emerald woven bandana scarf with 2-joint physics-swaying fabric tail!
   let scarfTailA: THREE.Group | null = null;
   let scarfTailB: THREE.Group | null = null;
   if (stage >= 3) {
-    const scarfMat = new THREE.MeshPhysicalMaterial({ color: 0x43b879, roughness: 0.62, sheen: 0.78, sheenColor: new THREE.Color(0x9be8be) });
+    const scarfMat = new THREE.MeshPhysicalMaterial({ color: 0x3a8f64, roughness: 0.82, sheen: 0.35, sheenColor: new THREE.Color(0x88bfa2) });
     const wrap = addMesh(chestGroup, new THREE.TorusGeometry(0.40, 0.056, 12, 32), scarfMat, 0, 0.81 * spec.bodyShape.height, 0.0);
     wrap.rotation.x = Math.PI / 2 + 0.08;
 
@@ -1098,8 +1128,8 @@ export function buildArticulatedPetRig(
     const crown = new THREE.Group();
     crown.position.set(0, 0.56, 0.04);
     crown.rotation.z = -0.06;
-    const band = addMesh(crown, new THREE.CylinderGeometry(0.19, 0.215, 0.095, 20), goldMat);
-    const gemMat = new THREE.MeshPhysicalMaterial({ color: 0x43b879, roughness: 0.06, metalness: 0.12, clearcoat: 1 });
+    addMesh(crown, new THREE.CylinderGeometry(0.19, 0.215, 0.095, 20), goldMat);
+    const gemMat = new THREE.MeshPhysicalMaterial({ color: 0x3f966a, roughness: 0.16, metalness: 0.08, clearcoat: 0.6 });
     for (let i = 0; i < 5; i++) {
       const a = (i / 5) * Math.PI * 2;
       const spike = addMesh(crown, new THREE.ConeGeometry(0.056, 0.15, 8), goldMat, Math.cos(a) * 0.165, 0.09, Math.sin(a) * 0.165);
@@ -1110,19 +1140,19 @@ export function buildArticulatedPetRig(
     headGroup.add(crown);
   }
 
-  // Stage 5: softly levitating golden filament halo + subtle glint orbs
+  // Stage 5: softly levitating warm gold filament halo + subtle glint orbs
   let halo: THREE.Group | null = null;
   if (stage >= 5) {
     halo = new THREE.Group();
     halo.position.set(0, 0.88, 0);
     const ring = new THREE.Mesh(
-      new THREE.TorusGeometry(0.38, 0.03, 14, 42),
+      new THREE.TorusGeometry(0.38, 0.028, 14, 42),
       new THREE.MeshPhysicalMaterial({
-        color: 0xfad873,
-        emissive: 0xe3a829,
-        emissiveIntensity: 0.52,
-        roughness: 0.16,
-        metalness: 0.92,
+        color: 0xe6c87a,
+        emissive: 0xc2932e,
+        emissiveIntensity: 0.22,
+        roughness: 0.26,
+        metalness: 0.85,
       })
     );
     ring.rotation.x = Math.PI / 2;

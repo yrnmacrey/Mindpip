@@ -3,6 +3,13 @@ import { Download, Upload, Sun, Moon } from 'lucide-react';
 import { useApp } from '../contexts/AppContext';
 import type { AccountType } from '../types/mindpip';
 import { downloadTextFile, entriesToCsv, formatMoney, netRealised, todayISO } from '../lib/format';
+import {
+  dispatchPetCommand,
+  loadPetAccessibilityPrefs,
+  savePetAccessibilityPrefs,
+  type MovementFrequency,
+  type PetAccessibilityPrefs,
+} from '../lib/pet3d/accessibilitySettings';
 
 export function ReportsView() {
   const { entries, checkIns, exportFullBackup, importFullBackup, preferences } = useApp();
@@ -124,6 +131,15 @@ export function SettingsView() {
   const [aiConsent, setAiConsent] = useState(Boolean(preferences?.aiReviewConsentDefault));
   const [audioConsent, setAudioConsent] = useState(Boolean(preferences?.aiAudioConsentDefault));
   const [savedNotice, setSavedNotice] = useState(false);
+  const [petPrefs, setPetPrefs] = useState<PetAccessibilityPrefs>(() => loadPetAccessibilityPrefs(user?.uid));
+
+  const updatePetPrefs = (patch: Partial<PetAccessibilityPrefs>) => {
+    setPetPrefs((prev) => {
+      const next = { ...prev, ...patch };
+      savePetAccessibilityPrefs(user?.uid, next);
+      return next;
+    });
+  };
 
   const handleSave = async () => {
     await savePreferences({
@@ -214,6 +230,72 @@ export function SettingsView() {
             </button>
             {savedNotice && <span className="mp-green">Saved</span>}
           </div>
+        </section>
+
+        <section className="mp-surface border mp-border rounded-2xl p-6 mp-shadow-sm space-y-4 text-xs">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-semibold">Companion on screen</h2>
+              <p className="mp-muted mt-0.5">Hide, show, or steer your 3D streak pet without floating buttons on top of it.</p>
+            </div>
+            <label className="inline-flex items-center gap-2 cursor-pointer select-none shrink-0">
+              <span className="mp-text font-medium">{petPrefs.hidden ? 'Hidden' : 'Visible'}</span>
+              <input
+                type="checkbox"
+                checked={!petPrefs.hidden}
+                onChange={(e) => updatePetPrefs({ hidden: !e.target.checked })}
+                className="accent-emerald-600 w-4 h-4 cursor-pointer"
+              />
+            </label>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <label className="flex items-center justify-between px-3 py-2 rounded-xl mp-surface-2 cursor-pointer">
+              <span className="mp-text font-medium">Auto roam</span>
+              <input
+                type="checkbox"
+                checked={petPrefs.autonomousEnabled}
+                onChange={(e) => updatePetPrefs({ autonomousEnabled: e.target.checked })}
+                className="accent-emerald-600 w-4 h-4 cursor-pointer"
+              />
+            </label>
+            <label className="flex items-center justify-between px-3 py-2 rounded-xl mp-surface-2 cursor-pointer">
+              <span className="mp-text font-medium">Show safe zones</span>
+              <input
+                type="checkbox"
+                checked={petPrefs.showSafeZones}
+                onChange={(e) => updatePetPrefs({ showSafeZones: e.target.checked })}
+                className="accent-emerald-600 w-4 h-4 cursor-pointer"
+              />
+            </label>
+            <label className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl mp-surface-2">
+              <span className="mp-text font-medium">Pace</span>
+              <select
+                value={petPrefs.movementFrequency}
+                onChange={(e) => updatePetPrefs({ movementFrequency: e.target.value as MovementFrequency })}
+                className="bg-transparent font-mono mp-text cursor-pointer focus:outline-none"
+              >
+                <option value="calm">Calm</option>
+                <option value="normal">Normal</option>
+                <option value="lively">Lively</option>
+              </select>
+            </label>
+          </div>
+
+          {!petPrefs.hidden && (
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              {(['walk', 'hop', 'run', 'teleport', 'home'] as const).map((cmd) => (
+                <button
+                  key={cmd}
+                  type="button"
+                  onClick={() => dispatchPetCommand(cmd)}
+                  className="px-3 py-1.5 rounded-lg border mp-border mp-input mp-text hover:mp-green capitalize cursor-pointer"
+                >
+                  {cmd === 'home' ? 'Return home' : cmd}
+                </button>
+              ))}
+            </div>
+          )}
         </section>
 
         <section className="mp-surface border mp-border rounded-2xl p-6 mp-shadow-sm space-y-1.5 text-xs">

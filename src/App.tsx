@@ -1139,7 +1139,12 @@ function WorkspaceShell({ splashDone }: { splashDone: boolean }) {
         </div>
       )}
 
-      <FloatingStreakDog uid={user?.uid} entryDates={entryDates} />
+      <FloatingStreakDog
+        uid={user?.uid}
+        entryDates={entryDates}
+        activeNav={activeNav}
+        sidebarCollapsed={sidebarCollapsed}
+      />
       {showWebsiteTour && (
         <WebsiteTour
           onClose={() => {

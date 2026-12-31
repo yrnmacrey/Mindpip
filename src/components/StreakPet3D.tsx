@@ -182,7 +182,7 @@ export function StreakPet3D({
     renderer.setSize(size, size, false);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.1;
+    renderer.toneMappingExposure = 0.96;
     renderer.shadowMap.enabled = !softGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.domElement.style.width = `${size}px`;
@@ -199,10 +199,11 @@ export function StreakPet3D({
 
     const scene = new THREE.Scene();
 
-    // Procedural studio environment map (PMREM RoomEnvironment — zero external 404s)
+    // Procedural studio environment map (PMREM RoomEnvironment — softened so plush stays matte and cozy)
     const pmrem = new THREE.PMREMGenerator(renderer);
     const envTarget = pmrem.fromScene(new RoomEnvironment(), 0.04);
     scene.environment = envTarget.texture;
+    scene.environmentIntensity = 0.48;
 
     const camera = new THREE.PerspectiveCamera(showEnvironment ? 36 : 34, 1, 0.1, 30);
     const camDist = showEnvironment ? 5.15 : showCushion ? 4.55 : 4.25;
@@ -211,11 +212,11 @@ export function StreakPet3D({
     camera.position.set(0, camY, camDist);
     camera.lookAt(0, lookTargetY, 0);
 
-    // Feature-animation 3-point warm/cool studio lighting + gentle eye-catch fill
-    const hemi = new THREE.HemisphereLight(0xf1f7ff, 0x453b31, 0.95);
+    // Clean, cozy, glare-free storybook studio lighting
+    const hemi = new THREE.HemisphereLight(0xf7f3ed, 0x473d34, 0.68);
     scene.add(hemi);
 
-    const key = new THREE.DirectionalLight(0xfff1db, 1.95);
+    const key = new THREE.DirectionalLight(0xfff1de, 1.24);
     key.position.set(2.5, 4.2, 3.5);
     if (!softGl) {
       key.castShadow = true;
@@ -231,11 +232,11 @@ export function StreakPet3D({
     }
     scene.add(key);
 
-    const rim = new THREE.DirectionalLight(0x88e6bd, 0.95);
+    const rim = new THREE.DirectionalLight(0xd6e5f0, 0.38);
     rim.position.set(-2.6, 2.3, -2.6);
     scene.add(rim);
 
-    const fill = new THREE.DirectionalLight(0xffe7cf, 0.42);
+    const fill = new THREE.DirectionalLight(0xf7e7d5, 0.28);
     fill.position.set(-2.2, 0.8, 2.4);
     scene.add(fill);
 
@@ -252,7 +253,7 @@ export function StreakPet3D({
     const shadowTex = createContactShadowTexture();
     const shadowPlane = new THREE.Mesh(
       new THREE.PlaneGeometry(showEnvironment ? 1.8 : 2.3, showEnvironment ? 1.8 : 2.3),
-      new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, opacity: 0.65 })
+      new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, opacity: 0.52 })
     );
     shadowPlane.rotation.x = -Math.PI / 2;
     shadowPlane.position.y = showEnvironment ? 0.025 : showCushion ? -0.18 : 0.005;

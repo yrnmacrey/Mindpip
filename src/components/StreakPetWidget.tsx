@@ -32,6 +32,10 @@ import {
   savePetSoundSettings,
   type PetSoundSettings,
 } from '../lib/pet3d/petSound';
+import {
+  loadPetAccessibilityPrefs,
+  savePetAccessibilityPrefs,
+} from '../lib/pet3d/accessibilitySettings';
 
 interface PetIllustrationProps {
   stage: number;
@@ -62,6 +66,9 @@ type HomeTab = 'act' | 'feel' | 'events' | 'customize';
 
 export function StreakPetWidget({ uid, entryDates = [], variant = 'card' }: StreakPetWidgetProps) {
   const [pet, setPet] = useState<StreakPetState>(() => loadPetState(uid));
+  const [petVisibleOnScreen, setPetVisibleOnScreen] = useState<boolean>(
+    () => !loadPetAccessibilityPrefs(uid).hidden
+  );
   const [modalOpen, setModalOpen] = useState(false);
   const [homeTab, setHomeTab] = useState<HomeTab>('act');
   const [bouncing, setBouncing] = useState(false);
@@ -85,8 +92,13 @@ export function StreakPetWidget({ uid, entryDates = [], variant = 'card' }: Stre
       const detail = (e as CustomEvent<StreakPetState>).detail;
       if (detail) setPet(detail);
     };
+    const onPrefs = () => setPetVisibleOnScreen(!loadPetAccessibilityPrefs(uid).hidden);
     window.addEventListener('trademind-pet-updated', handler);
-    return () => window.removeEventListener('trademind-pet-updated', handler);
+    window.addEventListener('trademind-pet-prefs-updated', onPrefs);
+    return () => {
+      window.removeEventListener('trademind-pet-updated', handler);
+      window.removeEventListener('trademind-pet-prefs-updated', onPrefs);
+    };
   }, []);
 
   const speciesInfo = useMemo(() => getSpeciesInfo(pet.species), [pet.species]);
@@ -530,6 +542,19 @@ export function StreakPetWidget({ uid, entryDates = [], variant = 'card' }: Stre
                     type="checkbox"
                     checked={sound.enabled}
                     onChange={(e) => updateSound({ enabled: e.target.checked })}
+                    className="accent-emerald-600 w-4 h-4 cursor-pointer"
+                  />
+                </label>
+                <label className="flex items-center justify-between px-3 py-2 rounded-xl mp-surface-2 text-xs cursor-pointer sm:col-span-2">
+                  <span className="mp-text font-medium">Show companion on screen</span>
+                  <input
+                    type="checkbox"
+                    checked={petVisibleOnScreen}
+                    onChange={(e) => {
+                      const cur = loadPetAccessibilityPrefs(uid);
+                      savePetAccessibilityPrefs(uid, { ...cur, hidden: !e.target.checked });
+                      setPetVisibleOnScreen(e.target.checked);
+                    }}
                     className="accent-emerald-600 w-4 h-4 cursor-pointer"
                   />
                 </label>

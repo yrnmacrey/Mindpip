@@ -120,7 +120,7 @@ export interface SpeciesDesignSpec {
   };
 }
 
-export const SPECIES_SPECS: Record<PetSpecies, SpeciesDesignSpec> = {
+const RAW_SPECIES_SPECS: Record<PetSpecies, SpeciesDesignSpec> = {
   fox: {
     palette: {
       body: 0xdf6a2e,
@@ -800,3 +800,156 @@ export const SPECIES_SPECS: Record<PetSpecies, SpeciesDesignSpec> = {
     motion: { breathRate: 2.05, breathAmp: 0.028, earStiffness: 160, earDamping: 12, tailFreq: 2.8, tailAmp: 0.34, idleTiltAmp: 0.14, blinkIntervalMin: 2.6, blinkIntervalMax: 5.2, jumpHeight: 0.50, squishAmount: 0.22, saccadeSpeed: 12 },
   },
 };
+
+function hexToRgb(hex: number): [number, number, number] {
+  return [(hex >> 16) & 255, (hex >> 8) & 255, hex & 255];
+}
+
+function rgbToHex(r: number, g: number, b: number): number {
+  const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
+  return (clamp(r) << 16) | (clamp(g) << 8) | clamp(b);
+}
+
+function softenColor(
+  hex: number,
+  satScale: number,
+  satCap: number,
+  maxLight: number,
+  warmMix = 0
+): number {
+  const [r0, g0, b0] = hexToRgb(hex);
+  const r = r0 / 255;
+  const g = g0 / 255;
+  const b = b0 / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  let h = 0;
+  let s = 0;
+  let l = (max + min) / 2;
+
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    switch (max) {
+      case r:
+        h = (g - b) / d + (g < b ? 6 : 0);
+        break;
+      case g:
+        h = (b - r) / d + 2;
+        break;
+      default:
+        h = (r - g) / d + 4;
+        break;
+    }
+    h /= 6;
+  }
+
+  s = Math.min(satCap, s * satScale);
+  if (l > maxLight) {
+    l = maxLight + (l - maxLight) * 0.25;
+  }
+
+  const hue2rgb = (p: number, q: number, t: number) => {
+    let tt = t;
+    if (tt < 0) tt += 1;
+    if (tt > 1) tt -= 1;
+    if (tt < 1 / 6) return p + (q - p) * 6 * tt;
+    if (tt < 1 / 2) return q;
+    if (tt < 2 / 3) return p + (q - p) * (2 / 3 - tt) * 6;
+    return p;
+  };
+
+  let outR: number;
+  let outG: number;
+  let outB: number;
+  if (s === 0) {
+    outR = outG = outB = l * 255;
+  } else {
+    const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+    const p = 2 * l - q;
+    outR = hue2rgb(p, q, h + 1 / 3) * 255;
+    outG = hue2rgb(p, q, h) * 255;
+    outB = hue2rgb(p, q, h - 1 / 3) * 255;
+  }
+
+  if (warmMix > 0) {
+    // Gently pull bright whites toward soft storybook oat-cream (#efe7dc)
+    outR = outR + (239 - outR) * warmMix;
+    outG = outG + (231 - outG) * warmMix;
+    outB = outB + (220 - outB) * warmMix;
+  }
+
+  return rgbToHex(outR, outG, outB);
+}
+
+function polishSpeciesSpec(species: PetSpecies, spec: SpeciesDesignSpec): SpeciesDesignSpec {
+  const p = spec.palette;
+  const isFrog = species === 'frog';
+  const isCapybara = species === 'capybara';
+  const radius = isFrog
+    ? 0.162
+    : isCapybara
+      ? 0.168
+      : Math.min(0.202, spec.eyeStyle.radius * 1.5);
+  const minSafeSpacing = radius * 1.07 + 0.032;
+  const targetSpacing = isFrog ? spec.eyeStyle.spacing * 1.0 : spec.eyeStyle.spacing * 0.99;
+  const spacing = Math.max(targetSpacing, minSafeSpacing);
+
+  // Give frog, axolotl & capybara rich cute jewel-halo kitten eyes
+  const customIris =
+    species === 'frog'
+      ? { iris: 0x73562e, edge: 0x291c0c, glow: 0xdfb873 }
+      : species === 'axolotl'
+        ? { iris: 0x6b3552, edge: 0x1f0d17, glow: 0xed9ec4 }
+        : species === 'capybara'
+          ? { iris: 0x5c3820, edge: 0x1f1209, glow: 0xd19f71 }
+          : null;
+
+  return {
+    ...spec,
+    palette: {
+      ...p,
+      body: softenColor(p.body, 0.86, 0.62, 0.84, p.body > 0xeae6df ? 0.14 : 0.02),
+      bodySecondary:
+        p.bodySecondary !== undefined
+          ? softenColor(p.bodySecondary, 0.84, 0.58, 0.8, 0.03)
+          : undefined,
+      belly: softenColor(p.belly, 0.8, 0.5, 0.88, 0.18),
+      accent: softenColor(p.accent, 0.84, 0.58, 0.8, 0.03),
+      innerEar: softenColor(p.innerEar, 0.78, 0.48, 0.84, 0.14),
+      iris: customIris ? customIris.iris : softenColor(p.iris, 0.96, 0.72, 0.6, 0),
+      irisEdge: customIris ? customIris.edge : softenColor(p.irisEdge, 0.92, 0.62, 0.34, 0),
+      irisGlow: customIris ? customIris.glow : softenColor(p.irisGlow, 0.9, 0.68, 0.82, 0.04),
+      nose: softenColor(p.nose, 0.82, 0.52, 0.66, 0),
+      cheek: softenColor(p.cheek, 0.72, 0.48, 0.78, 0.08),
+      tailTip:
+        p.tailTip !== undefined
+          ? softenColor(p.tailTip, 0.8, 0.5, 0.88, 0.16)
+          : undefined,
+      brow:
+        p.brow !== undefined
+          ? softenColor(p.brow, 0.82, 0.52, 0.8, 0.04)
+          : undefined,
+      eyelid:
+        p.eyelid !== undefined
+          ? softenColor(p.eyelid, 0.84, 0.56, 0.8, 0.04)
+          : undefined,
+      sheen: Math.min(0.45, p.sheen * 0.68),
+      bodyRoughness: Math.max(p.sheen < 0.35 ? 0.56 : 0.78, p.bodyRoughness),
+    },
+    eyeStyle: {
+      spacing,
+      radius,
+      yOffset: isFrog ? spec.eyeStyle.yOffset : spec.eyeStyle.yOffset - 0.022,
+      zOffset: spec.eyeStyle.zOffset - 0.012,
+      tiltZ: spec.eyeStyle.tiltZ * 0.25,
+    },
+  };
+}
+
+export const SPECIES_SPECS = Object.fromEntries(
+  (Object.entries(RAW_SPECIES_SPECS) as [PetSpecies, SpeciesDesignSpec][]).map(([key, spec]) => [
+    key,
+    polishSpeciesSpec(key, spec),
+  ])
+) as Record<PetSpecies, SpeciesDesignSpec>;

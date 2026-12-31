@@ -338,19 +338,17 @@ export class PetAnimationEngine {
     let targetFootLY = 0.12;
     let targetFootRY = 0.12;
 
-    // Eye & asymmetric brow + mouth rig controls
-    let upperLidL = -Math.PI * 0.48;
-    let upperLidR = -Math.PI * 0.48;
+    // Eye & gentle brow + mouth rig controls (wide-open pleading kitten lid!)
+    let upperLidL = -Math.PI * 0.44;
+    let upperLidR = -Math.PI * 0.44;
     let lowerLidL = Math.PI * 0.52;
     let lowerLidR = Math.PI * 0.52;
     let browLY = 0;
     let browRY = 0;
     let browLZ = 0;
     let browRZ = 0;
-    let pupilScale = 1.0;
     let eyeExtraX = 0;
     let eyeExtraY = 0;
-    let eyeIndepOffset = 0; // slight asymmetric look for confused/mischievous charm
     let mouthScaleX = 1.0;
     let mouthScaleY = 1.0;
     let mouthRotZ = 0;
@@ -368,81 +366,77 @@ export class PetAnimationEngine {
       targetArmRZ -= Math.sin(this.time * m.breathRate - 0.6) * 0.04;
     }
 
-    // Baseline mood layer (supports all TradeMind emotional states!)
+    // Baseline mood layer (supports all TradeMind emotional states gently — never creepy or cross-eyed!)
     if (mood === 'curious') {
-      targetHeadRotZ -= 0.16;
-      browLY = 0.03;
-      browRY = 0.015;
-      browLZ = 0.16;
-      browRZ = -0.06;
-      pupilScale = 1.14;
-      upperLidL = -Math.PI * 0.54;
-      upperLidR = -Math.PI * 0.54;
-    } else if (mood === 'excited' || mood === 'celebrating') {
-      browLY = 0.032;
-      browRY = 0.032;
-      pupilScale = 1.24;
-      lowerLidL = Math.PI * 0.32;
-      lowerLidR = Math.PI * 0.32;
-      mouthScaleX = 1.24;
-      mouthScaleY = 1.28;
-      tailSpeed *= 2.8;
-      tailAmp *= 1.65;
-    } else if (mood === 'confused') {
-      targetHeadRotZ = 0.28;
-      browLY = 0.045;
-      browRY = -0.018;
-      browLZ = 0.24;
-      browRZ = 0.12;
-      eyeIndepOffset = 0.012;
-      mouthScaleX = 0.72;
-      mouthScaleY = 0.45;
-      mouthRotZ = 0.16;
-    } else if (mood === 'surprised') {
-      browLY = 0.055;
-      browRY = 0.055;
-      upperLidL = -Math.PI * 0.58;
-      upperLidR = -Math.PI * 0.58;
-      pupilScale = 0.88;
-      mouthScaleX = 0.55;
-      mouthScaleY = 1.9;
-    } else if (mood === 'proud') {
-      targetHeadRotX = -0.14;
+      targetHeadRotZ -= 0.14;
       browLY = 0.022;
-      browRY = 0.022;
+      browRY = 0.01;
+      browLZ = 0.12;
+      browRZ = -0.04;
+      upperLidL = -Math.PI * 0.44;
+      upperLidR = -Math.PI * 0.44;
+    } else if (mood === 'excited' || mood === 'celebrating') {
+      browLY = 0.026;
+      browRY = 0.026;
       lowerLidL = Math.PI * 0.34;
       lowerLidR = Math.PI * 0.34;
       mouthScaleX = 1.18;
-    } else if (mood === 'mischievous') {
-      targetHeadRotZ = -0.14;
-      targetHeadRotX = 0.12;
+      mouthScaleY = 1.22;
+      tailSpeed *= 2.8;
+      tailAmp *= 1.65;
+    } else if (mood === 'confused') {
+      targetHeadRotZ = 0.22;
+      browLY = 0.03;
+      browRY = -0.012;
+      browLZ = 0.14;
+      browRZ = 0.08;
+      mouthScaleX = 0.8;
+      mouthScaleY = 0.72;
+      mouthRotZ = 0.1;
+    } else if (mood === 'surprised') {
       browLY = 0.038;
-      browRY = -0.022;
-      browLZ = -0.14;
-      browRZ = 0.26;
-      upperLidL = -Math.PI * 0.36;
-      upperLidR = -Math.PI * 0.36;
-      eyeExtraX = 0.028;
-      mouthRotZ = -0.22;
-      mouthScaleX = 1.15;
-    } else if (mood === 'concerned' || mood === 'sad') {
-      // Gentle, empathetic & supportive — NEVER shaming or harsh!
-      browLY = 0.015;
-      browRY = 0.015;
-      browLZ = -0.26;
-      browRZ = 0.26;
+      browRY = 0.038;
+      upperLidL = -Math.PI * 0.48;
+      upperLidR = -Math.PI * 0.48;
+      mouthScaleX = 0.74;
+      mouthScaleY = 1.38;
+    } else if (mood === 'proud') {
+      targetHeadRotX = -0.12;
+      browLY = 0.018;
+      browRY = 0.018;
+      lowerLidL = Math.PI * 0.36;
+      lowerLidR = Math.PI * 0.36;
+      mouthScaleX = 1.14;
+    } else if (mood === 'mischievous') {
+      targetHeadRotZ = -0.12;
+      targetHeadRotX = 0.1;
+      browLY = 0.024;
+      browRY = -0.012;
+      browLZ = -0.09;
+      browRZ = 0.14;
       upperLidL = -Math.PI * 0.32;
       upperLidR = -Math.PI * 0.32;
-      mouthScaleX = 0.82;
-      mouthScaleY = -0.35; // gentle soft curve
-      earDroop = 0.22;
+      eyeExtraX = 0.018;
+      mouthRotZ = -0.14;
+      mouthScaleX = 1.12;
+    } else if (mood === 'concerned' || mood === 'sad') {
+      // Gentle, empathetic & supportive — NEVER shaming or harsh!
+      browLY = 0.012;
+      browRY = 0.012;
+      browLZ = -0.16;
+      browRZ = 0.16;
+      upperLidL = -Math.PI * 0.3;
+      upperLidR = -Math.PI * 0.3;
+      mouthScaleX = 0.85;
+      mouthScaleY = -0.22;
+      earDroop = 0.2;
       tailAmp *= 0.35;
-      targetHeadRotX += 0.12;
+      targetHeadRotX += 0.1;
     } else if (mood === 'encouraging') {
       targetHeadRotZ += 0.08;
-      browLY = 0.02;
-      browRY = 0.02;
-      mouthScaleX = 1.18;
+      browLY = 0.018;
+      browRY = 0.018;
+      mouthScaleX = 1.14;
       lowerLidL = Math.PI * 0.38;
       lowerLidR = Math.PI * 0.38;
     } else if (mood === 'sleepy') {
@@ -508,9 +502,8 @@ export class PetAnimationEngine {
           targetFootLY = 0.12 + Math.max(0, Math.sin(r)) * 0.12;
           targetFootRY = 0.12 + Math.max(0, -Math.sin(r)) * 0.12;
           targetHeadRotX = -0.18;
-          browLY = 0.028;
-          browRY = 0.028;
-          pupilScale = 1.18;
+          browLY = 0.024;
+          browRY = 0.024;
           tailSpeed = m.tailFreq * 3.2;
           tailAmp = m.tailAmp * 1.5;
           break;
@@ -535,17 +528,16 @@ export class PetAnimationEngine {
             targetArmRZ = -0.98 * arc;
             targetFootLX = 0.38 * arc;
             targetFootRX = 0.38 * arc;
-            pupilScale = 1.2;
-            browLY = 0.04 * arc;
-            browRY = 0.04 * arc;
-            mouthScaleX = 1.24;
+            browLY = 0.03 * arc;
+            browRY = 0.03 * arc;
+            mouthScaleX = 1.18;
           } else {
             const lT = (u - 0.72) / 0.28;
             const sq = Math.sin(lT * Math.PI) * (1 - lT * 0.4);
             targetScaleY = 1 - m.squishAmount * 1.1 * sq + Math.sin(lT * Math.PI * 2) * 0.04;
             lowerLidL = Math.PI * 0.32;
             lowerLidR = Math.PI * 0.32;
-            mouthScaleX = 1.2;
+            mouthScaleX = 1.16;
           }
           break;
         }
@@ -575,8 +567,8 @@ export class PetAnimationEngine {
           targetHeadRotZ = -Math.sin(d * 0.5) * 0.18;
           lowerLidL = Math.PI * 0.28;
           lowerLidR = Math.PI * 0.28;
-          mouthScaleX = 1.28;
-          mouthScaleY = 1.24;
+          mouthScaleX = 1.2;
+          mouthScaleY = 1.18;
           tailSpeed = m.tailFreq * 3.8;
           tailAmp = m.tailAmp * 1.7;
           break;
@@ -587,14 +579,13 @@ export class PetAnimationEngine {
           const ballX = Math.cos(p) * 0.72;
           targetHeadRotY = THREE.MathUtils.clamp(ballX * 0.65, -0.55, 0.55);
           targetHeadRotX = 0.26;
-          eyeExtraX = ballX * 0.04;
-          eyeExtraY = -0.02;
+          eyeExtraX = ballX * 0.03;
+          eyeExtraY = -0.015;
           targetBodyY = baseGroundY + Math.abs(Math.sin(this.time * 6.4)) * 0.09;
           targetArmRX = -0.65 + Math.sin(this.time * 8.5) * 0.45;
           targetArmLX = -0.45 - Math.sin(this.time * 8.5) * 0.35;
-          browLY = 0.032;
-          browRY = 0.032;
-          pupilScale = 1.26;
+          browLY = 0.025;
+          browRY = 0.025;
           tailSpeed = m.tailFreq * 3.6;
           tailAmp = m.tailAmp * 1.65;
           break;
@@ -610,11 +601,10 @@ export class PetAnimationEngine {
           targetHeadRotZ = Math.sin(this.time * 6.5) * 0.14;
           lowerLidL = Math.PI * 0.26;
           lowerLidR = Math.PI * 0.26;
-          pupilScale = 1.28;
-          browLY = 0.042;
-          browRY = 0.042;
-          mouthScaleX = 1.32;
-          mouthScaleY = 1.42;
+          browLY = 0.03;
+          browRY = 0.03;
+          mouthScaleX = 1.24;
+          mouthScaleY = 1.28;
           tailSpeed = m.tailFreq * 4.5;
           tailAmp = m.tailAmp * 1.9;
           break;
@@ -624,11 +614,11 @@ export class PetAnimationEngine {
           targetArmRX = -0.35;
           targetHeadRotZ = -0.14 + Math.sin(this.time * 3.8) * 0.05;
           targetBodyRotZ = 0.06;
-          browLY = 0.025;
-          browRY = 0.025;
+          browLY = 0.02;
+          browRY = 0.02;
           lowerLidL = Math.PI * 0.36;
           lowerLidR = Math.PI * 0.36;
-          mouthScaleX = 1.18;
+          mouthScaleX = 1.14;
           tailSpeed = m.tailFreq * 2.4;
           tailAmp = m.tailAmp * 1.4;
           break;
@@ -656,39 +646,36 @@ export class PetAnimationEngine {
           blinkAmt = Math.max(blinkAmt, recoil > 0.12 && recoil < 0.72 ? 0.92 : 0);
           lowerLidL = Math.PI * 0.26;
           lowerLidR = Math.PI * 0.26;
-          browLY = 0.045 * recoil;
-          browRY = 0.045 * recoil;
-          mouthScaleX = 1.28;
+          browLY = 0.032 * recoil;
+          browRY = 0.032 * recoil;
+          mouthScaleX = 1.2;
           this.blushBoost = Math.max(this.blushBoost, recoil);
           break;
         }
         case 'peek':
-          targetHeadRotZ = -0.28;
+          targetHeadRotZ = -0.22;
           targetHeadRotY = lookX * 0.25 + 0.18;
           targetBodyRotZ = -0.09;
-          browLY = 0.032;
-          browRY = 0.032;
-          pupilScale = 1.18;
+          browLY = 0.024;
+          browRY = 0.024;
           break;
         case 'curious':
-          targetHeadRotZ = 0.28;
-          targetHeadRotY = 0.22 + lookX * 0.2;
-          browLY = 0.035;
-          browRY = 0.015;
-          browLZ = 0.18;
-          pupilScale = 1.2;
+          targetHeadRotZ = 0.22;
+          targetHeadRotY = 0.2 + lookX * 0.2;
+          browLY = 0.025;
+          browRY = 0.01;
+          browLZ = 0.12;
           break;
         case 'confused':
-          targetHeadRotZ = -0.32;
-          targetHeadRotY = Math.sin(this.time * 2.2) * 0.18;
-          browLY = 0.05;
-          browRY = -0.022;
-          browLZ = 0.28;
-          browRZ = 0.14;
-          eyeIndepOffset = 0.014;
-          mouthScaleX = 0.7;
-          mouthScaleY = 0.4;
-          mouthRotZ = 0.18;
+          targetHeadRotZ = -0.24;
+          targetHeadRotY = Math.sin(this.time * 2.2) * 0.15;
+          browLY = 0.03;
+          browRY = -0.012;
+          browLZ = 0.14;
+          browRZ = 0.08;
+          mouthScaleX = 0.8;
+          mouthScaleY = 0.72;
+          mouthRotZ = 0.1;
           break;
         case 'surprised': {
           const u = this.actionDuration > 0 ? this.actionTimer / this.actionDuration : 0;
@@ -697,13 +684,12 @@ export class PetAnimationEngine {
           targetScaleY = 1 + pop * 0.12;
           targetArmLZ = 0.9 * pop;
           targetArmRZ = -0.9 * pop;
-          browLY = 0.06;
-          browRY = 0.06;
-          upperLidL = -Math.PI * 0.6;
-          upperLidR = -Math.PI * 0.6;
-          pupilScale = 0.85;
-          mouthScaleX = 0.52;
-          mouthScaleY = 2.0;
+          browLY = 0.038;
+          browRY = 0.038;
+          upperLidL = -Math.PI * 0.48;
+          upperLidR = -Math.PI * 0.48;
+          mouthScaleX = 0.74;
+          mouthScaleY = 1.4;
           break;
         }
         case 'proud':
@@ -712,39 +698,39 @@ export class PetAnimationEngine {
           targetHeadRotX = -0.14;
           targetArmLZ = -0.12;
           targetArmRZ = 0.12;
-          browLY = 0.024;
-          browRY = 0.024;
+          browLY = 0.02;
+          browRY = 0.02;
           lowerLidL = Math.PI * 0.34;
           lowerLidR = Math.PI * 0.34;
-          mouthScaleX = 1.22;
+          mouthScaleX = 1.16;
           break;
         case 'mischievous':
-          targetHeadRotZ = -0.16;
-          targetHeadRotX = 0.12;
+          targetHeadRotZ = -0.14;
+          targetHeadRotX = 0.1;
           targetBodyRotX = 0.08;
-          browLY = 0.045;
-          browRY = -0.025;
-          browLZ = -0.18;
-          browRZ = 0.28;
-          upperLidL = -Math.PI * 0.32;
-          upperLidR = -Math.PI * 0.32;
-          eyeExtraX = 0.03 * Math.sin(this.time * 1.4);
-          mouthRotZ = -0.24;
-          mouthScaleX = 1.15;
+          browLY = 0.026;
+          browRY = -0.014;
+          browLZ = -0.1;
+          browRZ = 0.14;
+          upperLidL = -Math.PI * 0.3;
+          upperLidR = -Math.PI * 0.3;
+          eyeExtraX = 0.02 * Math.sin(this.time * 1.4);
+          mouthRotZ = -0.14;
+          mouthScaleX = 1.12;
           break;
         case 'concerned':
         case 'sad':
-          targetHeadRotX = 0.14;
-          targetHeadRotZ = Math.sin(this.time * 1.4) * 0.08;
-          browLY = 0.018;
-          browRY = 0.018;
-          browLZ = -0.28;
-          browRZ = 0.28;
-          upperLidL = -Math.PI * 0.3;
-          upperLidR = -Math.PI * 0.3;
-          mouthScaleX = 0.8;
-          mouthScaleY = -0.35;
-          earDroop = 0.26;
+          targetHeadRotX = 0.12;
+          targetHeadRotZ = Math.sin(this.time * 1.4) * 0.06;
+          browLY = 0.012;
+          browRY = 0.012;
+          browLZ = -0.16;
+          browRZ = 0.16;
+          upperLidL = -Math.PI * 0.28;
+          upperLidR = -Math.PI * 0.28;
+          mouthScaleX = 0.84;
+          mouthScaleY = -0.22;
+          earDroop = 0.24;
           tailAmp = m.tailAmp * 0.25;
           break;
         case 'encouraging':
@@ -871,17 +857,16 @@ export class PetAnimationEngine {
       safeDt
     );
 
-    rig.eyeLeft.pupilGroup.position.x = THREE.MathUtils.damp(rig.eyeLeft.pupilGroup.position.x, eyeMoveX + eyeIndepOffset, m.saccadeSpeed, safeDt);
-    rig.eyeRight.pupilGroup.position.x = THREE.MathUtils.damp(rig.eyeRight.pupilGroup.position.x, eyeMoveX - eyeIndepOffset, m.saccadeSpeed, safeDt);
-    rig.eyeLeft.pupilGroup.position.y = THREE.MathUtils.damp(rig.eyeLeft.pupilGroup.position.y, eyeMoveY, m.saccadeSpeed, safeDt);
-    rig.eyeRight.pupilGroup.position.y = THREE.MathUtils.damp(rig.eyeRight.pupilGroup.position.y, eyeMoveY, m.saccadeSpeed, safeDt);
+    // Smooth natural eyeball socket rotation (zero sliding flat sticker, zero cross-eyes!)
+    const gazeYaw = THREE.MathUtils.clamp((lookX * 0.28 + this.saccadeX * 0.55) * 0.32 + eyeExtraX * 2.5, -0.16, 0.16);
+    const gazePitch = THREE.MathUtils.clamp((lookY * 0.24 - this.saccadeY * 0.45) * 0.26 - eyeExtraY * 2.2, -0.13, 0.13);
 
-    for (const eye of [rig.eyeLeft, rig.eyeRight]) {
-      const ps = THREE.MathUtils.damp(eye.pupilMesh.scale.x, pupilScale, 12, safeDt);
-      eye.pupilMesh.scale.set(ps * 0.96, ps * 1.06, 1);
-    }
+    rig.eyeLeft.pupilGroup.rotation.y = THREE.MathUtils.damp(rig.eyeLeft.pupilGroup.rotation.y, gazeYaw, m.saccadeSpeed, safeDt);
+    rig.eyeRight.pupilGroup.rotation.y = THREE.MathUtils.damp(rig.eyeRight.pupilGroup.rotation.y, gazeYaw, m.saccadeSpeed, safeDt);
+    rig.eyeLeft.pupilGroup.rotation.x = THREE.MathUtils.damp(rig.eyeLeft.pupilGroup.rotation.x, gazePitch, m.saccadeSpeed, safeDt);
+    rig.eyeRight.pupilGroup.rotation.x = THREE.MathUtils.damp(rig.eyeRight.pupilGroup.rotation.x, gazePitch, m.saccadeSpeed, safeDt);
 
-    const browBaseY = rig.spec.eyeStyle.yOffset + rig.spec.eyeStyle.radius + 0.075;
+    const browBaseY = rig.spec.eyeStyle.yOffset + rig.spec.eyeStyle.radius * 1.11 + 0.042;
     rig.leftBrow.position.y = THREE.MathUtils.damp(rig.leftBrow.position.y, browBaseY + browLY, 12, safeDt);
     rig.rightBrow.position.y = THREE.MathUtils.damp(rig.rightBrow.position.y, browBaseY + browRY, 12, safeDt);
     rig.leftBrow.rotation.z = THREE.MathUtils.damp(rig.leftBrow.rotation.z, browLZ, 10, safeDt);
@@ -893,7 +878,7 @@ export class PetAnimationEngine {
       rig.mouthArc.rotation.z = THREE.MathUtils.damp(rig.mouthArc.rotation.z, mouthRotZ, 12, safeDt);
     }
 
-    const targetBlush = Math.min(1, 0.72 + this.blushBoost * 0.28 + (effectiveAction === 'celebrate' ? 0.22 : 0));
+    const targetBlush = Math.min(0.76, 0.44 + this.blushBoost * 0.24 + (effectiveAction === 'celebrate' ? 0.16 : 0));
     rig.cheekLeftMat.opacity = THREE.MathUtils.damp(rig.cheekLeftMat.opacity, targetBlush, 8, safeDt);
     rig.cheekRightMat.opacity = rig.cheekLeftMat.opacity;
 

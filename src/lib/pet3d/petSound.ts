@@ -53,13 +53,13 @@ function getCtx(): AudioContext | null {
   return audioCtx;
 }
 
-export type PetSoundCue = 'chirp' | 'boop' | 'jump' | 'celebrate' | 'gentle' | 'yawn' | 'wave' | 'play';
+export type PetSoundCue = 'chirp' | 'boop' | 'jump' | 'hop' | 'teleport' | 'celebrate' | 'gentle' | 'yawn' | 'wave' | 'play';
 
 export function playPetSound(cue: PetSoundCue): void {
   const settings = loadPetSoundSettings();
   if (!settings.enabled || settings.volume <= 0.01) return;
   if ((cue === 'celebrate') && !settings.celebrationEnabled) return;
-  if ((cue === 'yawn' || cue === 'play' || cue === 'jump') && !settings.ambientEnabled) return;
+  if ((cue === 'yawn' || cue === 'play' || cue === 'jump' || cue === 'hop' || cue === 'teleport') && !settings.ambientEnabled) return;
 
   const ctx = getCtx();
   if (!ctx) return;
@@ -94,8 +94,11 @@ export function playPetSound(cue: PetSoundCue): void {
   } else if (cue === 'chirp' || cue === 'wave') {
     tone('sine', 520, 740, 0, 0.09, 0.75);
     tone('sine', 660, 880, 0.09, 0.11, 0.65);
-  } else if (cue === 'jump') {
-    tone('triangle', 220, 490, 0, 0.14, 0.7);
+  } else if (cue === 'jump' || cue === 'hop') {
+    tone('triangle', 230, 520, 0, 0.13, 0.65);
+  } else if (cue === 'teleport') {
+    tone('sine', 392, 784, 0, 0.12, 0.55);
+    tone('triangle', 587, 1046, 0.11, 0.16, 0.45);
   } else if (cue === 'play') {
     tone('sine', 380, 560, 0, 0.08, 0.7);
     tone('sine', 510, 320, 0.1, 0.1, 0.55);
