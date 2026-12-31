@@ -2280,7 +2280,7 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
                             )}
 
                             {/* Effortless Primary Trade Row */}
-                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 text-xs">
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 text-xs">
                               <div className="space-y-1.5">
                                 <span className="mp-muted font-medium">Instrument</span>
                                 <InstrumentSelector
@@ -2328,34 +2328,10 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
                                   ))}
                                 </datalist>
                               </label>
-
-                              <label className="space-y-1.5">
-                                <span className="mp-muted font-medium">Profit / Loss ({currency})</span>
-                                <input
-                                  type="number"
-                                  step="0.01"
-                                  value={draft.realisedPnL ?? ''}
-                                  onChange={(e) => {
-                                    const raw = e.target.value;
-                                    const num = raw === '' ? null : Number(raw);
-                                    const patch: Partial<JournalEntry> = { realisedPnL: num };
-                                    if (
-                                      num !== null &&
-                                      Number.isFinite(num) &&
-                                      (!draft.outcome || draft.outcome === 'Open' || draft.outcome === 'N/A')
-                                    ) {
-                                      patch.outcome = num > 0 ? 'Win' : num < 0 ? 'Loss' : 'Breakeven';
-                                    }
-                                    patchDraft(patch);
-                                  }}
-                                  placeholder="0.00"
-                                  className="w-full px-3 py-2 rounded-xl border border-transparent mp-surface-2 font-mono tabular-nums mp-text"
-                                />
-                              </label>
                             </div>
 
-                            {/* Compact Levels + Outcome Row */}
-                            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 text-xs">
+                            {/* Compact Levels Row */}
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
                               <label className="space-y-1">
                                 <span className="mp-faint">Entry price</span>
                                 <input
@@ -2399,20 +2375,6 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
                                   placeholder="e.g. 0.5 lots / 1%"
                                   className="w-full px-3 py-1.5 rounded-lg border border-transparent mp-surface-2 font-mono mp-text"
                                 />
-                              </label>
-                              <label className="space-y-1">
-                                <span className="mp-faint">Result</span>
-                                <select
-                                  value={draft.outcome || 'Open'}
-                                  onChange={(e) => patchDraft({ outcome: e.target.value as TradeOutcome })}
-                                  className="w-full px-3 py-1.5 rounded-lg border border-transparent mp-surface-2 mp-text"
-                                >
-                                  <option value="Open">Open</option>
-                                  <option value="Win">Profit (Win)</option>
-                                  <option value="Loss">Loss</option>
-                                  <option value="Breakeven">Breakeven</option>
-                                  <option value="No Trade">No Trade</option>
-                                </select>
                               </label>
                             </div>
 
@@ -2803,6 +2765,68 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
                                 </label>
                               </div>
 
+                              {renderDropzone('close', closeAttachments, closeImgInputRef, 'Final close screenshot (optional)', 'Capture the exit mark and final chart context')}
+
+                              {/* Closed Trade Outcome & Realised P&L */}
+                              <div className="p-4 rounded-xl mp-surface-2 border mp-border space-y-3 text-xs">
+                                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                                  <div>
+                                    <p className="font-semibold mp-text">Closed trade result</p>
+                                    <p className="text-[11px] mp-faint">Record the final amount made or lost once the position is closed.</p>
+                                  </div>
+                                  {netOutcome !== null && (
+                                    <span
+                                      className={`text-base font-mono font-semibold tabular-nums ${
+                                        netOutcome > 0 ? 'mp-green' : netOutcome < 0 ? 'mp-red' : 'mp-text'
+                                      }`}
+                                    >
+                                      {formatMoney(netOutcome, currency)}
+                                    </span>
+                                  )}
+                                </div>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                                  <label className="space-y-1.5">
+                                    <span className="mp-muted font-medium">Profit / Loss ({currency})</span>
+                                    <input
+                                      type="number"
+                                      step="0.01"
+                                      value={draft.realisedPnL ?? ''}
+                                      onChange={(e) => {
+                                        const raw = e.target.value;
+                                        const num = raw === '' ? null : Number(raw);
+                                        const patch: Partial<JournalEntry> = { realisedPnL: num };
+                                        if (
+                                          num !== null &&
+                                          Number.isFinite(num) &&
+                                          (!draft.outcome || draft.outcome === 'Open' || draft.outcome === 'N/A')
+                                        ) {
+                                          patch.outcome = num > 0 ? 'Win' : num < 0 ? 'Loss' : 'Breakeven';
+                                        }
+                                        patchDraft(patch);
+                                      }}
+                                      placeholder="0.00 (use - for a loss)"
+                                      className="w-full px-3.5 py-2.5 rounded-xl border mp-border mp-surface font-mono tabular-nums mp-text"
+                                    />
+                                  </label>
+
+                                  <label className="space-y-1.5">
+                                    <span className="mp-muted font-medium">Result</span>
+                                    <select
+                                      value={draft.outcome || 'Open'}
+                                      onChange={(e) => patchDraft({ outcome: e.target.value as TradeOutcome })}
+                                      className="w-full px-3.5 py-2.5 rounded-xl border mp-border mp-surface mp-text"
+                                    >
+                                      <option value="Open">Open</option>
+                                      <option value="Win">Profit (Win)</option>
+                                      <option value="Loss">Loss</option>
+                                      <option value="Breakeven">Breakeven</option>
+                                      <option value="No Trade">No Trade</option>
+                                    </select>
+                                  </label>
+                                </div>
+                              </div>
+
                               {draft.outcome === 'Win' && draft.ruleAdherence === 'Rule Break' && (
                                 <div className="p-3.5 rounded-xl mp-red-bg text-xs">
                                   Profitable rule-break: this trade made money, yet rules were broken. Keep financial outcome separate from execution discipline.
@@ -2813,8 +2837,6 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
                                   Disciplined loss: you honoured your plan on a valid losing setup. That is real progress.
                                 </div>
                               )}
-
-                              {renderDropzone('close', closeAttachments, closeImgInputRef, 'Final close screenshot (optional)', 'Capture the exit mark and final chart context')}
 
                               <NotebookPad
                                 label="Why did you close & emotional reaction"
