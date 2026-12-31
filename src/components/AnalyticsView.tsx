@@ -60,6 +60,7 @@ export function AnalyticsView({ onOpenTrades }: AnalyticsViewProps) {
     () =>
       entries.filter((e) => {
         if (e.entryType !== 'trade') return false;
+        if (e.accountType === 'Backtest') return false;
         if (accountFilter !== 'Combined' && e.accountType !== accountFilter) return false;
         if (!isInDateRange(e.date, dateRange)) return false;
         if (instrumentFilter !== 'All' && e.instrument !== instrumentFilter) return false;

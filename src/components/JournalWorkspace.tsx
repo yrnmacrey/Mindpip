@@ -28,10 +28,10 @@ import {
 } from 'lucide-react';
 import { useApp } from '../contexts/AppContext';
 import type {
-  AccountType,
   AttachmentMeta,
   CheckInPhase,
   ChecklistSnapshot,
+  EntryAccountType,
   EntryType,
   ExecutionQuality,
   JournalEntry,
@@ -55,6 +55,7 @@ import {
   COVER_ART_STORAGE_KEY,
   MOTIVATING_COVERS,
   getMotivatingCover,
+  isCoverRecipe,
   pickNextUnusedCoverRecipe,
 } from '../lib/covers';
 import { recordPetActivity } from '../lib/streakPet';
@@ -325,7 +326,7 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
   const [selectedEntryId, setSelectedEntryId] = useState<string | null>(null);
   const [bookTab, setBookTab] = useState<BookViewTab>('book');
   const [searchQuery, setSearchQuery] = useState('');
-  const [filterAccount, setFilterAccount] = useState<'All' | 'Live' | 'Demo'>('All');
+  const [filterAccount, setFilterAccount] = useState<'All' | EntryAccountType>('All');
   const [filterType, setFilterType] = useState<'All' | EntryType>('All');
   const [creatingBook, setCreatingBook] = useState(false);
   const [openingBook, setOpeningBook] = useState<OpeningBookData | null>(null);
@@ -405,22 +406,66 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
     });
   }, []);
 
-  // Assign stable sequential indices so adjacent books receive distinct generated covers by default.
-  const coverIndexMap = useMemo(() => {
-    const sorted = [...entries].sort(
-      (a, b) => (b.date || '').localeCompare(a.date || '') || (a.id || '').localeCompare(b.id || '')
-    );
-    const map: Record<string, number> = {};
-    sorted.forEach((e, i) => {
-      map[e.id] = i;
-    });
+  // Combine cloud-synced cover recipes stored in entry.coverColor with local overrides.
+  const resolvedCoverOverrides = useMemo(() => {
+    const merged: Record<string, string> = {};
+    for (const e of entries) {
+      if (isCoverRecipe(e.coverColor)) {
+        merged[e.id] = e.coverColor!;
+      }
+    }
+    for (const [id, val] of Object.entries(coverArtOverrides)) {
+      if (val) merged[id] = val;
+    }
+    return merged;
+  }, [entries, coverArtOverrides]);
+
+  // Guaranteed non-repeating cover assignment for every book on the shelf
+  // (existing books without a saved recipe get a salted random-hash cover avoiding all used photos/signatures).
+  const shelfCoverMap = useMemo(() => {
+    const map: Record<string, ReturnType<typeof getMotivatingCover>> = {};
+    const usedPhotos = new Set<string>();
+    const usedSigs = new Set<string>();
+    const unassigned: JournalEntry[] = [];
+
+    for (const e of entries) {
+      const saved = resolvedCoverOverrides[e.id];
+      if (saved) {
+        const c = getMotivatingCover(e.id, resolvedCoverOverrides);
+        map[e.id] = c;
+        usedPhotos.add(c.id);
+        usedSigs.add(c.signature);
+      } else {
+        unassigned.push(e);
+      }
+    }
+
+    for (const e of unassigned) {
+      let attempt = 0;
+      let chosen = getMotivatingCover(e.id, resolvedCoverOverrides, `${user?.uid || 'anon'}:${attempt}`);
+      while (attempt < 60 && (usedPhotos.has(chosen.id) || usedSigs.has(chosen.signature))) {
+        attempt++;
+        chosen = getMotivatingCover(e.id, resolvedCoverOverrides, `${user?.uid || 'anon'}:${attempt}`);
+      }
+      if (usedSigs.has(chosen.signature)) {
+        attempt = 60;
+        while (attempt < 180 && usedSigs.has(chosen.signature)) {
+          attempt++;
+          chosen = getMotivatingCover(e.id, resolvedCoverOverrides, `${user?.uid || 'anon'}:${attempt}`);
+        }
+      }
+      map[e.id] = chosen;
+      usedPhotos.add(chosen.id);
+      usedSigs.add(chosen.signature);
+    }
+
     return map;
-  }, [entries]);
+  }, [entries, resolvedCoverOverrides, user?.uid]);
 
   const openBookWithAnimation = (book: JournalEntry) => {
     const { day, monthYear, weekday } = parseCoverDate(book.date);
     const status = getOutcomeLabel(book);
-    const coverArt = getMotivatingCover(book.id, coverArtOverrides, coverIndexMap[book.id]);
+    const coverArt = shelfCoverMap[book.id] || getMotivatingCover(book.id, resolvedCoverOverrides, user?.uid);
     const quote = getQuoteForBook(book.id, quoteOffsets[book.id] || 0);
     const net =
       book.entryType === 'trade' && book.realisedPnL !== null && book.realisedPnL !== undefined && book.outcome !== 'Open'
@@ -470,6 +515,9 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
       writeJson(COVER_ART_STORAGE_KEY, next);
       return next;
     });
+    if (draftRef.current?.id === entryId && isCoverRecipe(artId)) {
+      patchDraft({ coverColor: artId }, true);
+    }
   };
 
   const setBookCoverColor = (entryId: string, colorId: string) => {
@@ -500,8 +548,8 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
   const [tagInput, setTagInput] = useState('');
   const saveTimerRef = useRef<number | null>(null);
 
-  // Live/Demo change audit prompt
-  const [acctChangeTarget, setAcctChangeTarget] = useState<AccountType | null>(null);
+  // Live/Demo/Backtest change audit prompt
+  const [acctChangeTarget, setAcctChangeTarget] = useState<EntryAccountType | null>(null);
   const [acctChangeReason, setAcctChangeReason] = useState('');
 
   // Screenshot previews from cloud-synced vault
@@ -655,7 +703,7 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
 
   const handleCreateBook = async (
     entryType: EntryType = 'trade',
-    explicitAccountType?: AccountType,
+    explicitAccountType?: EntryAccountType,
     explicitNotebookId?: string,
     explicitSectionId?: string
   ) => {
@@ -670,7 +718,10 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
         nbId = await createNotebook({
           title: 'Trading Journal',
           category: 'trading',
-          defaultAccountType: explicitAccountType || preferences?.defaultAccountType || 'Demo',
+          defaultAccountType:
+            explicitAccountType === 'Live' || explicitAccountType === 'Demo'
+              ? explicitAccountType
+              : preferences?.defaultAccountType || 'Demo',
         });
       }
       let secId =
@@ -685,7 +736,7 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
         });
       }
       const nb = notebooks.find((n) => n.id === nbId);
-      const defaultAcct: AccountType =
+      const defaultAcct: EntryAccountType =
         explicitAccountType ||
         (filterAccount !== 'All' ? filterAccount : nb?.defaultAccountType || preferences?.defaultAccountType || 'Demo');
       const defaultChecklist = checklists[0];
@@ -720,23 +771,25 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
         note: `${formatShortDate(dateStr)} — Market Note`,
       };
 
+      const existingIds = entries.map((e) => e.id);
+      const freshCoverRecipe = pickNextUnusedCoverRecipe(existingIds, resolvedCoverOverrides);
+
       const newId = await createEntry({
         notebookId: nbId,
         sectionId: secId,
         entryType,
-        title: titleMap[entryType],
+        title: defaultAcct === 'Backtest' ? `${formatShortDate(dateStr)} — Backtest` : titleMap[entryType],
         date: dateStr,
         time: nowTimeHM(),
         accountType: defaultAcct,
+        backtestFromDate: defaultAcct === 'Backtest' ? dateStr : undefined,
         direction: entryType === 'trade' ? 'Long' : 'N/A',
         outcome: entryType === 'trade' ? 'Open' : 'N/A',
         checklistSnapshot: snapshot,
+        coverColor: freshCoverRecipe,
       });
       if (newId) {
-        const existingSortedIds = [...entries]
-          .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (a.id || '').localeCompare(b.id || ''))
-          .map((e) => e.id);
-        setBookCoverArt(newId, pickNextUnusedCoverRecipe(existingSortedIds, coverArtOverrides));
+        setBookCoverArt(newId, freshCoverRecipe);
         trackRecent(newId);
         setSelectedEntryId(newId);
         setBookTab('book');
@@ -1010,6 +1063,9 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
       const hay = [
         e.title,
         e.date,
+        e.backtestFromDate,
+        e.backtestToDate,
+        e.backtestTimeframe,
         e.instrument,
         e.strategyName,
         e.outcome,
@@ -1442,7 +1498,7 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
 
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="inline-flex items-center p-1 rounded-xl mp-surface-2 text-xs">
-                    {(['All', 'Live', 'Demo'] as const).map((f) => {
+                    {(['All', 'Live', 'Demo', 'Backtest'] as const).map((f) => {
                       const count = f === 'All' ? entries.length : entries.filter((e) => e.accountType === f).length;
                       return (
                         <button
@@ -1453,7 +1509,9 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
                             filterAccount === f
                               ? f === 'Live'
                                 ? 'mp-green-bg mp-shadow-sm'
-                                : 'mp-surface mp-text mp-shadow-sm'
+                                : f === 'Backtest'
+                                  ? 'bg-sky-500/20 text-sky-300 mp-shadow-sm'
+                                  : 'mp-surface mp-text mp-shadow-sm'
                               : 'mp-muted hover:mp-text'
                           }`}
                         >
@@ -1508,19 +1566,27 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
                       type="button"
                       disabled={creatingBook}
                       onClick={() => handleCreateBook('trade', 'Demo')}
-                      className="w-full py-2.5 px-4 rounded-xl text-xs font-semibold mp-surface-2 hover:opacity-85 disabled:opacity-50 cursor-pointer"
+                      className="w-full py-2 px-4 rounded-xl text-xs font-semibold mp-surface-2 hover:opacity-85 disabled:opacity-50 cursor-pointer"
                     >
                       New Demo trade
+                    </button>
+                    <button
+                      type="button"
+                      disabled={creatingBook}
+                      onClick={() => handleCreateBook('trade', 'Backtest')}
+                      className="w-full py-2 px-4 rounded-xl text-xs font-semibold border border-sky-500/35 bg-sky-500/12 text-sky-500 dark:text-sky-300 hover:bg-sky-500/20 disabled:opacity-50 cursor-pointer"
+                    >
+                      New Backtest
                     </button>
                   </div>
                   <p className="text-[11px] font-mono mp-faint">{todayISO()}</p>
                 </div>
 
-                {/* 12 Unique Cinematic Motivational Hardcover Books (Dark Cinematic / Light Editorial) */}
+                {/* Unique Randomized Cinematic Motivational Hardcover Books */}
                 {filteredBooks.map((book, idx) => {
                   const { day, monthYear } = parseCoverDate(book.date);
                   const status = getOutcomeLabel(book);
-                  const coverArt = getMotivatingCover(book.id, coverArtOverrides, coverIndexMap[book.id] ?? idx);
+                  const coverArt = shelfCoverMap[book.id] || getMotivatingCover(book.id, resolvedCoverOverrides, user?.uid);
                   const pal = isLightTheme ? coverArt.light : coverArt.dark;
                   const completion = computeCompletion(book);
                   const net =
@@ -1554,7 +1620,11 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
                         compact
                         dateDay={day}
                         dateMonthYear={monthYear}
-                        metaLabel={book.instrument || book.accountType}
+                        metaLabel={
+                          book.accountType === 'Backtest'
+                            ? `Backtest · ${book.instrument || book.backtestFromDate || book.date}`
+                            : book.instrument || book.accountType
+                        }
                         topRight={
                           <button
                             type="button"
@@ -1955,10 +2025,10 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
                           </span>
                         </div>
 
-                        {/* Inside-Journal Signature Quote & 12-Cover Collection Picker */}
+                        {/* Inside-Journal Signature Quote & Cover Collection Picker */}
                         <section className="mp-surface border mp-border rounded-2xl mp-shadow-sm overflow-visible">
                           {(() => {
-                            const activeCover = getMotivatingCover(draft.id, coverArtOverrides, coverIndexMap[draft.id]);
+                            const activeCover = shelfCoverMap[draft.id] || getMotivatingCover(draft.id, resolvedCoverOverrides, user?.uid);
                             const activePal = isLightTheme ? activeCover.light : activeCover.dark;
                             return (
                               <div
@@ -2055,13 +2125,10 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
                                   <button
                                     type="button"
                                     onClick={() => {
-                                      const existingSortedIds = [...entries]
-                                        .sort((a, b) => (b.date || '').localeCompare(a.date || '') || (a.id || '').localeCompare(b.id || ''))
-                                        .map((e) => e.id);
+                                      const existingIds = entries.map((e) => e.id);
                                       const nextRecipe = pickNextUnusedCoverRecipe(
-                                        existingSortedIds,
-                                        coverArtOverrides,
-                                        Math.floor(Math.random() * 60) + 1
+                                        existingIds,
+                                        resolvedCoverOverrides
                                       );
                                       setBookCoverArt(draft.id, nextRecipe);
                                     }}
@@ -2108,7 +2175,7 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
 
                               <div className="flex flex-wrap items-center gap-3">
                                 <div className="inline-flex items-center p-1 rounded-xl mp-surface-2">
-                                  {(['Live', 'Demo'] as AccountType[]).map((at) => {
+                                  {(['Live', 'Demo', 'Backtest'] as EntryAccountType[]).map((at) => {
                                     const active = draft.accountType === at;
                                     return (
                                       <button
@@ -2120,11 +2187,13 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
                                             setAcctChangeReason('');
                                           }
                                         }}
-                                        className={`px-3.5 py-1 text-xs font-mono font-medium rounded-lg transition-all cursor-pointer ${
+                                        className={`px-3 py-1 text-xs font-mono font-medium rounded-lg transition-all cursor-pointer ${
                                           active
                                             ? at === 'Live'
                                               ? 'mp-green-bg mp-shadow-sm'
-                                              : 'mp-surface mp-text mp-shadow-sm'
+                                              : at === 'Backtest'
+                                                ? 'bg-sky-500/20 text-sky-500 dark:text-sky-300 mp-shadow-sm'
+                                                : 'mp-surface mp-text mp-shadow-sm'
                                             : 'mp-faint hover:mp-text'
                                         }`}
                                       >
@@ -2171,6 +2240,42 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
                                 >
                                   Confirm
                                 </button>
+                              </div>
+                            )}
+
+                            {draft.accountType === 'Backtest' && (
+                              <div className="p-3.5 rounded-xl border border-sky-500/25 bg-sky-500/8 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                                <label className="space-y-1">
+                                  <span className="font-medium text-sky-600 dark:text-sky-300">Backtest from date</span>
+                                  <input
+                                    type="date"
+                                    value={draft.backtestFromDate || draft.date || ''}
+                                    onChange={(e) => patchDraft({ backtestFromDate: e.target.value })}
+                                    className="w-full px-3 py-1.5 rounded-lg border border-sky-500/25 mp-surface font-mono tabular-nums mp-text"
+                                  />
+                                </label>
+                                <label className="space-y-1">
+                                  <span className="mp-muted">Backtest to date (optional)</span>
+                                  <input
+                                    type="date"
+                                    value={draft.backtestToDate || ''}
+                                    onChange={(e) => patchDraft({ backtestToDate: e.target.value })}
+                                    className="w-full px-3 py-1.5 rounded-lg border border-transparent mp-surface font-mono tabular-nums mp-text"
+                                  />
+                                </label>
+                                <label className="space-y-1">
+                                  <span className="mp-muted">Timeframe (optional)</span>
+                                  <select
+                                    value={draft.backtestTimeframe || ''}
+                                    onChange={(e) => patchDraft({ backtestTimeframe: e.target.value })}
+                                    className="w-full px-3 py-1.5 rounded-lg border border-transparent mp-surface mp-text"
+                                  >
+                                    <option value="">Select timeframe…</option>
+                                    {['1m', '5m', '15m', '30m', '1H', '4H', 'Daily', 'Weekly'].map((tf) => (
+                                      <option key={tf} value={tf}>{tf}</option>
+                                    ))}
+                                  </select>
+                                </label>
                               </div>
                             )}
 

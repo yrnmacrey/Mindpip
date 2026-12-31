@@ -29,6 +29,7 @@ import {
   Mic,
   FileText,
   Sparkles,
+  FlaskConical,
 } from 'lucide-react';
 import { AppProvider, useApp } from './contexts/AppContext';
 import type { NavSection } from './types/mindpip';
@@ -41,7 +42,9 @@ import { DeskStatusBar } from './components/DeskStatusBar';
 import { StreakPetWidget } from './components/StreakPetWidget';
 import { FloatingStreakDog } from './components/FloatingStreakDog';
 import { computeJournalingDates } from './lib/streakPet';
+import { isCoverRecipe, pickNextUnusedCoverRecipe } from './lib/covers';
 import { JournalWorkspace } from './components/JournalWorkspace';
+import { BacktestView } from './components/BacktestView';
 import { OverviewView } from './components/OverviewView';
 import { TradesView, type TradesInitialFilter } from './components/TradesView';
 import { CalendarView } from './components/CalendarView';
@@ -73,6 +76,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard, group: 'core' },
   { id: 'trades', label: 'Trades', icon: ArrowLeftRight, group: 'core' },
   { id: 'journal', label: 'Journal', icon: BookOpen, group: 'core' },
+  { id: 'backtest', label: 'Backtest', icon: FlaskConical, group: 'core' },
   { id: 'calendar', label: 'Calendar', icon: CalendarDays, group: 'core' },
   { id: 'analytics', label: 'Analytics', icon: BarChart3, group: 'core' },
   { id: 'psychology', label: 'Psychology', icon: Brain, group: 'core' },
@@ -469,8 +473,12 @@ function WorkspaceShell({ splashDone }: { splashDone: boolean }) {
     setCreateMenuOpen(false);
   };
 
-  const handleQuickCreate = async (kind: 'trade' | 'reflection' | 'voice' | 'weekly' | 'strategy' | 'community') => {
+  const handleQuickCreate = async (kind: 'trade' | 'backtest' | 'reflection' | 'voice' | 'weekly' | 'strategy' | 'community') => {
     setCreateMenuOpen(false);
+    if (kind === 'backtest') {
+      navigate('backtest');
+      return;
+    }
     if (kind === 'weekly') {
       navigate('weekly');
       return;
@@ -498,6 +506,15 @@ function WorkspaceShell({ splashDone }: { splashDone: boolean }) {
         : kind === 'voice'
           ? 'Voice reflection'
           : 'Daily reflection';
+    const existingCoverOverrides: Record<string, string> = {};
+    for (const e of entries) {
+      if (isCoverRecipe(e.coverColor)) existingCoverOverrides[e.id] = e.coverColor!;
+    }
+    const freshCoverRecipe = pickNextUnusedCoverRecipe(
+      entries.map((e) => e.id),
+      existingCoverOverrides
+    );
+
     const createdId = await createEntry({
       notebookId: targetNb.id,
       sectionId: targetSec.id,
@@ -508,6 +525,7 @@ function WorkspaceShell({ splashDone }: { splashDone: boolean }) {
       accountType: accountFilter === 'Combined' ? preferences?.defaultAccountType || 'Demo' : accountFilter,
       outcome: kind === 'trade' ? 'Open' : 'N/A',
       direction: kind === 'trade' ? 'Long' : 'N/A',
+      coverColor: freshCoverRecipe,
     });
     openEntry(createdId);
   };
@@ -596,6 +614,8 @@ function WorkspaceShell({ splashDone }: { splashDone: boolean }) {
             onEntryOpened={() => setDeepLinkEntryId(null)}
           />
         );
+      case 'backtest':
+        return <BacktestView onOpenEntry={openEntry} />;
       case 'overview':
         return (
           <OverviewView
@@ -904,6 +924,7 @@ function WorkspaceShell({ splashDone }: { splashDone: boolean }) {
                     <div className="mp-panel-enter absolute right-0 top-10 z-40 w-52 rounded-xl border mp-border mp-surface mp-shadow p-1.5 space-y-0.5">
                       {[
                         { id: 'trade', label: 'Trade entry', icon: ArrowLeftRight },
+                        { id: 'backtest', label: 'Backtest log', icon: FlaskConical },
                         { id: 'reflection', label: 'Daily reflection', icon: FileText },
                         { id: 'voice', label: 'Voice note', icon: Mic },
                         { id: 'weekly', label: 'Weekly prep', icon: CalendarClock },
@@ -915,7 +936,7 @@ function WorkspaceShell({ splashDone }: { splashDone: boolean }) {
                           <button
                             key={item.id}
                             type="button"
-                            onClick={() => void handleQuickCreate(item.id as 'trade' | 'reflection' | 'voice' | 'weekly' | 'strategy' | 'community')}
+                            onClick={() => void handleQuickCreate(item.id as 'trade' | 'backtest' | 'reflection' | 'voice' | 'weekly' | 'strategy' | 'community')}
                             className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs mp-text hover:mp-surface-2 transition-colors cursor-pointer text-left"
                           >
                             <ItemIcon className="w-3.5 h-3.5 mp-green shrink-0" />

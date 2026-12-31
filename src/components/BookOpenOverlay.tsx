@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { formatMoney } from '../lib/format';
 import type { MotivatingCover } from '../lib/covers';
 import { BookCoverFace } from './BookCoverFace';
+import type { EntryAccountType } from '../types/mindpip';
 
 export interface OpeningBookData {
   id: string;
@@ -9,7 +10,7 @@ export interface OpeningBookData {
   day: string;
   monthYear: string;
   weekday: string;
-  accountType: 'Live' | 'Demo';
+  accountType: EntryAccountType;
   instrument?: string;
   direction?: string;
   statusLabel: string;

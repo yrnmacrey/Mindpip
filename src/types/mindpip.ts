@@ -1,5 +1,6 @@
 export type ThemeMode = 'dark' | 'light';
 export type AccountType = 'Live' | 'Demo';
+export type EntryAccountType = 'Live' | 'Demo' | 'Backtest';
 export type AccountFilter = 'Live' | 'Demo' | 'Combined';
 export type EntryType = 'trade' | 'reflection' | 'voice' | 'note';
 export type TradeDirection = 'Long' | 'Short' | 'N/A';
@@ -18,6 +19,7 @@ export type NavSection =
   | 'overview'
   | 'trades'
   | 'journal'
+  | 'backtest'
   | 'calendar'
   | 'psychology'
   | 'analytics'
@@ -207,7 +209,10 @@ export interface JournalEntry {
   time?: string;
   instrument?: string;
   direction?: TradeDirection;
-  accountType: AccountType;
+  accountType: EntryAccountType;
+  backtestFromDate?: string;
+  backtestToDate?: string;
+  backtestTimeframe?: string;
   strategyName?: string;
   sessionId?: string;
   tags?: string[];

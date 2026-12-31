@@ -13,8 +13,10 @@ export function ReportsView() {
   const handleExportMarkdown = () => {
     const liveTrades = entries.filter((e) => e.entryType === 'trade' && e.accountType === 'Live');
     const demoTrades = entries.filter((e) => e.entryType === 'trade' && e.accountType === 'Demo');
+    const backtestTrades = entries.filter((e) => e.entryType === 'trade' && e.accountType === 'Backtest');
     const liveNet = liveTrades.filter((t) => !['Open', 'No Trade', 'N/A'].includes(t.outcome || '')).reduce((s, t) => s + netRealised(t), 0);
     const demoNet = demoTrades.filter((t) => !['Open', 'No Trade', 'N/A'].includes(t.outcome || '')).reduce((s, t) => s + netRealised(t), 0);
+    const backtestNet = backtestTrades.filter((t) => !['Open', 'No Trade', 'N/A'].includes(t.outcome || '')).reduce((s, t) => s + netRealised(t), 0);
     const md = [
       `# TradeMind Report — ${todayISO()}`,
       `> The trader is the edge.`,
@@ -22,6 +24,7 @@ export function ReportsView() {
       `## Account Separation Summary`,
       `- Live trades: ${liveTrades.length} | Realised net: ${formatMoney(liveNet, currency)}`,
       `- Demo trades: ${demoTrades.length} | Realised net: ${formatMoney(demoNet, currency)}`,
+      `- Backtest trades: ${backtestTrades.length} | Simulated net: ${formatMoney(backtestNet, currency)}`,
       `- Psychology check-ins logged: ${checkIns.length}`,
       ``,
       `## Journal Entries (${entries.length})`,

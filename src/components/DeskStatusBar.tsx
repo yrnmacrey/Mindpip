@@ -71,7 +71,7 @@ export function DeskStatusBar() {
       if (e.accountType === 'Live') {
         liveClosed += 1;
         liveNet += val;
-      } else {
+      } else if (e.accountType === 'Demo') {
         demoClosed += 1;
         demoNet += val;
       }

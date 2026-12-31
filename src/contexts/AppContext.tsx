@@ -874,6 +874,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (data.coverColor) cleanData.coverColor = clampStr(data.coverColor, 32);
     if (data.parentPageId) cleanData.parentPageId = clampStr(data.parentPageId, 128);
     if (data.checklistSnapshot) cleanData.checklistSnapshot = data.checklistSnapshot;
+    if (data.backtestFromDate) cleanData.backtestFromDate = clampStr(data.backtestFromDate, 20);
+    if (data.backtestToDate) cleanData.backtestToDate = clampStr(data.backtestToDate, 20);
+    if (data.backtestTimeframe) cleanData.backtestTimeframe = clampStr(data.backtestTimeframe, 32);
     const sanitizedCreate = sanitizeForFirestore(cleanData);
 
     const writeCreate = () => setDoc(doc(db, 'users', uid, 'entries', id), sanitizedCreate);
@@ -910,6 +913,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const allowedKeys: (keyof JournalEntry)[] = [
       'notebookId', 'sectionId', 'parentPageId', 'entryType',
       'title', 'date', 'time', 'instrument', 'direction', 'accountType',
+      'backtestFromDate', 'backtestToDate', 'backtestTimeframe',
       'strategyName', 'sessionId', 'tags', 'outcome', 'realisedPnL',
       'feesSwaps', 'unrealisedPnL', 'riskPercent', 'plannedRR', 'achievedR',
       'executionQuality', 'ruleAdherence', 'confidence',
@@ -921,6 +925,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (k === 'title') update[k] = clampStr(String(patch[k]).trim() || 'Untitled Entry', 200);
         else if (k === 'date') update[k] = clampStr(String(patch[k] || todayISO()), 20);
         else if (k === 'time') update[k] = clampStr(String(patch[k] || ''), 16);
+        else if (k === 'backtestFromDate') update[k] = clampStr(String(patch[k] || ''), 20);
+        else if (k === 'backtestToDate') update[k] = clampStr(String(patch[k] || ''), 20);
+        else if (k === 'backtestTimeframe') update[k] = clampStr(String(patch[k] || ''), 32);
         else if (k === 'reflection') update[k] = clampStr(String(patch[k] || ''), 20000);
         else if (k === 'instrument') update[k] = clampStr(String(patch[k] || ''), 32);
         else if (k === 'strategyName') update[k] = clampStr(String(patch[k] || ''), 100);

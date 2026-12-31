@@ -171,6 +171,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'ownerId', 'notebookId', 'sectionId', 'parentPageId', 'entryType',
           'title', 'date', 'time', 'instrument', 'direction', 'accountType',
+          'backtestFromDate', 'backtestToDate', 'backtestTimeframe',
           'strategyName', 'sessionId', 'tags', 'outcome', 'realisedPnL',
           'feesSwaps', 'unrealisedPnL', 'riskPercent', 'plannedRR', 'achievedR',
           'executionQuality', 'ruleAdherence', 'confidence',
@@ -188,7 +189,10 @@ service cloud.firestore {
         && optStr(data, 'time', 16)
         && optStr(data, 'instrument', 32)
         && (!('direction' in data) || data.direction in ['Long', 'Short', 'N/A'])
-        && data.accountType in ['Live', 'Demo']
+        && data.accountType in ['Live', 'Demo', 'Backtest']
+        && optStr(data, 'backtestFromDate', 20)
+        && optStr(data, 'backtestToDate', 20)
+        && optStr(data, 'backtestTimeframe', 32)
         && optStr(data, 'strategyName', 100)
         && optStr(data, 'sessionId', 128)
         && optList(data, 'tags', 20)
@@ -497,6 +501,7 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly([
           'notebookId', 'sectionId', 'parentPageId', 'entryType',
           'title', 'date', 'time', 'instrument', 'direction', 'accountType',
+          'backtestFromDate', 'backtestToDate', 'backtestTimeframe',
           'strategyName', 'sessionId', 'tags', 'outcome', 'realisedPnL',
           'feesSwaps', 'unrealisedPnL', 'riskPercent', 'plannedRR', 'achievedR',
           'executionQuality', 'ruleAdherence', 'confidence',

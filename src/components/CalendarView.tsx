@@ -322,6 +322,7 @@ export function CalendarView({ onOpenEntry }: CalendarViewProps) {
   const q = searchQuery.trim().toLowerCase();
   const filteredEntries = useMemo(() => {
     return entries.filter((e) => {
+      if (e.accountType === 'Backtest') return false;
       if (accountFilter !== 'Combined' && e.accountType !== accountFilter) return false;
       if (instrumentFilter !== 'All' && e.instrument !== instrumentFilter) return false;
       if (strategyFilter !== 'All' && e.strategyName !== strategyFilter) return false;

@@ -35,9 +35,13 @@ export function BookCoverFace({
   const pal = isLight ? cover.light : cover.dark;
   const isSplit = cover.layout === 'split-band';
 
+  const transforms: string[] = [];
+  if (cover.imageFlipX) transforms.push('scaleX(-1)');
+  if (cover.imageScale) transforms.push(`scale(${cover.imageScale})`);
+
   const imgStyle = {
     objectPosition: cover.objectPosition,
-    transform: cover.imageScale ? `scale(${cover.imageScale})` : undefined,
+    transform: transforms.length > 0 ? transforms.join(' ') : undefined,
     filter: cover.photoFilter,
   };
 

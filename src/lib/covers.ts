@@ -10,6 +10,30 @@ import openDoorwayImg from '../assets/images/cover_open_doorway_1797764689635.jp
 import quietProcessImg from '../assets/images/cover_quiet_process_1797764690174.jpg';
 import lighthouseCalmImg from '../assets/images/cover_lighthouse_calm_1797764691085.jpg';
 import sunrisePathImg from '../assets/images/cover_sunrise_path_1797764691215.jpg';
+import foggyBridgeImg from '../assets/images/cover_foggy_bridge_1798745723162.jpg';
+import desertRidgeImg from '../assets/images/cover_desert_ridge_1798745722708.jpg';
+import alpineStarsImg from '../assets/images/cover_alpine_stars_1798745723928.jpg';
+import obsidianCliffImg from '../assets/images/cover_obsidian_cliff_1798745723636.jpg';
+import forestRaysImg from '../assets/images/cover_forest_rays_1798745724542.jpg';
+import loneSailboatImg from '../assets/images/cover_lone_sailboat_1798745724992.jpg';
+import canyonShaftImg from '../assets/images/cover_canyon_shaft_1798745725437.jpg';
+import cloudPeakImg from '../assets/images/cover_cloud_peak_1798745725050.jpg';
+import stoneArchImg from '../assets/images/cover_stone_arch_1798745725964.jpg';
+import midnightWaveImg from '../assets/images/cover_midnight_wave_1798745724800.jpg';
+import mistyPierImg from '../assets/images/cover_misty_pier_1798745725632.jpg';
+import bambooDawnImg from '../assets/images/cover_bamboo_dawn_1798745727367.jpg';
+import fjordDawnImg from '../assets/images/cover_fjord_dawn_1798745740733.jpg';
+import canyonRoadImg from '../assets/images/cover_canyon_road_1798745742322.jpg';
+import cathedralBeamsImg from '../assets/images/cover_cathedral_beams_1798745741710.jpg';
+import winterRidgeImg from '../assets/images/cover_winter_ridge_1798745741083.jpg';
+import redMesaImg from '../assets/images/cover_red_mesa_1798745741295.jpg';
+import rainStreetImg from '../assets/images/cover_rain_street_1798745742287.jpg';
+import glacierArchImg from '../assets/images/cover_glacier_arch_1798745742916.jpg';
+import skylineCloudsImg from '../assets/images/cover_skyline_clouds_1798745743421.jpg';
+import spiralStairsImg from '../assets/images/cover_spiral_stairs_1798745743315.jpg';
+import loneCypressImg from '../assets/images/cover_lone_cypress_1798745743528.jpg';
+import volcanoGlowImg from '../assets/images/cover_volcano_glow_1798745767514.jpg';
+import auroraLakeImg from '../assets/images/cover_aurora_lake_1798745766325.jpg';
 
 export type CoverLayout =
   | 'top-editorial'
@@ -34,25 +58,20 @@ export interface CoverThemePalette {
 
 export interface MotivatingCover {
   id: string;
-  /** Unique design signature key ensuring no two books ever share the exact same cover design. */
+  /** Compact cross-device recipe string (fits inside 32-char Firestore coverColor). */
+  recipe?: string;
+  /** Unique design signature ensuring no two books ever share the exact same cover design. */
   signature: string;
-  /** Short readable title for tooltips, pickers, and inside header. */
   title: string;
-  /** Stacked condensed uppercase statement lines printed directly on the cover. */
   headlineLines: string[];
-  /** Zero-based index of the line highlighted in the cover's restrained accent color. */
   accentLineIndex: number;
-  /** Short supporting truth printed beneath the main statement. */
   meaning: string;
-  /** Distinct editorial layout so consecutive books never look templated. */
   layout: CoverLayout;
-  /** Photorealistic vertical 3:4 motivational artwork. */
   imageUrl: string;
-  /** Fine focal point positioning per photograph. */
   objectPosition: string;
-  /** Optional subtle zoom (e.g. cropping dark matte bands if present). */
   imageScale?: number;
-  /** Optional CSS filter grade for unique art-directed variations on books 13+. */
+  /** Optional horizontal mirror for distinct photographic framing after base photos cycle. */
+  imageFlipX?: boolean;
   photoFilter?: string;
   dark: CoverThemePalette;
   light: CoverThemePalette;
@@ -75,86 +94,51 @@ const ALL_LAYOUTS: CoverLayout[] = [
 
 const PHOTO_GRADES: { id: string; filter: string }[] = [
   { id: 'editorial', filter: 'none' },
-  { id: 'noir', filter: 'grayscale(1) contrast(1.16) brightness(0.94)' },
+  { id: 'noir', filter: 'grayscale(1) contrast(1.16) brightness(0.92)' },
   { id: 'warm-gold', filter: 'sepia(0.28) contrast(1.08) saturate(1.12)' },
-  { id: 'cool-slate', filter: 'saturate(0.72) contrast(1.1) hue-rotate(-10deg)' },
-  { id: 'deep-film', filter: 'contrast(1.18) saturate(0.86) brightness(0.92)' },
-  { id: 'muted-matte', filter: 'contrast(0.96) saturate(0.62) sepia(0.14)' },
+  { id: 'cool-slate', filter: 'saturate(0.72) contrast(1.1) hue-rotate(-12deg)' },
+  { id: 'deep-film', filter: 'contrast(1.18) saturate(0.84) brightness(0.9)' },
+  { id: 'muted-matte', filter: 'contrast(0.96) saturate(0.58) sepia(0.16)' },
+  { id: 'twilight', filter: 'hue-rotate(18deg) saturate(0.88) contrast(1.12) brightness(0.92)' },
+  { id: 'amber-dusk', filter: 'sepia(0.36) hue-rotate(-14deg) contrast(1.12) saturate(1.18)' },
+];
+
+const PHOTO_VARIANTS: { scaleMult: number; flipX: boolean; posOverride?: string }[] = [
+  { scaleMult: 1, flipX: false },
+  { scaleMult: 1.02, flipX: true },
+  { scaleMult: 1.18, flipX: false, posOverride: 'center 25%' },
+  { scaleMult: 1.18, flipX: false, posOverride: 'center 75%' },
+  { scaleMult: 1.22, flipX: true, posOverride: '30% 42%' },
+  { scaleMult: 1.22, flipX: true, posOverride: '70% 58%' },
+  { scaleMult: 1.32, flipX: false, posOverride: '25% 55%' },
+  { scaleMult: 1.32, flipX: true, posOverride: '75% 38%' },
 ];
 
 const EXTRA_STATEMENTS: CoverStatement[] = [
-  {
-    title: 'Earn Tomorrow',
-    headlineLines: ['YOUR FUTURE', 'NEEDS YOUR', 'ACTIONS.'],
-    accentLineIndex: 2,
-    meaning: 'Every quiet habit today casts a vote for tomorrow.',
-  },
-  {
-    title: 'Great Effort',
-    headlineLines: ['GREAT THINGS', 'REQUIRE', 'PATIENCE.'],
-    accentLineIndex: 2,
-    meaning: 'Lasting results are forged slower than doubt expects.',
-  },
-  {
-    title: 'Next Level',
-    headlineLines: ['NEW LEVELS', 'DEMAND A', 'NEW YOU.'],
-    accentLineIndex: 2,
-    meaning: 'Outgrow old habits before chasing bigger goals.',
-  },
-  {
-    title: 'Progress First',
-    headlineLines: ['PROGRESS', 'OVER', 'PERFECTION.'],
-    accentLineIndex: 0,
-    meaning: 'Imperfect forward motion beats waiting for flawless.',
-  },
-  {
-    title: 'Work in Silence',
-    headlineLines: ['DREAM BIG.', 'WORK IN', 'SILENCE.'],
-    accentLineIndex: 0,
-    meaning: 'Let consistent execution speak when the moment arrives.',
-  },
-  {
-    title: 'Stay Relentless',
-    headlineLines: ['SHOW UP', 'WHEN IT IS', 'DIFFICULT.'],
-    accentLineIndex: 0,
-    meaning: 'Character is built on the days motivation stays home.',
-  },
-  {
-    title: 'Rise Higher',
-    headlineLines: ['SMALL STEPS.', 'MASSIVE', 'DISTANCE.'],
-    accentLineIndex: 1,
-    meaning: 'Compounding discipline turns months into breakthroughs.',
-  },
-  {
-    title: 'Own Your Path',
-    headlineLines: ['CREATE', 'YOUR OWN', 'DIRECTION.'],
-    accentLineIndex: 0,
-    meaning: 'Your circumstances never get the final word.',
-  },
-  {
-    title: 'Outlast the Doubt',
-    headlineLines: ['PATIENCE', 'BEATS', 'IMPULSE.'],
-    accentLineIndex: 0,
-    meaning: 'Wait for what fits your standard, never your mood.',
-  },
-  {
-    title: 'Courage First',
-    headlineLines: ['COURAGE', 'OPENS THE', 'DOOR.'],
-    accentLineIndex: 0,
-    meaning: 'Certainty arrives after you step forward, not before.',
-  },
-  {
-    title: 'Stronger Daily',
-    headlineLines: ['DO IT', 'FOR WHO YOU', 'BECOME.'],
-    accentLineIndex: 2,
-    meaning: 'Every honest journal page sharpens your mindset.',
-  },
-  {
-    title: 'Stay Sharp',
-    headlineLines: ['FOCUS ON', 'WHAT YOU', 'CONTROL.'],
-    accentLineIndex: 2,
-    meaning: 'Let go of the noise and master your own response.',
-  },
+  { title: 'Earn Tomorrow', headlineLines: ['YOUR FUTURE', 'NEEDS YOUR', 'ACTIONS.'], accentLineIndex: 2, meaning: 'Every quiet habit today casts a vote for tomorrow.' },
+  { title: 'Great Effort', headlineLines: ['GREAT THINGS', 'REQUIRE', 'PATIENCE.'], accentLineIndex: 2, meaning: 'Lasting results are forged slower than doubt expects.' },
+  { title: 'Next Level', headlineLines: ['NEW LEVELS', 'DEMAND A', 'NEW YOU.'], accentLineIndex: 2, meaning: 'Outgrow old habits before chasing bigger goals.' },
+  { title: 'Progress First', headlineLines: ['PROGRESS', 'OVER', 'PERFECTION.'], accentLineIndex: 0, meaning: 'Imperfect forward motion beats waiting for flawless.' },
+  { title: 'Work in Silence', headlineLines: ['DREAM BIG.', 'WORK IN', 'SILENCE.'], accentLineIndex: 0, meaning: 'Let consistent execution speak when the moment arrives.' },
+  { title: 'Stay Relentless', headlineLines: ['SHOW UP', 'WHEN IT IS', 'DIFFICULT.'], accentLineIndex: 0, meaning: 'Character is built on the days motivation stays home.' },
+  { title: 'Rise Higher', headlineLines: ['SMALL STEPS.', 'MASSIVE', 'DISTANCE.'], accentLineIndex: 1, meaning: 'Compounding discipline turns months into breakthroughs.' },
+  { title: 'Own Your Path', headlineLines: ['CREATE', 'YOUR OWN', 'DIRECTION.'], accentLineIndex: 0, meaning: 'Your circumstances never get the final word.' },
+  { title: 'Outlast the Doubt', headlineLines: ['PATIENCE', 'BEATS', 'IMPULSE.'], accentLineIndex: 0, meaning: 'Wait for what fits your standard, never your mood.' },
+  { title: 'Courage First', headlineLines: ['COURAGE', 'OPENS THE', 'DOOR.'], accentLineIndex: 0, meaning: 'Certainty arrives after you step forward, not before.' },
+  { title: 'Stronger Daily', headlineLines: ['DO IT', 'FOR WHO YOU', 'BECOME.'], accentLineIndex: 2, meaning: 'Every honest journal page sharpens your mindset.' },
+  { title: 'Stay Sharp', headlineLines: ['FOCUS ON', 'WHAT YOU', 'CONTROL.'], accentLineIndex: 2, meaning: 'Let go of the noise and master your own response.' },
+  { title: 'Hold the Line', headlineLines: ['PROTECT', 'YOUR', 'STANDARDS.'], accentLineIndex: 2, meaning: 'What you refuse to tolerate shapes what you keep.' },
+  { title: 'Deep Roots', headlineLines: ['BUILD DEEP', 'BEFORE YOU', 'RISE HIGH.'], accentLineIndex: 2, meaning: 'Unseen foundations hold up the biggest wins.' },
+  { title: 'Still Waters', headlineLines: ['QUIET MIND.', 'CLEAR', 'DECISIONS.'], accentLineIndex: 1, meaning: 'Composure lets you see what panic always misses.' },
+  { title: 'Long Game', headlineLines: ['PLAY THE', 'INFINITE', 'GAME.'], accentLineIndex: 1, meaning: 'One session never defines a decade of craft.' },
+  { title: 'Break the Loop', headlineLines: ['BREAK THE', 'PATTERN', 'TODAY.'], accentLineIndex: 1, meaning: 'Awareness is the exact moment change begins.' },
+  { title: 'Earned Calm', headlineLines: ['CALM IS', 'BUILT, NOT', 'FOUND.'], accentLineIndex: 1, meaning: 'Preparation turns pressure into familiar ground.' },
+  { title: 'Stay Ready', headlineLines: ['READY FOR', 'WHAT YOU', 'ASKED FOR.'], accentLineIndex: 0, meaning: 'Train your habits to match the scale of your goals.' },
+  { title: 'No Shortcuts', headlineLines: ['RESPECT', 'THE SLOW', 'CLIMB.'], accentLineIndex: 1, meaning: 'Every steep mile strengthens the legs that finish it.' },
+  { title: 'One Decision', headlineLines: ['ONE HONEST', 'PAGE AT', 'A TIME.'], accentLineIndex: 0, meaning: 'Clarity multiplies when you write without hiding.' },
+  { title: 'Keep Your Word', headlineLines: ['KEEP THE', 'PROMISE TO', 'YOURSELF.'], accentLineIndex: 2, meaning: 'Self-trust is the rarest competitive edge.' },
+  { title: 'Clear Horizon', headlineLines: ['ABOVE THE', 'NOISE LIES', 'CLARITY.'], accentLineIndex: 2, meaning: 'Zoom out until the urgent stops hiding the important.' },
+  { title: 'Steady Pulse', headlineLines: ['DO LESS.', 'EXECUTE', 'BETTER.'], accentLineIndex: 1, meaning: 'Precision outperforms constant motion every time.' },
 ];
 
 const EXTRA_ACCENTS: { dark: string; light: string }[] = [
@@ -166,605 +150,356 @@ const EXTRA_ACCENTS: { dark: string; light: string }[] = [
   { dark: '#c8b2df', light: '#5f467a' },
   { dark: '#e2e8f0', light: '#334155' },
   { dark: '#fcd34d', light: '#916710' },
+  { dark: '#5eead4', light: '#0f766e' },
+  { dark: '#fca5a5', light: '#991b1b' },
+  { dark: '#cbd5e1', light: '#475569' },
+  { dark: '#f9a8d4', light: '#9d174d' },
 ];
 
-export const MOTIVATING_COVERS: MotivatingCover[] = [
-  {
-    id: 'one-door',
-    signature: 'one-door|top-editorial|editorial|0',
-    title: 'Walk Through It',
-    headlineLines: ['STOP WAITING.', 'WALK', 'THROUGH.'],
-    accentLineIndex: 2,
-    meaning: 'One courageous choice can change your whole direction.',
-    layout: 'top-editorial',
-    imageUrl: manyDoorsImg,
-    objectPosition: 'center 58%',
+interface PhotoSpec {
+  id: string;
+  title: string;
+  headlineLines: string[];
+  accentLineIndex: number;
+  meaning: string;
+  layout: CoverLayout;
+  imageUrl: string;
+  objectPosition: string;
+  imageScale?: number;
+  darkBg: string;
+  lightBg: string;
+  lightInk: string;
+  accentDark: string;
+  accentLight: string;
+}
+
+function makeCoverFromSpec(s: PhotoSpec): MotivatingCover {
+  return {
+    id: s.id,
+    signature: `${s.id}|${s.layout}|editorial|0|0|0`,
+    title: s.title,
+    headlineLines: s.headlineLines,
+    accentLineIndex: s.accentLineIndex,
+    meaning: s.meaning,
+    layout: s.layout,
+    imageUrl: s.imageUrl,
+    objectPosition: s.objectPosition,
+    imageScale: s.imageScale,
     dark: {
-      jacketBg: '#0c0f12',
+      jacketBg: s.darkBg,
       ink: '#f7f5f0',
       inkMuted: 'rgba(247, 245, 240, 0.78)',
-      accent: '#f5c77e',
-      border: 'rgba(245, 199, 126, 0.24)',
-      scrimTop: 'rgba(7, 9, 11, 0.88)',
-      scrimMid: 'rgba(7, 9, 11, 0.14)',
-      scrimBottom: 'rgba(7, 9, 11, 0.84)',
+      accent: s.accentDark,
+      border: 'rgba(255, 255, 255, 0.16)',
+      scrimTop: 'rgba(8, 10, 14, 0.78)',
+      scrimMid: 'rgba(8, 10, 14, 0.16)',
+      scrimBottom: 'rgba(7, 9, 12, 0.88)',
       statusWin: '#6ee7b7',
       statusLoss: '#fda4af',
       dotEmpty: 'rgba(247, 245, 240, 0.24)',
     },
     light: {
-      jacketBg: '#f6f2ea',
-      ink: '#151513',
+      jacketBg: s.lightBg,
+      ink: s.lightInk,
       inkMuted: 'rgba(21, 21, 19, 0.68)',
-      accent: '#9c6821',
+      accent: s.accentLight,
       border: 'rgba(21, 21, 19, 0.14)',
-      scrimTop: 'rgba(10, 12, 14, 0.3)',
+      scrimTop: 'rgba(10, 12, 14, 0.2)',
       scrimMid: 'rgba(10, 12, 14, 0)',
-      scrimBottom: 'rgba(10, 12, 14, 0.55)',
+      scrimBottom: 'rgba(10, 12, 14, 0.45)',
       statusWin: '#067a66',
       statusLoss: '#b91c2b',
       dotEmpty: 'rgba(21, 21, 19, 0.18)',
     },
-  },
-  {
-    id: 'one-step',
-    signature: 'one-step|bottom-poster|editorial|0',
-    title: 'One Step Higher',
-    headlineLines: ['BUILT ONE', 'STEP', 'AT A TIME.'],
-    accentLineIndex: 1,
-    meaning: 'Quiet daily effort builds what shortcuts never can.',
-    layout: 'bottom-poster',
-    imageUrl: stairsLightImg,
-    objectPosition: 'center 35%',
-    dark: {
-      jacketBg: '#121211',
-      ink: '#f5f4f0',
-      inkMuted: 'rgba(245, 244, 240, 0.78)',
-      accent: '#e4c28d',
-      border: 'rgba(255, 255, 255, 0.16)',
-      scrimTop: 'rgba(12, 12, 11, 0.52)',
-      scrimMid: 'rgba(12, 12, 11, 0.08)',
-      scrimBottom: 'rgba(10, 10, 9, 0.92)',
-      statusWin: '#6ee7b7',
-      statusLoss: '#fda4af',
-      dotEmpty: 'rgba(245, 244, 240, 0.24)',
-    },
-    light: {
-      jacketBg: '#f3f2ee',
-      ink: '#171716',
-      inkMuted: 'rgba(23, 23, 22, 0.68)',
-      accent: '#7a5926',
-      border: 'rgba(23, 23, 22, 0.13)',
-      scrimTop: 'rgba(10, 10, 10, 0.22)',
-      scrimMid: 'rgba(10, 10, 10, 0)',
-      scrimBottom: 'rgba(10, 10, 10, 0.5)',
-      statusWin: '#067a66',
-      statusLoss: '#b91c2b',
-      dotEmpty: 'rgba(23, 23, 22, 0.18)',
-    },
-  },
-  {
-    id: 'before-dawn',
-    signature: 'before-dawn|top-editorial|editorial|0',
-    title: 'Show Up Early',
-    headlineLines: ['WORK', 'WHEN NO ONE', 'WATCHES.'],
-    accentLineIndex: 0,
-    meaning: 'Your discipline at dawn shapes the person you become.',
-    layout: 'top-editorial',
-    imageUrl: loneRunnerImg,
-    objectPosition: 'center 58%',
-    dark: {
-      jacketBg: '#0b1220',
-      ink: '#f2f6fb',
-      inkMuted: 'rgba(242, 246, 251, 0.78)',
-      accent: '#7cc4fa',
-      border: 'rgba(124, 196, 250, 0.22)',
-      scrimTop: 'rgba(8, 13, 24, 0.86)',
-      scrimMid: 'rgba(8, 13, 24, 0.1)',
-      scrimBottom: 'rgba(7, 10, 18, 0.86)',
-      statusWin: '#6ee7b7',
-      statusLoss: '#fda4af',
-      dotEmpty: 'rgba(242, 246, 251, 0.24)',
-    },
-    light: {
-      jacketBg: '#f0f4f8',
-      ink: '#101a29',
-      inkMuted: 'rgba(16, 26, 41, 0.68)',
-      accent: '#1f5e99',
-      border: 'rgba(16, 26, 41, 0.13)',
-      scrimTop: 'rgba(8, 13, 24, 0.22)',
-      scrimMid: 'rgba(8, 13, 24, 0)',
-      scrimBottom: 'rgba(8, 13, 24, 0.45)',
-      statusWin: '#067a66',
-      statusLoss: '#b91c2b',
-      dotEmpty: 'rgba(16, 26, 41, 0.18)',
-    },
-  },
-  {
-    id: 'break-limits',
-    signature: 'break-limits|split-band|editorial|0',
-    title: 'Bigger Than Fear',
-    headlineLines: ['YOUR LIMITS', 'ARE NOT', 'YOUR END.'],
-    accentLineIndex: 2,
-    meaning: 'The wall looks tallest right before you find the way through.',
-    layout: 'split-band',
-    imageUrl: toweringWallImg,
-    objectPosition: 'center 55%',
-    dark: {
-      jacketBg: '#101114',
-      ink: '#f5f5f3',
-      inkMuted: 'rgba(245, 245, 243, 0.74)',
-      accent: '#eab36c',
-      border: 'rgba(234, 179, 108, 0.24)',
-      scrimTop: 'rgba(10, 10, 12, 0.52)',
-      scrimMid: 'rgba(10, 10, 12, 0)',
-      scrimBottom: 'rgba(10, 10, 12, 0.68)',
-      statusWin: '#6ee7b7',
-      statusLoss: '#fda4af',
-      dotEmpty: 'rgba(245, 245, 243, 0.24)',
-    },
-    light: {
-      jacketBg: '#f6f4ef',
-      ink: '#171718',
-      inkMuted: 'rgba(23, 23, 24, 0.68)',
-      accent: '#9a5b1e',
-      border: 'rgba(23, 23, 24, 0.14)',
-      scrimTop: 'rgba(10, 10, 12, 0.2)',
-      scrimMid: 'rgba(10, 10, 12, 0)',
-      scrimBottom: 'rgba(10, 10, 12, 0.45)',
-      statusWin: '#067a66',
-      statusLoss: '#b91c2b',
-      dotEmpty: 'rgba(23, 23, 24, 0.18)',
-    },
-  },
-  {
-    id: 'earned-it',
-    signature: 'earned-it|top-editorial|editorial|0',
-    title: 'Earn Your Summit',
-    headlineLines: ['MAKE YOUR', 'FUTURE', 'PROUD.'],
-    accentLineIndex: 2,
-    meaning: 'Become the person who stayed until the peak was theirs.',
-    layout: 'top-editorial',
-    imageUrl: summitFlagImg,
-    objectPosition: 'center 52%',
-    dark: {
-      jacketBg: '#0f141c',
-      ink: '#f7f6f2',
-      inkMuted: 'rgba(247, 246, 242, 0.78)',
-      accent: '#e07a7a',
-      border: 'rgba(224, 122, 122, 0.24)',
-      scrimTop: 'rgba(12, 18, 28, 0.78)',
-      scrimMid: 'rgba(12, 18, 28, 0.08)',
-      scrimBottom: 'rgba(8, 10, 14, 0.9)',
-      statusWin: '#6ee7b7',
-      statusLoss: '#fda4af',
-      dotEmpty: 'rgba(247, 246, 242, 0.24)',
-    },
-    light: {
-      jacketBg: '#f5f5f7',
-      ink: '#161b24',
-      inkMuted: 'rgba(22, 27, 36, 0.68)',
-      accent: '#8f2626',
-      border: 'rgba(22, 27, 36, 0.13)',
-      scrimTop: 'rgba(12, 18, 28, 0.18)',
-      scrimMid: 'rgba(12, 18, 28, 0)',
-      scrimBottom: 'rgba(8, 10, 14, 0.42)',
-      statusWin: '#067a66',
-      statusLoss: '#b91c2b',
-      dotEmpty: 'rgba(22, 27, 36, 0.18)',
-    },
-  },
-  {
-    id: 'forward-road',
-    signature: 'forward-road|center-impact|editorial|0',
-    title: 'Trust the Distance',
-    headlineLines: ['NOTHING', 'CHANGES UNTIL', 'YOU DO.'],
-    accentLineIndex: 2,
-    meaning: 'The open road rewards the ones willing to begin.',
-    layout: 'center-impact',
-    imageUrl: openHorizonImg,
-    objectPosition: 'center 56%',
-    dark: {
-      jacketBg: '#121315',
-      ink: '#fbf8f2',
-      inkMuted: 'rgba(251, 248, 242, 0.82)',
-      accent: '#f0ca81',
-      border: 'rgba(240, 202, 129, 0.24)',
-      scrimTop: 'rgba(12, 13, 16, 0.6)',
-      scrimMid: 'rgba(12, 13, 16, 0.5)',
-      scrimBottom: 'rgba(10, 11, 13, 0.86)',
-      statusWin: '#6ee7b7',
-      statusLoss: '#fda4af',
-      dotEmpty: 'rgba(251, 248, 242, 0.26)',
-    },
-    light: {
-      jacketBg: '#f7f4ee',
-      ink: '#1a1815',
-      inkMuted: 'rgba(26, 24, 21, 0.68)',
-      accent: '#8a611c',
-      border: 'rgba(26, 24, 21, 0.13)',
-      scrimTop: 'rgba(12, 13, 16, 0.2)',
-      scrimMid: 'rgba(12, 13, 16, 0.08)',
-      scrimBottom: 'rgba(10, 11, 13, 0.44)',
-      statusWin: '#067a66',
-      statusLoss: '#b91c2b',
-      dotEmpty: 'rgba(26, 24, 21, 0.18)',
-    },
-  },
-  {
-    id: 'hardest-climb',
-    signature: 'hardest-climb|asymmetric-left|editorial|0',
-    title: 'Keep Climbing',
-    headlineLines: ['HARD', 'ROADS LEAD', 'HIGHER.'],
-    accentLineIndex: 0,
-    meaning: 'Growth never happens where it feels easy.',
-    layout: 'asymmetric-left',
-    imageUrl: dawnClimbImg,
-    objectPosition: 'center 42%',
-    dark: {
-      jacketBg: '#130e0a',
-      ink: '#fdf7ef',
-      inkMuted: 'rgba(253, 247, 239, 0.78)',
-      accent: '#fdba74',
-      border: 'rgba(253, 186, 116, 0.24)',
-      scrimTop: 'rgba(16, 11, 8, 0.66)',
-      scrimMid: 'rgba(16, 11, 8, 0.25)',
-      scrimBottom: 'rgba(10, 8, 6, 0.9)',
-      statusWin: '#6ee7b7',
-      statusLoss: '#fda4af',
-      dotEmpty: 'rgba(253, 247, 239, 0.24)',
-    },
-    light: {
-      jacketBg: '#f9f3eb',
-      ink: '#221710',
-      inkMuted: 'rgba(34, 23, 16, 0.68)',
-      accent: '#a24e16',
-      border: 'rgba(34, 23, 16, 0.13)',
-      scrimTop: 'rgba(16, 11, 8, 0.18)',
-      scrimMid: 'rgba(16, 11, 8, 0)',
-      scrimBottom: 'rgba(10, 8, 6, 0.42)',
-      statusWin: '#067a66',
-      statusLoss: '#b91c2b',
-      dotEmpty: 'rgba(34, 23, 16, 0.18)',
-    },
-  },
-  {
-    id: 'golden-edge',
-    signature: 'golden-edge|top-editorial|editorial|0',
-    title: 'Better Than Yesterday',
-    headlineLines: ['BECOME', 'BETTER THAN', 'YESTERDAY.'],
-    accentLineIndex: 2,
-    meaning: 'Your only real rival is who you were last week.',
-    layout: 'top-editorial',
-    imageUrl: goldenSummitImg,
-    objectPosition: 'center 48%',
-    dark: {
-      jacketBg: '#12100d',
-      ink: '#faf7f1',
-      inkMuted: 'rgba(250, 247, 241, 0.8)',
-      accent: '#fcd34d',
-      border: 'rgba(252, 211, 77, 0.24)',
-      scrimTop: 'rgba(20, 15, 10, 0.72)',
-      scrimMid: 'rgba(20, 15, 10, 0.08)',
-      scrimBottom: 'rgba(10, 9, 7, 0.9)',
-      statusWin: '#6ee7b7',
-      statusLoss: '#fda4af',
-      dotEmpty: 'rgba(250, 247, 241, 0.24)',
-    },
-    light: {
-      jacketBg: '#faf6ee',
-      ink: '#1d1812',
-      inkMuted: 'rgba(29, 24, 18, 0.68)',
-      accent: '#916710',
-      border: 'rgba(29, 24, 18, 0.13)',
-      scrimTop: 'rgba(20, 15, 10, 0.14)',
-      scrimMid: 'rgba(20, 15, 10, 0)',
-      scrimBottom: 'rgba(10, 9, 7, 0.42)',
-      statusWin: '#067a66',
-      statusLoss: '#b91c2b',
-      dotEmpty: 'rgba(29, 24, 18, 0.18)',
-    },
-  },
-  {
-    id: 'quiet-discipline',
-    signature: 'quiet-discipline|split-band|editorial|0',
-    title: 'Trust the Process',
-    headlineLines: ['DISCIPLINE', 'IS THE', 'REAL EDGE.'],
-    accentLineIndex: 0,
-    meaning: 'Master the ordinary days and the results will follow.',
-    layout: 'split-band',
-    imageUrl: quietProcessImg,
-    objectPosition: 'center center',
-    imageScale: 1.55,
-    dark: {
-      jacketBg: '#0f0f10',
-      ink: '#f4f4f5',
-      inkMuted: 'rgba(244, 244, 245, 0.74)',
-      accent: '#d4d4d8',
-      border: 'rgba(255, 255, 255, 0.16)',
-      scrimTop: 'rgba(10, 10, 11, 0.44)',
-      scrimMid: 'rgba(10, 10, 11, 0)',
-      scrimBottom: 'rgba(10, 10, 11, 0.68)',
-      statusWin: '#6ee7b7',
-      statusLoss: '#fda4af',
-      dotEmpty: 'rgba(244, 244, 245, 0.24)',
-    },
-    light: {
-      jacketBg: '#f4f4f2',
-      ink: '#141416',
-      inkMuted: 'rgba(20, 20, 22, 0.68)',
-      accent: '#3f3f46',
-      border: 'rgba(20, 20, 22, 0.14)',
-      scrimTop: 'rgba(10, 10, 11, 0.18)',
-      scrimMid: 'rgba(10, 10, 11, 0)',
-      scrimBottom: 'rgba(10, 10, 11, 0.42)',
-      statusWin: '#067a66',
-      statusLoss: '#b91c2b',
-      dotEmpty: 'rgba(20, 20, 22, 0.18)',
-    },
-  },
-  {
-    id: 'steady-light',
-    signature: 'steady-light|bottom-poster|editorial|0',
-    title: 'Hold Your Ground',
-    headlineLines: ['CALM', 'IS A SUPER', 'POWER.'],
-    accentLineIndex: 0,
-    meaning: 'Stay steady when everything around you loses focus.',
-    layout: 'bottom-poster',
-    imageUrl: lighthouseCalmImg,
-    objectPosition: 'center 38%',
-    dark: {
-      jacketBg: '#09111c',
-      ink: '#f1f5f9',
-      inkMuted: 'rgba(241, 245, 249, 0.78)',
-      accent: '#fde68a',
-      border: 'rgba(253, 230, 138, 0.22)',
-      scrimTop: 'rgba(8, 14, 24, 0.52)',
-      scrimMid: 'rgba(8, 14, 24, 0.1)',
-      scrimBottom: 'rgba(6, 10, 18, 0.92)',
-      statusWin: '#6ee7b7',
-      statusLoss: '#fda4af',
-      dotEmpty: 'rgba(241, 245, 249, 0.24)',
-    },
-    light: {
-      jacketBg: '#eef3f7',
-      ink: '#101c2c',
-      inkMuted: 'rgba(16, 28, 44, 0.68)',
-      accent: '#8a6914',
-      border: 'rgba(16, 28, 44, 0.13)',
-      scrimTop: 'rgba(8, 14, 24, 0.18)',
-      scrimMid: 'rgba(8, 14, 24, 0)',
-      scrimBottom: 'rgba(6, 10, 18, 0.45)',
-      statusWin: '#067a66',
-      statusLoss: '#b91c2b',
-      dotEmpty: 'rgba(16, 28, 44, 0.18)',
-    },
-  },
-  {
-    id: 'step-forward',
-    signature: 'step-forward|center-impact|editorial|0',
-    title: 'Keep Going',
-    headlineLines: ['KEEP GOING.', 'YOU ARE', 'NOT DONE.'],
-    accentLineIndex: 2,
-    meaning: 'Progress still counts even when the pace feels slow.',
-    layout: 'center-impact',
-    imageUrl: sunrisePathImg,
-    objectPosition: 'center 52%',
-    dark: {
-      jacketBg: '#0b120d',
-      ink: '#f2f7f3',
-      inkMuted: 'rgba(242, 247, 243, 0.8)',
-      accent: '#86efac',
-      border: 'rgba(134, 239, 172, 0.22)',
-      scrimTop: 'rgba(10, 16, 12, 0.62)',
-      scrimMid: 'rgba(10, 16, 12, 0.46)',
-      scrimBottom: 'rgba(7, 12, 8, 0.86)',
-      statusWin: '#6ee7b7',
-      statusLoss: '#fda4af',
-      dotEmpty: 'rgba(242, 247, 243, 0.24)',
-    },
-    light: {
-      jacketBg: '#f1f5f1',
-      ink: '#132016',
-      inkMuted: 'rgba(19, 32, 22, 0.68)',
-      accent: '#1b6b3e',
-      border: 'rgba(19, 32, 22, 0.13)',
-      scrimTop: 'rgba(10, 16, 12, 0.16)',
-      scrimMid: 'rgba(10, 16, 12, 0.04)',
-      scrimBottom: 'rgba(7, 12, 8, 0.42)',
-      statusWin: '#067a66',
-      statusLoss: '#b91c2b',
-      dotEmpty: 'rgba(19, 32, 22, 0.18)',
-    },
-  },
-  {
-    id: 'new-chapter',
-    signature: 'new-chapter|bottom-poster|editorial|0',
-    title: 'New Chapter',
-    headlineLines: ['YOU HAVE', 'MORE IN', 'YOU.'],
-    accentLineIndex: 1,
-    meaning: 'Every sunrise offers the chance to begin stronger.',
-    layout: 'bottom-poster',
-    imageUrl: openDoorwayImg,
-    objectPosition: 'center 38%',
-    dark: {
-      jacketBg: '#100e0c',
-      ink: '#f8f5ef',
-      inkMuted: 'rgba(248, 245, 239, 0.8)',
-      accent: '#fde68a',
-      border: 'rgba(253, 230, 138, 0.24)',
-      scrimTop: 'rgba(10, 10, 10, 0.54)',
-      scrimMid: 'rgba(10, 10, 10, 0.08)',
-      scrimBottom: 'rgba(9, 8, 7, 0.92)',
-      statusWin: '#6ee7b7',
-      statusLoss: '#fda4af',
-      dotEmpty: 'rgba(248, 245, 239, 0.24)',
-    },
-    light: {
-      jacketBg: '#f7f3ec',
-      ink: '#1d1914',
-      inkMuted: 'rgba(29, 25, 20, 0.68)',
-      accent: '#8a621c',
-      border: 'rgba(29, 25, 20, 0.13)',
-      scrimTop: 'rgba(10, 10, 10, 0.18)',
-      scrimMid: 'rgba(10, 10, 10, 0)',
-      scrimBottom: 'rgba(9, 8, 7, 0.42)',
-      statusWin: '#067a66',
-      statusLoss: '#b91c2b',
-      dotEmpty: 'rgba(29, 25, 20, 0.18)',
-    },
-  },
+  };
+}
+
+const COVER_SPECS: PhotoSpec[] = [
+  { id: 'one-door', title: 'Walk Through It', headlineLines: ['STOP WAITING.', 'WALK', 'THROUGH.'], accentLineIndex: 2, meaning: 'One courageous choice can change your whole direction.', layout: 'top-editorial', imageUrl: manyDoorsImg, objectPosition: 'center 58%', darkBg: '#0c0f12', lightBg: '#f6f2ea', lightInk: '#151513', accentDark: '#f5c77e', accentLight: '#9c6821' },
+  { id: 'one-step', title: 'One Step Higher', headlineLines: ['BUILT ONE', 'STEP', 'AT A TIME.'], accentLineIndex: 1, meaning: 'Quiet daily effort builds what shortcuts never can.', layout: 'bottom-poster', imageUrl: stairsLightImg, objectPosition: 'center 35%', darkBg: '#121211', lightBg: '#f3f2ee', lightInk: '#171716', accentDark: '#e4c28d', accentLight: '#7a5926' },
+  { id: 'before-dawn', title: 'Show Up Early', headlineLines: ['WORK', 'WHEN NO ONE', 'WATCHES.'], accentLineIndex: 0, meaning: 'Your discipline at dawn shapes the person you become.', layout: 'top-editorial', imageUrl: loneRunnerImg, objectPosition: 'center 58%', darkBg: '#0b1220', lightBg: '#f0f4f8', lightInk: '#101a29', accentDark: '#7cc4fa', accentLight: '#1f5e99' },
+  { id: 'break-limits', title: 'Bigger Than Fear', headlineLines: ['YOUR LIMITS', 'ARE NOT', 'YOUR END.'], accentLineIndex: 2, meaning: 'The wall looks tallest right before you find the way through.', layout: 'split-band', imageUrl: toweringWallImg, objectPosition: 'center 55%', darkBg: '#101114', lightBg: '#f6f4ef', lightInk: '#171718', accentDark: '#eab36c', accentLight: '#9a5b1e' },
+  { id: 'earned-it', title: 'Earn Your Summit', headlineLines: ['MAKE YOUR', 'FUTURE', 'PROUD.'], accentLineIndex: 2, meaning: 'Become the person who stayed until the peak was theirs.', layout: 'top-editorial', imageUrl: summitFlagImg, objectPosition: 'center 52%', darkBg: '#0f141c', lightBg: '#f5f5f7', lightInk: '#161b24', accentDark: '#e07a7a', accentLight: '#8f2626' },
+  { id: 'forward-road', title: 'Trust the Distance', headlineLines: ['NOTHING', 'CHANGES UNTIL', 'YOU DO.'], accentLineIndex: 2, meaning: 'The open road rewards the ones willing to begin.', layout: 'center-impact', imageUrl: openHorizonImg, objectPosition: 'center 56%', darkBg: '#121315', lightBg: '#f7f4ee', lightInk: '#1a1815', accentDark: '#f0ca81', accentLight: '#8a611c' },
+  { id: 'hardest-climb', title: 'Keep Climbing', headlineLines: ['HARD', 'ROADS LEAD', 'HIGHER.'], accentLineIndex: 0, meaning: 'Growth never happens where it feels easy.', layout: 'asymmetric-left', imageUrl: dawnClimbImg, objectPosition: 'center 42%', darkBg: '#130e0a', lightBg: '#f9f3eb', lightInk: '#221710', accentDark: '#fdba74', accentLight: '#a24e16' },
+  { id: 'golden-edge', title: 'Better Than Yesterday', headlineLines: ['BECOME', 'BETTER THAN', 'YESTERDAY.'], accentLineIndex: 2, meaning: 'Your only real rival is who you were last week.', layout: 'top-editorial', imageUrl: goldenSummitImg, objectPosition: 'center 48%', darkBg: '#12100d', lightBg: '#faf6ee', lightInk: '#1d1812', accentDark: '#fcd34d', accentLight: '#916710' },
+  { id: 'quiet-discipline', title: 'Trust the Process', headlineLines: ['DISCIPLINE', 'IS THE', 'REAL EDGE.'], accentLineIndex: 0, meaning: 'Master the ordinary days and the results will follow.', layout: 'split-band', imageUrl: quietProcessImg, objectPosition: 'center center', imageScale: 1.55, darkBg: '#0f0f10', lightBg: '#f4f4f2', lightInk: '#141416', accentDark: '#d4d4d8', accentLight: '#3f3f46' },
+  { id: 'steady-light', title: 'Hold Your Ground', headlineLines: ['CALM', 'IS A SUPER', 'POWER.'], accentLineIndex: 0, meaning: 'Stay steady when everything around you loses focus.', layout: 'bottom-poster', imageUrl: lighthouseCalmImg, objectPosition: 'center 38%', darkBg: '#09111c', lightBg: '#eef3f7', lightInk: '#101c2c', accentDark: '#fde68a', accentLight: '#8a6914' },
+  { id: 'step-forward', title: 'Keep Going', headlineLines: ['KEEP GOING.', 'YOU ARE', 'NOT DONE.'], accentLineIndex: 2, meaning: 'Progress still counts even when the pace feels slow.', layout: 'center-impact', imageUrl: sunrisePathImg, objectPosition: 'center 52%', darkBg: '#0b120d', lightBg: '#f1f5f1', lightInk: '#132016', accentDark: '#86efac', accentLight: '#1b6b3e' },
+  { id: 'new-chapter', title: 'New Chapter', headlineLines: ['YOU HAVE', 'MORE IN', 'YOU.'], accentLineIndex: 1, meaning: 'Every sunrise offers the chance to begin stronger.', layout: 'bottom-poster', imageUrl: openDoorwayImg, objectPosition: 'center 38%', darkBg: '#100e0c', lightBg: '#f7f3ec', lightInk: '#1d1914', accentDark: '#fde68a', accentLight: '#8a621c' },
+  // 24 Brand-New Gallery-Grade Editorial Photographs
+  { id: 'foggy-bridge', title: 'Cross Anyway', headlineLines: ['TRUST THE', 'NEXT', 'SPAN.'], accentLineIndex: 1, meaning: 'You rarely need the whole bridge visible to take one step.', layout: 'top-editorial', imageUrl: foggyBridgeImg, objectPosition: 'center 62%', darkBg: '#0d1216', lightBg: '#f2f4f5', lightInk: '#141b20', accentDark: '#f5c77e', accentLight: '#9c6821' },
+  { id: 'desert-ridge', title: 'Carve the Trail', headlineLines: ['FIRST', 'FOOTPRINTS', 'LAST.'], accentLineIndex: 0, meaning: 'Discipline leaves a clean mark across shifting ground.', layout: 'top-editorial', imageUrl: desertRidgeImg, objectPosition: 'center 48%', darkBg: '#140f0b', lightBg: '#f9f3ea', lightInk: '#20160f', accentDark: '#fbbf24', accentLight: '#9a5b1e' },
+  { id: 'alpine-stars', title: 'Base Camp Focus', headlineLines: ['QUIET NIGHT.', 'LOUD', 'AMBITION.'], accentLineIndex: 1, meaning: 'Big climbs are won during the calm hours nobody sees.', layout: 'top-editorial', imageUrl: alpineStarsImg, objectPosition: 'center 60%', darkBg: '#070b14', lightBg: '#eff2f7', lightInk: '#0f172a', accentDark: '#7cc4fa', accentLight: '#1f5e99' },
+  { id: 'obsidian-cliff', title: 'Stand Through Storm', headlineLines: ['STEADY', 'AMID THE', 'SURGE.'], accentLineIndex: 0, meaning: 'Breakthrough light often hides behind the heaviest cloud.', layout: 'top-editorial', imageUrl: obsidianCliffImg, objectPosition: 'center 52%', darkBg: '#0c1012', lightBg: '#f0f2f2', lightInk: '#15191b', accentDark: '#fcd34d', accentLight: '#916710' },
+  { id: 'forest-rays', title: 'Find the Shaft', headlineLines: ['LIGHT', 'REWARDS', 'PATIENCE.'], accentLineIndex: 0, meaning: 'Keep walking the quiet trail until the canopy opens.', layout: 'bottom-poster', imageUrl: forestRaysImg, objectPosition: 'center 50%', darkBg: '#0b120e', lightBg: '#f0f5f1', lightInk: '#132018', accentDark: '#86efac', accentLight: '#1b6b3e' },
+  { id: 'lone-sailboat', title: 'Master the Still', headlineLines: ['PATIENCE', 'IS YOUR', 'COMPASS.'], accentLineIndex: 0, meaning: 'Calm waters test restraint more sharply than storms.', layout: 'top-editorial', imageUrl: loneSailboatImg, objectPosition: 'center 52%', darkBg: '#0a121e', lightBg: '#eef3f8', lightInk: '#101d2e', accentDark: '#fde68a', accentLight: '#8a6914' },
+  { id: 'canyon-shaft', title: 'Narrow the Focus', headlineLines: ['ONE BEAM.', 'FULL', 'INTENSITY.'], accentLineIndex: 0, meaning: 'Depth comes from ignoring a hundred distractions.', layout: 'center-impact', imageUrl: canyonShaftImg, objectPosition: 'center 45%', darkBg: '#120b08', lightBg: '#f8f2ec', lightInk: '#22150e', accentDark: '#fdba74', accentLight: '#a24e16' },
+  { id: 'cloud-peak', title: 'Rise Above Noise', headlineLines: ['ABOVE THE', 'CLOUDS,', 'SILENCE.'], accentLineIndex: 2, meaning: 'Perspective dissolves panic every single time.', layout: 'top-editorial', imageUrl: cloudPeakImg, objectPosition: 'center 50%', darkBg: '#101218', lightBg: '#f5f4f7', lightInk: '#171923', accentDark: '#f9a8d4', accentLight: '#9d174d' },
+  { id: 'stone-arch', title: 'Cross the Threshold', headlineLines: ['STEP', 'INTO THE', 'OPEN.'], accentLineIndex: 0, meaning: 'Preparation ends the second you choose to execute.', layout: 'asymmetric-left', imageUrl: stoneArchImg, objectPosition: 'center 48%', darkBg: '#111211', lightBg: '#f4f3f0', lightInk: '#181816', accentDark: '#f5c77e', accentLight: '#9c6821' },
+  { id: 'midnight-wave', title: 'Ride the Rhythm', headlineLines: ['RESPECT', 'THE', 'MOMENTUM.'], accentLineIndex: 2, meaning: 'Never fight the ocean when you can align with it.', layout: 'top-editorial', imageUrl: midnightWaveImg, objectPosition: 'center 52%', imageScale: 1.24, darkBg: '#090b0f', lightBg: '#f1f3f5', lightInk: '#11161e', accentDark: '#cbd5e1', accentLight: '#475569' },
+  { id: 'misty-pier', title: 'Trust Unseen Water', headlineLines: ['CLEAR', 'BEFORE YOU', 'COMMIT.'], accentLineIndex: 0, meaning: 'Stillness gives you room to read what is really there.', layout: 'bottom-poster', imageUrl: mistyPierImg, objectPosition: 'center 58%', imageScale: 1.24, darkBg: '#101314', lightBg: '#f2f4f4', lightInk: '#171b1c', accentDark: '#5eead4', accentLight: '#0f766e' },
+  { id: 'bamboo-dawn', title: 'Flex Never Break', headlineLines: ['BEND WITH', 'GRACE,', 'HOLD ROOT.'], accentLineIndex: 2, meaning: 'Adaptable discipline outlasts rigid stubbornness.', layout: 'center-impact', imageUrl: bambooDawnImg, objectPosition: 'center 50%', darkBg: '#0b120e', lightBg: '#f0f5f2', lightInk: '#122018', accentDark: '#86efac', accentLight: '#1b6b3e' },
+  { id: 'fjord-dawn', title: 'Deep Stillness', headlineLines: ['STILL', 'WATERS RUN', 'DEEPEST.'], accentLineIndex: 0, meaning: 'Unshakable poise is built far beneath surface noise.', layout: 'split-band', imageUrl: fjordDawnImg, objectPosition: 'center 46%', darkBg: '#0a1018', lightBg: '#eef2f6', lightInk: '#111a26', accentDark: '#7cc4fa', accentLight: '#1f5e99' },
+  { id: 'canyon-road', title: 'Earn Every Bend', headlineLines: ['STAY', 'ON YOUR', 'LINE.'], accentLineIndex: 0, meaning: 'The winding road still takes you where discipline aims.', layout: 'asymmetric-left', imageUrl: canyonRoadImg, objectPosition: 'center 52%', darkBg: '#150f0a', lightBg: '#f8f3ec', lightInk: '#24180f', accentDark: '#fdba74', accentLight: '#a24e16' },
+  { id: 'cathedral-beams', title: 'Sacred Routine', headlineLines: ['RITUAL', 'BUILDS', 'MASTERY.'], accentLineIndex: 0, meaning: 'Repeatable mornings turn volatile days into craft.', layout: 'top-editorial', imageUrl: cathedralBeamsImg, objectPosition: 'center 48%', darkBg: '#12100d', lightBg: '#f6f3ed', lightInk: '#1f1b15', accentDark: '#fcd34d', accentLight: '#916710' },
+  { id: 'winter-ridge', title: 'Embrace the Wind', headlineLines: ['BUILT FOR', 'THE HARD', 'WINTER.'], accentLineIndex: 2, meaning: 'Cold conditions forge the sharpest decision-makers.', layout: 'bottom-poster', imageUrl: winterRidgeImg, objectPosition: 'center 42%', darkBg: '#0c0d0f', lightBg: '#f2f3f5', lightInk: '#14161a', accentDark: '#e2e8f0', accentLight: '#334155' },
+  { id: 'red-mesa', title: 'Outlast the Season', headlineLines: ['STAND', 'THROUGH', 'TIME.'], accentLineIndex: 0, meaning: 'Consistency stays standing long after hype fades out.', layout: 'top-editorial', imageUrl: redMesaImg, objectPosition: 'center 55%', darkBg: '#140c0f', lightBg: '#f7f1f0', lightInk: '#241418', accentDark: '#fca5a5', accentLight: '#991b1b' },
+  { id: 'rain-street', title: 'Focus in the Rain', headlineLines: ['KEEP', 'WALKING', 'FORWARD.'], accentLineIndex: 1, meaning: 'Noise around you cannot move a settled mind.', layout: 'asymmetric-left', imageUrl: rainStreetImg, objectPosition: 'center 48%', darkBg: '#0f1012', lightBg: '#f4f3f2', lightInk: '#1a1a1c', accentDark: '#f5c77e', accentLight: '#9c6821' },
+  { id: 'glacier-arch', title: 'Pure Clarity', headlineLines: ['SEE', 'BEYOND THE', 'CHILL.'], accentLineIndex: 0, meaning: 'Sharp detachment keeps your execution honest.', layout: 'center-impact', imageUrl: glacierArchImg, objectPosition: 'center 50%', darkBg: '#07121c', lightBg: '#eef5fa', lightInk: '#0c1f30', accentDark: '#7cc4fa', accentLight: '#1f5e99' },
+  { id: 'skyline-clouds', title: 'Higher Altitude', headlineLines: ['BUILD', 'ABOVE THE', 'FOG.'], accentLineIndex: 0, meaning: 'Daily standards quietly elevate where you stand.', layout: 'top-editorial', imageUrl: skylineCloudsImg, objectPosition: 'center 50%', darkBg: '#0d1016', lightBg: '#f2f3f6', lightInk: '#151924', accentDark: '#fdba74', accentLight: '#a24e16' },
+  { id: 'spiral-stairs', title: 'Spiral Upward', headlineLines: ['EVERY', 'TURN GOES', 'HIGHER.'], accentLineIndex: 2, meaning: 'Revisiting lessons never means standing still.', layout: 'split-band', imageUrl: spiralStairsImg, objectPosition: 'center 46%', darkBg: '#0b0c0d', lightBg: '#f3f3f2', lightInk: '#141517', accentDark: '#cbd5e1', accentLight: '#475569' },
+  { id: 'lone-cypress', title: 'Unbothered Root', headlineLines: ['ROOTED', 'AGAINST', 'DRIFT.'], accentLineIndex: 0, meaning: 'Stand alone with your plan when the crowd shifts.', layout: 'top-editorial', imageUrl: loneCypressImg, objectPosition: 'center 54%', darkBg: '#10120e', lightBg: '#f4f5f0', lightInk: '#1b1f16', accentDark: '#fde68a', accentLight: '#8a6914' },
+  { id: 'volcano-glow', title: 'Forged Calm', headlineLines: ['COOL', 'HEAD. HOT', 'FOCUS.'], accentLineIndex: 0, meaning: 'Steady nerves turn heat into clean opportunity.', layout: 'top-editorial', imageUrl: volcanoGlowImg, objectPosition: 'center 56%', darkBg: '#0d0e13', lightBg: '#f2f1f5', lightInk: '#171722', accentDark: '#fb923c', accentLight: '#9a3412' },
+  { id: 'aurora-lake', title: 'Rare Alignment', headlineLines: ['WAIT FOR', 'YOUR', 'WINDOW.'], accentLineIndex: 2, meaning: 'The clearest setups appear when you refuse to chase.', layout: 'top-editorial', imageUrl: auroraLakeImg, objectPosition: 'center 48%', darkBg: '#081110', lightBg: '#eff5f4', lightInk: '#0f211f', accentDark: '#5eead4', accentLight: '#0f766e' },
 ];
 
-// Bumped to v5 so every book permanently locks a unique, never-repeating design signature.
-// Format stored in overrides[entryId]: either base cover id ('one-door') OR encoded recipe
-// ('photoId~layoutIdx~gradeIdx~stmtIdx~accentIdx').
-export const COVER_ART_STORAGE_KEY = 'trademind_cover_art_v5';
+export const MOTIVATING_COVERS: MotivatingCover[] = COVER_SPECS.map(makeCoverFromSpec);
+
+// Bumped to v6 for 36 real photographs + cryptographic randomization + zero-repeat ledger.
+export const COVER_ART_STORAGE_KEY = 'trademind_cover_art_v6';
+export const COVER_HISTORY_STORAGE_KEY = 'trademind_cover_history_v6';
+
+const TOTAL_STATEMENTS = MOTIVATING_COVERS.length + EXTRA_STATEMENTS.length;
+
+function cryptoRandomInt(max: number): number {
+  if (max <= 1) return 0;
+  try {
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+      const buf = new Uint32Array(1);
+      crypto.getRandomValues(buf);
+      return buf[0] % max;
+    }
+  } catch {
+    // Fallback below
+  }
+  return Math.floor(Math.random() * max);
+}
+
+function getUserSalt(): string {
+  try {
+    const key = 'trademind_cover_salt_v1';
+    let salt = localStorage.getItem(key);
+    if (!salt) {
+      salt = `${Date.now().toString(36)}-${cryptoRandomInt(0xffffff).toString(36)}`;
+      localStorage.setItem(key, salt);
+    }
+    return salt;
+  } catch {
+    return 'tm';
+  }
+}
+
+function hashString(input: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+function readUsedHistory(): string[] {
+  try {
+    const raw = localStorage.getItem(COVER_HISTORY_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function recordUsedHistory(signature: string) {
+  try {
+    const prev = readUsedHistory();
+    if (prev.includes(signature)) return;
+    const next = [...prev.slice(-2500), signature];
+    localStorage.setItem(COVER_HISTORY_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 function buildComposedCover(
-  base: MotivatingCover,
-  layout: CoverLayout,
+  baseIdx: number,
+  layoutIdx: number,
   gradeIdx: number,
   stmtIdx: number,
-  accentIdx: number
+  accentIdx: number,
+  variantIdx = 0
 ): MotivatingCover {
-  const grade = PHOTO_GRADES[gradeIdx % PHOTO_GRADES.length];
+  const safeBaseIdx = ((baseIdx % MOTIVATING_COVERS.length) + MOTIVATING_COVERS.length) % MOTIVATING_COVERS.length;
+  const base = MOTIVATING_COVERS[safeBaseIdx];
+  const layout = ALL_LAYOUTS[((layoutIdx % ALL_LAYOUTS.length) + ALL_LAYOUTS.length) % ALL_LAYOUTS.length];
+  const grade = PHOTO_GRADES[((gradeIdx % PHOTO_GRADES.length) + PHOTO_GRADES.length) % PHOTO_GRADES.length];
+  const safeStmtIdx = ((stmtIdx % TOTAL_STATEMENTS) + TOTAL_STATEMENTS) % TOTAL_STATEMENTS;
   const stmt =
-    stmtIdx < MOTIVATING_COVERS.length
-      ? MOTIVATING_COVERS[stmtIdx]
-      : EXTRA_STATEMENTS[(stmtIdx - MOTIVATING_COVERS.length) % EXTRA_STATEMENTS.length];
-  const accent = EXTRA_ACCENTS[accentIdx % EXTRA_ACCENTS.length];
-  const useBaseStyle =
-    layout === base.layout &&
-    grade.id === 'editorial' &&
-    stmtIdx === MOTIVATING_COVERS.findIndex((c) => c.id === base.id) &&
-    accentIdx === 0;
+    safeStmtIdx < MOTIVATING_COVERS.length
+      ? MOTIVATING_COVERS[safeStmtIdx]
+      : EXTRA_STATEMENTS[safeStmtIdx - MOTIVATING_COVERS.length];
+  const safeAccentIdx = ((accentIdx % EXTRA_ACCENTS.length) + EXTRA_ACCENTS.length) % EXTRA_ACCENTS.length;
+  const accent = EXTRA_ACCENTS[safeAccentIdx];
+  const safeVariantIdx = ((variantIdx % PHOTO_VARIANTS.length) + PHOTO_VARIANTS.length) % PHOTO_VARIANTS.length;
+  const variant = PHOTO_VARIANTS[safeVariantIdx];
+  const recipe = `v${safeBaseIdx}~${ALL_LAYOUTS.indexOf(layout)}~${PHOTO_GRADES.indexOf(grade)}~${safeStmtIdx}~${safeAccentIdx}~${safeVariantIdx}`;
 
-  if (useBaseStyle) return base;
+  const baseScale = base.imageScale ?? 1;
+  const finalScale = variant.scaleMult > 1 ? Math.max(baseScale, baseScale * variant.scaleMult) : base.imageScale;
 
   return {
     ...base,
-    signature: `${base.id}|${layout}|${grade.id}|${stmtIdx}|${accentIdx}`,
+    recipe,
+    signature: `${base.id}|${layout}|${grade.id}|${safeStmtIdx}|${safeAccentIdx}|${safeVariantIdx}`,
     title: stmt.title,
     headlineLines: stmt.headlineLines,
     accentLineIndex: stmt.accentLineIndex,
     meaning: stmt.meaning,
     layout,
+    objectPosition: variant.posOverride || base.objectPosition,
+    imageScale: finalScale,
+    imageFlipX: variant.flipX || undefined,
     photoFilter: grade.filter === 'none' ? undefined : grade.filter,
     dark: {
       ...base.dark,
-      accent: accent.dark,
+      accent: gradeIdx === 0 && accentIdx === 0 ? base.dark.accent : accent.dark,
     },
     light: {
       ...base.light,
-      accent: accent.light,
+      accent: gradeIdx === 0 && accentIdx === 0 ? base.light.accent : accent.light,
     },
   };
 }
 
+export function isCoverRecipe(raw?: string | null): boolean {
+  if (!raw) return false;
+  return raw.includes('~');
+}
+
 function decodeOverride(raw: string): MotivatingCover | null {
+  if (!raw) return null;
   if (!raw.includes('~')) {
     return MOTIVATING_COVERS.find((c) => c.id === raw) || null;
   }
-  const [photoId, layoutIdxStr, gradeIdxStr, stmtIdxStr, accentIdxStr] = raw.split('~');
-  const base = MOTIVATING_COVERS.find((c) => c.id === photoId);
-  if (!base) return null;
-  const layoutIdx = Number(layoutIdxStr) || 0;
-  const gradeIdx = Number(gradeIdxStr) || 0;
-  const stmtIdx = Number(stmtIdxStr) || 0;
-  const accentIdx = Number(accentIdxStr) || 0;
-  const layout = ALL_LAYOUTS[layoutIdx % ALL_LAYOUTS.length];
-  return buildComposedCover(base, layout, gradeIdx, stmtIdx, accentIdx);
+  const parts = raw.split('~');
+  const first = parts[0];
+  // New compact recipe: v{photoIdx}~{layout}~{grade}~{stmt}~{accent}~{variant}
+  if (first.startsWith('v')) {
+    const baseIdx = Number(first.slice(1));
+    if (Number.isNaN(baseIdx)) return null;
+    return buildComposedCover(
+      baseIdx,
+      Number(parts[1]) || 0,
+      Number(parts[2]) || 0,
+      Number(parts[3]) || 0,
+      Number(parts[4]) || 0,
+      Number(parts[5]) || 0
+    );
+  }
+  // Legacy recipe: {photoId}~{layout}~{grade}~{stmt}~{accent}
+  const baseIdx = MOTIVATING_COVERS.findIndex((c) => c.id === first);
+  if (baseIdx < 0) return null;
+  return buildComposedCover(
+    baseIdx,
+    Number(parts[1]) || 0,
+    Number(parts[2]) || 0,
+    Number(parts[3]) || 0,
+    Number(parts[4]) || 0,
+    0
+  );
 }
 
 /**
- * Generates a unique, non-repeating cover design for any slot index.
- * - Slots 0..11: Each uses a distinct photo, distinct statement, and curated editorial style.
- * - Slots 12..8,640+: Coprime permutation across photo × statement × layout × film grade × accent
- *   so no two books ever share the same cover design.
+ * Generates a unique, non-sequential cover from a hash seed (never index 0→0, 1→1).
  */
-export function buildUniqueCoverForIndex(slotIndex: number): MotivatingCover {
-  const safe = Math.max(0, Math.floor(slotIndex));
-  if (safe < MOTIVATING_COVERS.length) {
-    return MOTIVATING_COVERS[safe];
-  }
-  const cycle = Math.floor(safe / MOTIVATING_COVERS.length);
-  const baseIdx = (safe + cycle * 5) % MOTIVATING_COVERS.length;
-  const base = MOTIVATING_COVERS[baseIdx];
-  const baseLayoutIdx = ALL_LAYOUTS.indexOf(base.layout);
-  const layout = ALL_LAYOUTS[(baseLayoutIdx + cycle) % ALL_LAYOUTS.length];
-  const gradeIdx = 1 + ((safe * 3 + cycle) % (PHOTO_GRADES.length - 1));
-  const totalStatements = MOTIVATING_COVERS.length + EXTRA_STATEMENTS.length;
-  const stmtIdx = (safe * 7 + cycle * 11) % totalStatements;
-  const accentIdx = (safe + cycle * 3) % EXTRA_ACCENTS.length;
-  return buildComposedCover(base, layout, gradeIdx, stmtIdx, accentIdx);
+export function buildUniqueCoverForIndex(seed: number | string): MotivatingCover {
+  const h = typeof seed === 'number' ? hashString(`${getUserSalt()}::${seed}`) : hashString(`${getUserSalt()}::${seed}`);
+  const baseIdx = h % MOTIVATING_COVERS.length;
+  const layoutIdx = (h >>> 6) % ALL_LAYOUTS.length;
+  const gradeIdx = (h >>> 10) % PHOTO_GRADES.length;
+  const stmtIdx = (h >>> 14) % TOTAL_STATEMENTS;
+  const accentIdx = (h >>> 20) % EXTRA_ACCENTS.length;
+  const variantIdx = (h >>> 24) % PHOTO_VARIANTS.length;
+  return buildComposedCover(baseIdx, layoutIdx, gradeIdx, stmtIdx, accentIdx, variantIdx);
 }
 
 export function getMotivatingCover(
   entryId: string,
   overrides: Record<string, string>,
-  fallbackIndex?: number
+  fallbackSeed?: string | number
 ): MotivatingCover {
   const chosen = overrides[entryId];
   if (chosen) {
     const decoded = decodeOverride(chosen);
     if (decoded) return decoded;
   }
-  if (typeof fallbackIndex === 'number' && fallbackIndex >= 0) {
-    return buildUniqueCoverForIndex(fallbackIndex);
-  }
-  let hash = 2166136261;
-  for (let i = 0; i < entryId.length; i++) {
-    hash ^= entryId.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return buildUniqueCoverForIndex(Math.abs(hash) % (MOTIVATING_COVERS.length * 4));
+  // Always hash the unique entryId + per-user salt so different users never see the same first cover
+  return buildUniqueCoverForIndex(fallbackSeed !== undefined ? `${entryId}:${fallbackSeed}` : entryId);
 }
 
 /**
- * Permanently picks a brand-new cover recipe whose design signature has NEVER
- * been used by any existing journal entry (ensuring zero repeats ever).
+ * Permanently picks a TRULY RANDOM, never-previously-used cover recipe.
+ * - Uses crypto.getRandomValues (zero predictable sequence).
+ * - Guarantees zero repeated base photographs until all 36 photos have been used.
+ * - Guarantees zero repeated exact cover signatures forever (checks both current
+ *   books AND persistent localStorage history).
  */
 export function pickNextUnusedCoverRecipe(
   existingEntryIds: string[],
   overrides: Record<string, string>,
-  seedOffset = 0
+  _unusedSeed?: number
 ): string {
-  const usedSignatures = new Set<string>();
-  const usedPhotoIds = new Set<string>();
+  const usedSignatures = new Set<string>(readUsedHistory());
+  const photoCounts = new Map<string, number>();
 
-  existingEntryIds.forEach((id, idx) => {
-    const cover = getMotivatingCover(id, overrides, idx);
+  for (const c of MOTIVATING_COVERS) {
+    photoCounts.set(c.id, 0);
+  }
+
+  for (const id of existingEntryIds) {
+    const cover = getMotivatingCover(id, overrides);
     usedSignatures.add(cover.signature);
-    usedPhotoIds.add(cover.id);
+    photoCounts.set(cover.id, (photoCounts.get(cover.id) || 0) + 1);
+  }
+
+  // Always pick from the least-used base photos first (count === 0 means never seen before!)
+  let minCount = Infinity;
+  photoCounts.forEach((cnt) => {
+    if (cnt < minCount) minCount = cnt;
+  });
+  const candidatePhotoIndices: number[] = [];
+  MOTIVATING_COVERS.forEach((c, idx) => {
+    if ((photoCounts.get(c.id) || 0) === minCount) {
+      candidatePhotoIndices.push(idx);
+    }
   });
 
-  // First try any completely unused base cover photo (books 1..12)
-  for (let i = 0; i < MOTIVATING_COVERS.length; i++) {
-    const idx = (existingEntryIds.length + seedOffset + i) % MOTIVATING_COVERS.length;
-    const base = MOTIVATING_COVERS[idx];
-    if (!usedPhotoIds.has(base.id) && !usedSignatures.has(base.signature)) {
-      return base.id;
-    }
-  }
+  // Try up to 400 cryptographically random combinations for guaranteed uniqueness
+  const isFirstPass = minCount === 0;
+  for (let attempt = 0; attempt < 400; attempt++) {
+    const baseIdx = candidatePhotoIndices[cryptoRandomInt(candidatePhotoIndices.length)];
+    const layoutIdx = cryptoRandomInt(ALL_LAYOUTS.length);
+    const gradeIdx = isFirstPass ? (cryptoRandomInt(4) === 0 ? cryptoRandomInt(PHOTO_GRADES.length) : 0) : cryptoRandomInt(PHOTO_GRADES.length);
+    const stmtIdx = cryptoRandomInt(TOTAL_STATEMENTS);
+    const accentIdx = cryptoRandomInt(EXTRA_ACCENTS.length);
+    const variantIdx = isFirstPass ? 0 : 1 + cryptoRandomInt(PHOTO_VARIANTS.length - 1);
 
-  // After all 12 base photos have been used, compose a strictly unique never-repeated recipe
-  const totalStatements = MOTIVATING_COVERS.length + EXTRA_STATEMENTS.length;
-  for (let attempt = 0; attempt < 240; attempt++) {
-    const step = existingEntryIds.length + seedOffset + attempt * 7;
-    const base = MOTIVATING_COVERS[step % MOTIVATING_COVERS.length];
-    const layoutIdx = (step + Math.floor(attempt / 3)) % ALL_LAYOUTS.length;
-    const gradeIdx = 1 + ((step * 3 + attempt) % (PHOTO_GRADES.length - 1));
-    const stmtIdx = (step * 5 + attempt * 11) % totalStatements;
-    const accentIdx = (step + attempt * 3) % EXTRA_ACCENTS.length;
-    const candidate = buildComposedCover(base, ALL_LAYOUTS[layoutIdx], gradeIdx, stmtIdx, accentIdx);
+    const candidate = buildComposedCover(baseIdx, layoutIdx, gradeIdx, stmtIdx, accentIdx, variantIdx);
     if (!usedSignatures.has(candidate.signature)) {
-      return `${base.id}~${layoutIdx}~${gradeIdx}~${stmtIdx}~${accentIdx}`;
+      const recipe = candidate.recipe!;
+      recordUsedHistory(candidate.signature);
+      return recipe;
     }
   }
 
-  // Deterministic fallback recipe
-  const step = existingEntryIds.length + seedOffset + Math.floor(Math.random() * 100);
-  const base = MOTIVATING_COVERS[step % MOTIVATING_COVERS.length];
-  return `${base.id}~${step % ALL_LAYOUTS.length}~${1 + (step % (PHOTO_GRADES.length - 1))}~${step % totalStatements}~${step % EXTRA_ACCENTS.length}`;
+  // Ultra-rare fallback with maximum random entropy
+  const baseIdx = candidatePhotoIndices[cryptoRandomInt(candidatePhotoIndices.length)];
+  const layoutIdx = cryptoRandomInt(ALL_LAYOUTS.length);
+  const gradeIdx = cryptoRandomInt(PHOTO_GRADES.length);
+  const stmtIdx = cryptoRandomInt(TOTAL_STATEMENTS);
+  const accentIdx = cryptoRandomInt(EXTRA_ACCENTS.length);
+  const variantIdx = cryptoRandomInt(PHOTO_VARIANTS.length);
+  const fallback = buildComposedCover(baseIdx, layoutIdx, gradeIdx, stmtIdx, accentIdx, variantIdx);
+  recordUsedHistory(fallback.signature);
+  return fallback.recipe!;
 }

@@ -143,11 +143,12 @@ export function TradesView({ initialFilter, onFilterConsumed, onOpenEntry }: Tra
     onFilterConsumed?.();
   }, [initialFilter, onFilterConsumed]);
 
-  // All trades respecting global Live / Demo / Combined scope
+  // All trades respecting global Live / Demo / Combined scope (never mixes Backtest)
   const accountTrades = useMemo(
     () =>
       entries.filter((e) => {
         if (e.entryType !== 'trade') return false;
+        if (e.accountType === 'Backtest') return false;
         if (accountFilter !== 'Combined' && e.accountType !== accountFilter) return false;
         return true;
       }),

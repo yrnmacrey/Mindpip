@@ -13,7 +13,7 @@ export function AiCoachView() {
   const [error, setError] = useState<string | null>(null);
 
   const scopedEntries = useMemo(() => {
-    return entries.filter((e) => (scope === 'Combined' ? true : e.accountType === scope));
+    return entries.filter((e) => (scope === 'Combined' ? e.accountType !== 'Backtest' : e.accountType === scope));
   }, [entries, scope]);
 
   const patternAudits = useMemo(

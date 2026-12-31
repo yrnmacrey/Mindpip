@@ -821,10 +821,10 @@ export function WeeklyPrepView() {
   }, [sortedPlans, searchQuery, filterMode]);
 
   const getCoverForPlan = useCallback(
-    (plan: WeeklyPlan, index: number) => {
+    (plan: WeeklyPlan, _index?: number) => {
       const key = `sunday_${plan.id}`;
       const overrides = plan.coverColor ? { ...coverOverrides, [key]: plan.coverColor } : coverOverrides;
-      return getMotivatingCover(key, overrides, index + 6);
+      return getMotivatingCover(key, overrides);
     },
     [coverOverrides]
   );
