@@ -86,12 +86,23 @@ export function getDateRangeBounds(preset: DateRangePreset): { start: string | n
   return { start: toISO(ytdStart), end: toISO(now) };
 }
 
+export function getEffectiveOutcome(entry: JournalEntry): JournalEntry['outcome'] {
+  const hasRealised =
+    typeof entry.realisedPnL === 'number' && Number.isFinite(entry.realisedPnL);
+  if (entry.entryType === 'trade' && hasRealised) {
+    if (!entry.outcome || entry.outcome === 'Open' || entry.outcome === 'N/A') {
+      if (entry.realisedPnL! > 0) return 'Win';
+      if (entry.realisedPnL! < 0) return 'Loss';
+      return 'Breakeven';
+    }
+  }
+  return entry.outcome;
+}
+
 export function isClosedTrade(entry: JournalEntry): boolean {
-  return (
-    entry.entryType === 'trade' &&
-    Boolean(entry.outcome) &&
-    !['Open', 'No Trade', 'N/A'].includes(entry.outcome as string)
-  );
+  if (entry.entryType !== 'trade') return false;
+  const eff = getEffectiveOutcome(entry);
+  return Boolean(eff) && !['Open', 'No Trade', 'N/A'].includes(eff as string);
 }
 
 export function isInDateRange(date: string, preset: DateRangePreset): boolean {
@@ -235,7 +246,9 @@ export function computeTradeStats(
   const sorted = [...closedTrades].sort((a, b) =>
     `${a.date} ${a.time || ''}`.localeCompare(`${b.date} ${b.time || ''}`)
   );
-  const totalOpen = allTradesForOpen.filter((t) => t.entryType === 'trade' && t.outcome === 'Open').length;
+  const totalOpen = allTradesForOpen.filter(
+    (t) => t.entryType === 'trade' && getEffectiveOutcome(t) === 'Open'
+  ).length;
 
   let wins = 0;
   let losses = 0;
@@ -291,12 +304,13 @@ export function computeTradeStats(
       if (dDd > dMaxDd) dMaxDd = dDd;
     }
 
-    if (t.outcome === 'Win') {
+    const effOutcome = getEffectiveOutcome(t);
+    if (effOutcome === 'Win') {
       wins++;
       curWinStreak++;
       curLossStreak = 0;
       if (curWinStreak > maxConsecutiveWins) maxConsecutiveWins = curWinStreak;
-    } else if (t.outcome === 'Loss') {
+    } else if (effOutcome === 'Loss') {
       losses++;
       curLossStreak++;
       curWinStreak = 0;
@@ -329,12 +343,12 @@ export function computeTradeStats(
 
     if (t.ruleAdherence === 'Followed') {
       followedCount++;
-      if (t.outcome === 'Loss') disciplinedLosses++;
+      if (effOutcome === 'Loss') disciplinedLosses++;
     } else if (t.ruleAdherence === 'Minor Deviation') {
       minorDeviations++;
     } else if (t.ruleAdherence === 'Rule Break') {
       ruleBreaks++;
-      if (t.outcome === 'Win') profitableRuleBreaks++;
+      if (effOutcome === 'Win') profitableRuleBreaks++;
     }
   }
 
@@ -448,7 +462,7 @@ export function buildEquitySeries(
     const prev = map.get(key) || { value: 0, trades: 0, wins: 0, date: key };
     prev.value += val;
     prev.trades += 1;
-    if (t.outcome === 'Win') prev.wins += 1;
+    if (getEffectiveOutcome(t) === 'Win') prev.wins += 1;
     map.set(key, prev);
   }
 

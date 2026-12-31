@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AreaChart,
   Area,
@@ -38,6 +38,7 @@ import {
   computeTradeStats,
   formatAxisValue,
   formatMetricValue,
+  getEffectiveOutcome,
   getTradeValueForFormat,
   isClosedTrade,
   isInDateRange,
@@ -50,15 +51,16 @@ interface OverviewViewProps {
   onOpenTrades?: (filter?: TradesInitialFilter) => void;
 }
 
-type DashboardScope = 'Live' | 'Demo' | 'Backtest' | 'Combined';
+type DashboardScope = 'All' | 'Live' | 'Demo' | 'Combined' | 'Backtest';
 type BreakdownDimension = 'pair' | 'strategy' | 'weekday';
 type CurveMode = 'cumulative' | 'daily' | 'trade';
 
 const SCOPE_OPTIONS: { id: DashboardScope; label: string }[] = [
+  { id: 'All', label: 'All journals' },
   { id: 'Live', label: 'Live' },
   { id: 'Demo', label: 'Demo' },
-  { id: 'Backtest', label: 'Backtest' },
   { id: 'Combined', label: 'Live + Demo' },
+  { id: 'Backtest', label: 'Backtest' },
 ];
 
 const FORMAT_OPTIONS: { id: DisplayFormat; label: string }[] = [
@@ -102,31 +104,82 @@ export function OverviewView({ onNavigate, onOpenEntry, onOpenTrades }: Overview
   const currency = preferences?.currency || 'USD';
   const isLight = theme === 'light';
 
-  const [scope, setScope] = useState<DashboardScope>(accountFilter);
-  const [dateRange, setDateRange] = useState<DateRangePreset>('90d');
+  const [scope, setScope] = useState<DashboardScope>('All');
+  const [dateRange, setDateRange] = useState<DateRangePreset>('all');
   const [instrumentFilter, setInstrumentFilter] = useState('All');
   const [strategyFilter, setStrategyFilter] = useState('All');
   const [displayFormat, setDisplayFormat] = useState<DisplayFormat>('currency');
   const [curveMode, setCurveMode] = useState<CurveMode>('cumulative');
   const [breakdownDim, setBreakdownDim] = useState<BreakdownDimension>('pair');
-  const [leftTab, setLeftTab] = useState<'recent' | 'open'>('recent');
+  const [leftTab, setLeftTab] = useState<'all' | 'trades' | 'open'>('all');
   const [selectedCalDate, setSelectedCalDate] = useState<string | null>(null);
+
+  const userPickedScopeRef = useRef(false);
+  const autoJumpedCalRef = useRef(false);
+  const prevAccountFilterRef = useRef<AccountFilter>(accountFilter);
 
   const now = new Date();
   const [calYear, setCalYear] = useState(now.getFullYear());
   const [calMonth, setCalMonth] = useState(now.getMonth());
 
+  // Live counts per scope so users immediately see where their journaled entries live
+  const scopeCounts = useMemo(() => {
+    let live = 0;
+    let demo = 0;
+    let backtest = 0;
+    for (const e of entries) {
+      if (e.accountType === 'Backtest') backtest++;
+      else if (e.accountType === 'Live') live++;
+      else demo++;
+    }
+    return {
+      All: entries.length,
+      Live: live,
+      Demo: demo,
+      Combined: live + demo,
+      Backtest: backtest,
+    };
+  }, [entries]);
+
+  // Keep Overview synced when the user clicks the global top-bar account selector
+  useEffect(() => {
+    if (prevAccountFilterRef.current !== accountFilter) {
+      prevAccountFilterRef.current = accountFilter;
+      userPickedScopeRef.current = true;
+      setScope(accountFilter);
+      setSelectedCalDate(null);
+    }
+  }, [accountFilter]);
+
+  // On initial data load, stay on the user's journals instead of landing on an empty tab
+  useEffect(() => {
+    if (userPickedScopeRef.current || entries.length === 0) return;
+    if (scopeCounts.Live > 0 && scopeCounts.Demo === 0 && scopeCounts.Backtest === 0) {
+      setScope('Live');
+    } else if (scopeCounts.Demo > 0 && scopeCounts.Live === 0 && scopeCounts.Backtest === 0) {
+      setScope('Demo');
+    } else if (scopeCounts.Backtest > 0 && scopeCounts.Live === 0 && scopeCounts.Demo === 0) {
+      setScope('Backtest');
+    } else {
+      setScope('All');
+    }
+  }, [entries.length, scopeCounts.Live, scopeCounts.Demo, scopeCounts.Backtest]);
+
   const handleSelectScope = (next: DashboardScope) => {
+    userPickedScopeRef.current = true;
+    autoJumpedCalRef.current = false;
     setScope(next);
-    if (next !== 'Backtest') {
+    if (next !== 'Backtest' && next !== 'All') {
+      prevAccountFilterRef.current = next as AccountFilter;
       setAccountFilter(next as AccountFilter);
     }
     setSelectedCalDate(null);
   };
 
-  // Strict data isolation: Backtest never leaks into Live, Demo, or Combined
+  // Backtest never leaks into Live, Demo, or Live + Demo; "All" shows every journaled record
   const modeEntries = useMemo(() => {
     return entries.filter((e) => {
+      if (scope === 'All') return true;
       if (scope === 'Backtest') return e.accountType === 'Backtest';
       if (e.accountType === 'Backtest') return false;
       if (scope === 'Combined') return true;
@@ -135,7 +188,7 @@ export function OverviewView({ onNavigate, onOpenEntry, onOpenTrades }: Overview
   }, [entries, scope]);
 
   const getEntryDate = (e: JournalEntry): string =>
-    scope === 'Backtest' ? e.backtestFromDate || e.date : e.date;
+    e.accountType === 'Backtest' ? e.backtestFromDate || e.date : e.date;
 
   const instruments = useMemo(
     () => Array.from(new Set(modeEntries.map((e) => e.instrument).filter(Boolean) as string[])).sort(),
@@ -150,42 +203,78 @@ export function OverviewView({ onNavigate, onOpenEntry, onOpenTrades }: Overview
   const scopedEntries = useMemo(() => {
     return modeEntries.filter((e) => {
       const d = getEntryDate(e);
-      if (scope !== 'Backtest' && !isInDateRange(d, dateRange)) return false;
-      if (
-        scope === 'Backtest' &&
-        dateRange !== 'all' &&
-        !isInDateRange(e.date, dateRange) &&
-        !isInDateRange(d, dateRange)
-      ) {
-        return false;
+      if (dateRange !== 'all') {
+        if (e.accountType === 'Backtest') {
+          if (!isInDateRange(e.date, dateRange) && !isInDateRange(d, dateRange)) return false;
+        } else if (!isInDateRange(d, dateRange)) {
+          return false;
+        }
       }
       if (instrumentFilter !== 'All' && e.instrument !== instrumentFilter) return false;
       if (strategyFilter !== 'All' && e.strategyName !== strategyFilter) return false;
       return true;
     });
-  }, [modeEntries, scope, dateRange, instrumentFilter, strategyFilter]);
+  }, [modeEntries, dateRange, instrumentFilter, strategyFilter]);
 
   const scopedTrades = useMemo(
     () => scopedEntries.filter((e) => e.entryType === 'trade'),
     [scopedEntries]
   );
+  const nonTradeCount = scopedEntries.length - scopedTrades.length;
 
   const closedTrades = useMemo(() => scopedTrades.filter(isClosedTrade), [scopedTrades]);
   const openTrades = useMemo(
-    () => scopedTrades.filter((t) => t.outcome === 'Open').slice(0, 12),
+    () =>
+      scopedTrades
+        .filter((t) => getEffectiveOutcome(t) === 'Open')
+        .sort((a, b) => getEntryDate(b).localeCompare(getEntryDate(a)) || (b.time || '').localeCompare(a.time || ''))
+        .slice(0, 12),
     [scopedTrades]
   );
   const recentTrades = useMemo(
     () =>
       [...scopedTrades]
         .sort((a, b) => getEntryDate(b).localeCompare(getEntryDate(a)) || (b.time || '').localeCompare(a.time || ''))
-        .slice(0, 10),
-    [scopedTrades, scope]
+        .slice(0, 12),
+    [scopedTrades]
+  );
+  const recentJournaled = useMemo(
+    () =>
+      [...scopedEntries]
+        .sort((a, b) => getEntryDate(b).localeCompare(getEntryDate(a)) || (b.time || '').localeCompare(a.time || ''))
+        .slice(0, 12),
+    [scopedEntries]
+  );
+
+  // Reflect every journal artifact logged by the user (notes, voice recordings, screenshots, checklists)
+  const journalArtifacts = useMemo(() => {
+    let notes = 0;
+    let voice = 0;
+    let shots = 0;
+    let checklistsDone = 0;
+    for (const e of scopedEntries) {
+      if (e.entryType !== 'trade') notes++;
+      voice += e.voiceNotesMeta?.length || 0;
+      shots += e.attachmentsMeta?.length || 0;
+      if (e.checklistSnapshot?.items?.some((i) => i.checked)) checklistsDone++;
+    }
+    return { notes, voice, shots, checklistsDone };
+  }, [scopedEntries]);
+
+  // Pass trades normalized to their effective date so streaks & max DD match the curve chart
+  const closedTradesForStats = useMemo(
+    () =>
+      closedTrades.map((t) =>
+        t.accountType === 'Backtest' && t.backtestFromDate
+          ? { ...t, date: t.backtestFromDate }
+          : t
+      ),
+    [closedTrades]
   );
 
   const stats = useMemo(
-    () => computeTradeStats(closedTrades, scopedTrades, displayFormat),
-    [closedTrades, scopedTrades, displayFormat]
+    () => computeTradeStats(closedTradesForStats, scopedTrades, displayFormat),
+    [closedTradesForStats, scopedTrades, displayFormat]
   );
 
   // Day-by-day aggregation for charts, Day Win %, Best/Worst Day, and Drawdown
@@ -202,8 +291,9 @@ export function OverviewView({ onNavigate, onOpenEntry, onOpenTrades }: Overview
       cur.pnl += netRealised(t);
       cur.value += metricVal ?? 0;
       cur.trades += 1;
-      if (t.outcome === 'Win') cur.wins += 1;
-      if (t.outcome === 'Loss') cur.losses += 1;
+      const effOutcome = getEffectiveOutcome(t);
+      if (effOutcome === 'Win') cur.wins += 1;
+      if (effOutcome === 'Loss') cur.losses += 1;
       map.set(key, cur);
     }
 
@@ -367,8 +457,9 @@ export function OverviewView({ onNavigate, onOpenEntry, onOpenTrades }: Overview
       const cur = map.get(bucket) || { name: bucket, net: 0, trades: 0, wins: 0, losses: 0 };
       cur.net += val;
       cur.trades += 1;
-      if (t.outcome === 'Win') cur.wins += 1;
-      if (t.outcome === 'Loss') cur.losses += 1;
+      const effOutcome = getEffectiveOutcome(t);
+      if (effOutcome === 'Win') cur.wins += 1;
+      if (effOutcome === 'Loss') cur.losses += 1;
       map.set(bucket, cur);
     }
 
@@ -507,30 +598,51 @@ export function OverviewView({ onNavigate, onOpenEntry, onOpenTrades }: Overview
     return { cols, todayScore, totalChecks: checks.length, activeDaysIn12W };
   }, [modeEntries, entries, checkIns, calendarDays]);
 
-  // Monthly P&L Calendar (Sun–Sat + Weekly Summary Rail)
+  // Monthly P&L & Journal Calendar (Sun–Sat + Weekly Summary Rail)
   const calDataByDate = useMemo(() => {
     const map = new Map<
       string,
-      { pnl: number; trades: number; wins: number; losses: number; entries: JournalEntry[]; hasNote: boolean }
+      {
+        pnl: number;
+        trades: number;
+        openTrades: number;
+        wins: number;
+        losses: number;
+        entries: JournalEntry[];
+        hasNote: boolean;
+      }
     >();
     for (const e of modeEntries) {
       const key = getEntryDate(e);
       if (!key) continue;
       if (instrumentFilter !== 'All' && e.instrument !== instrumentFilter) continue;
       if (strategyFilter !== 'All' && e.strategyName !== strategyFilter) continue;
-      const cur = map.get(key) || { pnl: 0, trades: 0, wins: 0, losses: 0, entries: [], hasNote: false };
+      const cur = map.get(key) || {
+        pnl: 0,
+        trades: 0,
+        openTrades: 0,
+        wins: 0,
+        losses: 0,
+        entries: [],
+        hasNote: false,
+      };
       cur.entries.push(e);
       if (e.entryType !== 'trade' || Boolean(e.reflection?.trim())) cur.hasNote = true;
-      if (e.entryType === 'trade' && isClosedTrade(e)) {
-        cur.pnl += netRealised(e);
-        cur.trades += 1;
-        if (e.outcome === 'Win') cur.wins += 1;
-        if (e.outcome === 'Loss') cur.losses += 1;
+      if (e.entryType === 'trade') {
+        if (isClosedTrade(e)) {
+          const effOutcome = getEffectiveOutcome(e);
+          cur.pnl += netRealised(e);
+          cur.trades += 1;
+          if (effOutcome === 'Win') cur.wins += 1;
+          if (effOutcome === 'Loss') cur.losses += 1;
+        } else if (getEffectiveOutcome(e) === 'Open') {
+          cur.openTrades += 1;
+        }
       }
       map.set(key, cur);
     }
     return map;
-  }, [modeEntries, scope, instrumentFilter, strategyFilter]);
+  }, [modeEntries, instrumentFilter, strategyFilter]);
 
   const calendarWeeks = useMemo(() => {
     const first = new Date(calYear, calMonth, 1);
@@ -543,11 +655,20 @@ export function OverviewView({ onNavigate, onOpenEntry, onOpenTrades }: Overview
         day: number;
         iso: string;
         isToday: boolean;
-        data?: { pnl: number; trades: number; wins: number; losses: number; entries: JournalEntry[]; hasNote: boolean };
+        data?: {
+          pnl: number;
+          trades: number;
+          openTrades: number;
+          wins: number;
+          losses: number;
+          entries: JournalEntry[];
+          hasNote: boolean;
+        };
       } | null)[];
       weekPnL: number;
       activeDays: number;
       weekTrades: number;
+      weekEntries: number;
     }[] = [];
 
     let curDay = 1;
@@ -557,11 +678,20 @@ export function OverviewView({ onNavigate, onOpenEntry, onOpenTrades }: Overview
         day: number;
         iso: string;
         isToday: boolean;
-        data?: { pnl: number; trades: number; wins: number; losses: number; entries: JournalEntry[]; hasNote: boolean };
+        data?: {
+          pnl: number;
+          trades: number;
+          openTrades: number;
+          wins: number;
+          losses: number;
+          entries: JournalEntry[];
+          hasNote: boolean;
+        };
       } | null)[] = [];
       let weekPnL = 0;
       let activeDays = 0;
       let weekTrades = 0;
+      let weekEntries = 0;
 
       for (let col = 0; col < 7; col++) {
         if ((weekNum === 1 && col < startOffset) || curDay > totalDays) {
@@ -569,6 +699,9 @@ export function OverviewView({ onNavigate, onOpenEntry, onOpenTrades }: Overview
         } else {
           const iso = `${calYear}-${String(calMonth + 1).padStart(2, '0')}-${String(curDay).padStart(2, '0')}`;
           const data = calDataByDate.get(iso);
+          if (data && data.entries.length > 0) {
+            weekEntries += data.entries.length;
+          }
           if (data && data.trades > 0) {
             weekPnL += data.pnl;
             activeDays += 1;
@@ -578,7 +711,7 @@ export function OverviewView({ onNavigate, onOpenEntry, onOpenTrades }: Overview
           curDay++;
         }
       }
-      weeks.push({ weekNum, cells, weekPnL, activeDays, weekTrades });
+      weeks.push({ weekNum, cells, weekPnL, activeDays, weekTrades, weekEntries });
       weekNum++;
     }
     return weeks;
@@ -589,15 +722,23 @@ export function OverviewView({ onNavigate, onOpenEntry, onOpenTrades }: Overview
     let days = 0;
     let trades = 0;
     let wins = 0;
+    let totalEntries = 0;
     for (const w of calendarWeeks) {
       pnl += w.weekPnL;
       days += w.activeDays;
       trades += w.weekTrades;
+      totalEntries += w.weekEntries;
       for (const c of w.cells) {
         if (c?.data) wins += c.data.wins;
       }
     }
-    return { pnl, days, trades, winPct: trades > 0 ? Math.round((wins / trades) * 100) : null };
+    return {
+      pnl,
+      days,
+      trades,
+      totalEntries,
+      winPct: trades > 0 ? Math.round((wins / trades) * 100) : null,
+    };
   }, [calendarWeeks]);
 
   const monthTitle = new Date(calYear, calMonth, 1).toLocaleDateString('en-US', {
@@ -606,6 +747,7 @@ export function OverviewView({ onNavigate, onOpenEntry, onOpenTrades }: Overview
   });
 
   const stepMonth = (delta: number) => {
+    autoJumpedCalRef.current = true;
     const d = new Date(calYear, calMonth + delta, 1);
     setCalYear(d.getFullYear());
     setCalMonth(d.getMonth());
@@ -613,13 +755,14 @@ export function OverviewView({ onNavigate, onOpenEntry, onOpenTrades }: Overview
   };
 
   const jumpToThisMonth = () => {
+    autoJumpedCalRef.current = true;
     const t = new Date();
     setCalYear(t.getFullYear());
     setCalMonth(t.getMonth());
     setSelectedCalDate(null);
   };
 
-  const handleJumpLatestBacktestMonth = () => {
+  const handleJumpLatestEntryMonth = () => {
     const dates = modeEntries
       .map((e) => getEntryDate(e))
       .filter(Boolean)
@@ -630,8 +773,30 @@ export function OverviewView({ onNavigate, onOpenEntry, onOpenTrades }: Overview
     if (y && m) {
       setCalYear(y);
       setCalMonth(m - 1);
+      setSelectedCalDate(null);
     }
   };
+
+  // Gently land the calendar on the latest journaled month if the current month has nothing yet
+  useEffect(() => {
+    if (autoJumpedCalRef.current || modeEntries.length === 0) return;
+    if (monthStats.totalEntries > 0) {
+      autoJumpedCalRef.current = true;
+      return;
+    }
+    const dates = modeEntries
+      .map((e) => getEntryDate(e))
+      .filter(Boolean)
+      .sort()
+      .reverse();
+    if (!dates[0]) return;
+    const [y, m] = dates[0].split('-').map(Number);
+    if (y && m && (y !== calYear || m - 1 !== calMonth)) {
+      autoJumpedCalRef.current = true;
+      setCalYear(y);
+      setCalMonth(m - 1);
+    }
+  }, [modeEntries, monthStats.totalEntries, calYear, calMonth]);
 
   const handleExportCsv = () => {
     const header = ['Date', 'Account', 'Symbol', 'Direction', 'Strategy', 'Outcome', 'NetPnL', 'R', 'Title'];
@@ -720,11 +885,17 @@ export function OverviewView({ onNavigate, onOpenEntry, onOpenTrades }: Overview
               </h1>
               <p className="text-[11.5px] mp-muted mt-1.5 tabular-nums flex flex-wrap items-center gap-x-1.5">
                 <span>
-                  {scope === 'Backtest'
-                    ? 'Backtest replay'
-                    : scope === 'Combined'
-                      ? 'Live + Demo combined'
-                      : `${scope} account`}
+                  {scope === 'All'
+                    ? 'All journals'
+                    : scope === 'Backtest'
+                      ? 'Backtest replay'
+                      : scope === 'Combined'
+                        ? 'Live + Demo combined'
+                        : `${scope} account`}
+                </span>
+                <span aria-hidden="true" className="mp-faint">·</span>
+                <span>
+                  {scopedEntries.length} {scopedEntries.length === 1 ? 'journal' : 'journals'}
                 </span>
                 <span aria-hidden="true" className="mp-faint">·</span>
                 <span>
@@ -736,18 +907,25 @@ export function OverviewView({ onNavigate, onOpenEntry, onOpenTrades }: Overview
                     <span>{stats.totalOpen} open</span>
                   </>
                 )}
+                {nonTradeCount > 0 && (
+                  <>
+                    <span aria-hidden="true" className="mp-faint">·</span>
+                    <span>{nonTradeCount} {nonTradeCount === 1 ? 'note' : 'notes'}</span>
+                  </>
+                )}
               </p>
             </div>
 
-            {/* Session Mode Switcher */}
+            {/* Session Mode Switcher with live journal counts */}
             <div
               role="tablist"
               aria-label="Trading mode"
-              className="inline-flex items-center p-1 rounded-xl mp-surface border mp-border"
+              className="inline-flex items-center flex-wrap p-1 rounded-xl mp-surface border mp-border gap-0.5"
             >
               {SCOPE_OPTIONS.map((opt) => {
                 const active = scope === opt.id;
                 const bt = opt.id === 'Backtest';
+                const count = scopeCounts[opt.id];
                 return (
                   <button
                     key={opt.id}
@@ -755,7 +933,7 @@ export function OverviewView({ onNavigate, onOpenEntry, onOpenTrades }: Overview
                     role="tab"
                     aria-selected={active}
                     onClick={() => handleSelectScope(opt.id)}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 ${
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap shrink-0 ${
                       active
                         ? bt
                           ? 'bg-sky-500/18 text-sky-600 dark:text-sky-300'
@@ -767,6 +945,13 @@ export function OverviewView({ onNavigate, onOpenEntry, onOpenTrades }: Overview
                   >
                     {bt && <FlaskConical className="w-3 h-3 shrink-0" />}
                     <span>{opt.label}</span>
+                    <span
+                      className={`text-[10px] font-mono tabular-nums ${
+                        active ? 'opacity-85' : 'mp-faint'
+                      }`}
+                    >
+                      {count}
+                    </span>
                   </button>
                 );
               })}
@@ -1670,6 +1855,25 @@ export function OverviewView({ onNavigate, onOpenEntry, onOpenTrades }: Overview
                 ))}
               </div>
 
+              <div className="grid grid-cols-4 gap-2 pt-2.5 border-t mp-border-subtle text-center">
+                <div>
+                  <p className="text-[13px] font-mono font-semibold tabular-nums mp-text">{journalArtifacts.notes}</p>
+                  <p className="text-[10px] mp-faint">Notes</p>
+                </div>
+                <div>
+                  <p className="text-[13px] font-mono font-semibold tabular-nums mp-text">{journalArtifacts.voice}</p>
+                  <p className="text-[10px] mp-faint">Voice</p>
+                </div>
+                <div>
+                  <p className="text-[13px] font-mono font-semibold tabular-nums mp-text">{journalArtifacts.shots}</p>
+                  <p className="text-[10px] mp-faint">Charts</p>
+                </div>
+                <div>
+                  <p className="text-[13px] font-mono font-semibold tabular-nums mp-text">{journalArtifacts.checklistsDone}</p>
+                  <p className="text-[10px] mp-faint">Checked</p>
+                </div>
+              </div>
+
               <div className="space-y-2 pt-2.5 border-t mp-border-subtle">
                 <div className="flex items-center justify-between text-[11.5px]">
                   <span className="mp-muted">Today&apos;s discipline checks</span>
@@ -1700,18 +1904,27 @@ export function OverviewView({ onNavigate, onOpenEntry, onOpenTrades }: Overview
               </div>
             </section>
 
-            {/* Recent Trades / Open Positions */}
+            {/* Journaled Entries / Trades / Open Positions */}
             <section className="mp-surface border mp-border rounded-xl p-5 flex-1 flex flex-col min-w-0">
               <div className="flex items-center justify-between gap-2 pb-3 border-b mp-border-subtle">
-                <div className="inline-flex items-center gap-4 text-xs">
+                <div className="inline-flex items-center gap-3.5 text-xs">
                   <button
                     type="button"
-                    onClick={() => setLeftTab('recent')}
+                    onClick={() => setLeftTab('all')}
                     className={`pb-1 font-semibold cursor-pointer border-b-2 transition-colors whitespace-nowrap ${
-                      leftTab === 'recent' ? 'mp-text border-emerald-500' : 'mp-faint border-transparent hover:mp-text'
+                      leftTab === 'all' ? 'mp-text border-emerald-500' : 'mp-faint border-transparent hover:mp-text'
                     }`}
                   >
-                    Recent Trades
+                    Journaled ({scopedEntries.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLeftTab('trades')}
+                    className={`pb-1 font-semibold cursor-pointer border-b-2 transition-colors whitespace-nowrap ${
+                      leftTab === 'trades' ? 'mp-text border-emerald-500' : 'mp-faint border-transparent hover:mp-text'
+                    }`}
+                  >
+                    Trades ({scopedTrades.length})
                   </button>
                   <button
                     type="button"
@@ -1726,11 +1939,13 @@ export function OverviewView({ onNavigate, onOpenEntry, onOpenTrades }: Overview
                 <button
                   type="button"
                   onClick={() =>
-                    isBacktest
-                      ? onNavigate('backtest')
-                      : onOpenTrades
-                        ? onOpenTrades({ tab: 'all' })
-                        : onNavigate('trades')
+                    leftTab === 'all'
+                      ? onNavigate('journal')
+                      : isBacktest
+                        ? onNavigate('backtest')
+                        : onOpenTrades
+                          ? onOpenTrades({ tab: 'all' })
+                          : onNavigate('trades')
                   }
                   className="text-[11.5px] mp-green hover:underline cursor-pointer whitespace-nowrap shrink-0"
                 >
@@ -1738,11 +1953,11 @@ export function OverviewView({ onNavigate, onOpenEntry, onOpenTrades }: Overview
                 </button>
               </div>
 
-              {(leftTab === 'recent' ? recentTrades : openTrades).length === 0 ? (
+              {(leftTab === 'all' ? recentJournaled : leftTab === 'trades' ? recentTrades : openTrades).length === 0 ? (
                 <div className="flex-1 flex flex-col items-center justify-center py-8 text-center gap-2">
                   <BookOpen className="w-5 h-5 mp-faint" />
                   <p className="text-xs mp-muted">
-                    No {leftTab === 'open' ? 'open positions' : `${scope.toLowerCase()} trades`} logged yet.
+                    No {leftTab === 'open' ? 'open positions' : leftTab === 'trades' ? 'trades' : 'journals'} in this view yet.
                   </p>
                 </div>
               ) : (
@@ -1751,15 +1966,17 @@ export function OverviewView({ onNavigate, onOpenEntry, onOpenTrades }: Overview
                     <thead>
                       <tr className="text-[11px] mp-faint border-b mp-border-subtle">
                         <th className="py-2 pr-2 text-left font-medium">Date</th>
-                        <th className="py-2 px-2 text-left font-medium">Symbol</th>
+                        <th className="py-2 px-2 text-left font-medium">Entry</th>
                         <th className="py-2 px-2 text-right font-medium">R</th>
                         <th className="py-2 pl-2 text-right font-medium">Net</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y mp-border-subtle">
-                      {(leftTab === 'recent' ? recentTrades : openTrades).map((t) => {
+                      {(leftTab === 'all' ? recentJournaled : leftTab === 'trades' ? recentTrades : openTrades).map((t) => {
                         const closed = isClosedTrade(t);
                         const pnl = netRealised(t);
+                        const isTrade = t.entryType === 'trade';
+                        const effOutcome = getEffectiveOutcome(t);
                         return (
                           <tr
                             key={t.id}
@@ -1769,17 +1986,26 @@ export function OverviewView({ onNavigate, onOpenEntry, onOpenTrades }: Overview
                             <td className="pr-2 font-mono tabular-nums mp-muted whitespace-nowrap">
                               {shortDateLabel(getEntryDate(t))}
                             </td>
-                            <td className="px-2 font-medium mp-text whitespace-nowrap">
-                              <span>{t.instrument || '—'}</span>
-                              {t.direction && t.direction !== 'N/A' && (
-                                <span
-                                  className={`ml-1.5 text-[10.5px] font-mono ${
-                                    t.direction === 'Long' ? 'mp-green' : 'mp-red'
-                                  }`}
-                                >
-                                  {t.direction === 'Long' ? 'L' : 'S'}
+                            <td className="px-2 font-medium mp-text max-w-[140px]">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="truncate">
+                                  {isTrade ? t.instrument || t.title || 'Trade' : t.title || t.entryType}
                                 </span>
-                              )}
+                                {isTrade && t.direction && t.direction !== 'N/A' && (
+                                  <span
+                                    className={`text-[10px] font-mono shrink-0 ${
+                                      t.direction === 'Long' ? 'mp-green' : 'mp-red'
+                                    }`}
+                                  >
+                                    {t.direction === 'Long' ? 'L' : 'S'}
+                                  </span>
+                                )}
+                                {scope === 'All' && (
+                                  <span className="text-[9.5px] font-mono mp-faint shrink-0">
+                                    {t.accountType === 'Backtest' ? 'BT' : t.accountType[0]}
+                                  </span>
+                                )}
+                              </div>
                             </td>
                             <td
                               className={`px-2 font-mono tabular-nums text-right whitespace-nowrap ${
@@ -1805,7 +2031,13 @@ export function OverviewView({ onNavigate, onOpenEntry, onOpenTrades }: Overview
                                 ? formatMetricValue(pnl, displayFormat === 'privacy' ? 'privacy' : 'currency', currency, {
                                     signed: true,
                                   })
-                                : t.outcome || 'Open'}
+                                : isTrade
+                                  ? effOutcome || 'Open'
+                                  : t.entryType === 'reflection'
+                                    ? 'Note'
+                                    : t.entryType === 'voice'
+                                      ? 'Voice'
+                                      : 'Note'}
                             </td>
                           </tr>
                         );
@@ -1848,13 +2080,13 @@ export function OverviewView({ onNavigate, onOpenEntry, onOpenTrades }: Overview
                 >
                   This month
                 </button>
-                {isBacktest && monthStats.days === 0 && modeEntries.length > 0 && (
+                {monthStats.totalEntries === 0 && modeEntries.length > 0 && (
                   <button
                     type="button"
-                    onClick={handleJumpLatestBacktestMonth}
+                    onClick={handleJumpLatestEntryMonth}
                     className="px-3 py-1.5 rounded-lg text-[11.5px] font-medium bg-sky-500/15 text-sky-600 dark:text-sky-300 hover:bg-sky-500/25 cursor-pointer whitespace-nowrap shrink-0"
                   >
-                    Jump to replay dates
+                    Jump to latest journal
                   </button>
                 )}
               </div>
@@ -1912,6 +2144,8 @@ export function OverviewView({ onNavigate, onOpenEntry, onOpenTrades }: Overview
                           );
                         }
                         const hasTrades = Boolean(cell.data && cell.data.trades > 0);
+                        const openCount = cell.data?.openTrades || 0;
+                        const totalCount = cell.data?.entries.length || 0;
                         const pnl = cell.data?.pnl || 0;
                         const winRate =
                           cell.data && cell.data.trades > 0
@@ -1920,8 +2154,8 @@ export function OverviewView({ onNavigate, onOpenEntry, onOpenTrades }: Overview
                         const isSelected = selectedCalDate === cell.iso;
 
                         const toneClass = !hasTrades
-                          ? cell.data?.hasNote
-                            ? 'bg-sky-500/8 border-sky-500/25'
+                          ? totalCount > 0
+                            ? 'bg-sky-500/8 border-sky-500/25 hover:bg-sky-500/14'
                             : 'mp-input mp-border-subtle hover:mp-border'
                           : pnl > 0
                             ? isLight
@@ -1975,9 +2209,20 @@ export function OverviewView({ onNavigate, onOpenEntry, onOpenTrades }: Overview
                                   {winRate.toFixed(0)}% WR
                                 </p>
                               </div>
-                            ) : cell.data?.hasNote ? (
+                            ) : openCount > 0 ? (
+                              <div className="space-y-0.5 min-w-0 text-right">
+                                <p className="text-[11px] font-mono font-semibold text-sky-600 dark:text-sky-300 leading-tight">
+                                  {openCount} open
+                                </p>
+                                {totalCount > openCount && (
+                                  <p className="text-[9.5px] font-mono mp-faint leading-tight">
+                                    +{totalCount - openCount} note
+                                  </p>
+                                )}
+                              </div>
+                            ) : totalCount > 0 ? (
                               <p className="text-[10px] font-mono text-sky-600 dark:text-sky-300 text-right">
-                                Journal
+                                {totalCount} {totalCount === 1 ? 'journal' : 'journals'}
                               </p>
                             ) : null}
                           </button>

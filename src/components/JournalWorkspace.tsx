@@ -2335,9 +2335,19 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
                                   type="number"
                                   step="0.01"
                                   value={draft.realisedPnL ?? ''}
-                                  onChange={(e) =>
-                                    patchDraft({ realisedPnL: e.target.value === '' ? null : Number(e.target.value) })
-                                  }
+                                  onChange={(e) => {
+                                    const raw = e.target.value;
+                                    const num = raw === '' ? null : Number(raw);
+                                    const patch: Partial<JournalEntry> = { realisedPnL: num };
+                                    if (
+                                      num !== null &&
+                                      Number.isFinite(num) &&
+                                      (!draft.outcome || draft.outcome === 'Open' || draft.outcome === 'N/A')
+                                    ) {
+                                      patch.outcome = num > 0 ? 'Win' : num < 0 ? 'Loss' : 'Breakeven';
+                                    }
+                                    patchDraft(patch);
+                                  }}
                                   placeholder="0.00"
                                   className="w-full px-3 py-2 rounded-xl border border-transparent mp-surface-2 font-mono tabular-nums mp-text"
                                 />
