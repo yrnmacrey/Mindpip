@@ -41,6 +41,7 @@ import {
   dequeuePendingJournalOp,
   loadPendingJournalOps,
   markPendingJournalOpFailure,
+  sanitizeMetaArray,
   upsertPendingJournalOp,
   type PendingJournalOp,
 } from '../lib/journalSyncQueue';
@@ -324,8 +325,8 @@ async function diagnoseEntryUpdateFailure(
     if ('ruleAdherence' in merged && merged.ruleAdherence != null && !['Followed', 'Minor Deviation', 'Rule Break', 'Unrated'].includes(String(merged.ruleAdherence))) reasons.push(`ruleAdherence=${String(merged.ruleAdherence)}`);
     const optStrChecks: Array<[string, number]> = [
       ['parentPageId', 128], ['time', 16], ['instrument', 32],
-      ['backtestFromDate', 20], ['backtestToDate', 20], ['backtestTimeframe', 32],
-      ['strategyName', 100], ['sessionId', 128], ['coverColor', 32], ['reflection', 20000],
+      ['backtestFromDate', 40], ['backtestToDate', 40], ['backtestTimeframe', 40],
+      ['strategyName', 100], ['sessionId', 128], ['coverColor', 80], ['reflection', 20000],
     ];
     for (const [k, maxLen] of optStrChecks) {
       if (k in merged && merged[k] != null && (typeof merged[k] !== 'string' || (merged[k] as string).length > maxLen)) {
@@ -446,6 +447,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const backoffAttemptRef = useRef(0);
   const signingInRef = useRef(false);
   const loadedForUidRef = useRef<string | null>(null);
+  const inFlightDocsRef = useRef<Set<string>>(new Set());
   const flushPendingSyncRef = useRef<() => Promise<number>>(async () => 0);
 
   useEffect(() => { entriesRef.current = entries; }, [entries]);
@@ -884,22 +886,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!u) return false;
     try {
       await u.reload();
-      if (auth.currentUser) {
-        // Force fresh ID token so Firestore rules see email_verified: true
-        await auth.currentUser.getIdToken(true);
-        const verified = auth.currentUser.emailVerified;
-        if (verified) {
-          const emailMatch = (auth.currentUser.email || '').trim().toLowerCase() === DEVELOPER_EMAIL.toLowerCase();
-          setIsDeveloper(emailMatch);
-        }
-        setUser(auth.currentUser);
+      const refreshed = auth.currentUser;
+      if (refreshed && refreshed.emailVerified) {
+        // Force fresh ID token so Firestore rules immediately see email_verified: true
+        await refreshed.getIdToken(true);
+        const emailMatch = (refreshed.email || '').trim().toLowerCase() === DEVELOPER_EMAIL.toLowerCase();
+        setIsDeveloper(emailMatch);
+        setUser(refreshed);
         setAuthRevision((r) => r + 1);
-        return verified;
+        return true;
       }
+      return false;
     } catch {
       return false;
     }
-    return false;
   }, []);
 
   const signOut = useCallback(async () => {
@@ -1021,7 +1021,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       updatedAt: serverTimestamp(),
     };
     try {
-      await setDoc(doc(db, 'users', uid, 'notebooks', id), payload);
+      await retryOnPermissionDenied(() => setDoc(doc(db, 'users', uid, 'notebooks', id), payload));
       setNotebooks((prev) => [...prev, { id, ...payload, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }]);
       markSaved();
       return id;
@@ -1043,7 +1043,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (patch.defaultAccountType !== undefined) update.defaultAccountType = patch.defaultAccountType;
     if (patch.sortOrder !== undefined) update.sortOrder = patch.sortOrder;
     try {
-      await updateDoc(doc(db, 'users', uid, 'notebooks', id), update);
+      await retryOnPermissionDenied(() => updateDoc(doc(db, 'users', uid, 'notebooks', id), update));
       setNotebooks((prev) => prev.map((n) => (n.id === id ? { ...n, ...patch } : n)));
       markSaved();
     } catch (err) {
@@ -1057,7 +1057,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!uid || writeBlockedByReadOnly()) return;
     markSaving();
     try {
-      await deleteDoc(doc(db, 'users', uid, 'notebooks', id));
+      await retryOnPermissionDenied(() => deleteDoc(doc(db, 'users', uid, 'notebooks', id)));
       setNotebooks((prev) => prev.filter((n) => n.id !== id));
       markSaved();
     } catch (err) {
@@ -1082,7 +1082,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       updatedAt: serverTimestamp(),
     };
     try {
-      await setDoc(doc(db, 'users', uid, 'sections', id), payload);
+      await retryOnPermissionDenied(() => setDoc(doc(db, 'users', uid, 'sections', id), payload));
       setSections((prev) => [...prev, { id, ...payload }]);
       markSaved();
       return id;
@@ -1103,7 +1103,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (patch.groupBy !== undefined) update.groupBy = clampStr(patch.groupBy, 40);
     if (patch.sortOrder !== undefined) update.sortOrder = patch.sortOrder;
     try {
-      await updateDoc(doc(db, 'users', uid, 'sections', id), update);
+      await retryOnPermissionDenied(() => updateDoc(doc(db, 'users', uid, 'sections', id), update));
       setSections((prev) => prev.map((s) => (s.id === id ? { ...s, ...patch } : s)));
       markSaved();
     } catch (err) {
@@ -1117,7 +1117,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!uid || writeBlockedByReadOnly()) return;
     markSaving();
     try {
-      await deleteDoc(doc(db, 'users', uid, 'sections', id));
+      await retryOnPermissionDenied(() => deleteDoc(doc(db, 'users', uid, 'sections', id)));
       setSections((prev) => prev.filter((s) => s.id !== id));
       markSaved();
     } catch (err) {
@@ -1125,7 +1125,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, [writeBlockedByReadOnly]);
 
-  // ─── Journal Entries (Local-first with auto cloud sync) ───────────────────
+  // ─── Journal Entries (Rebuilt local-first engine with auto self-healing cloud sync) ─
   const buildEntryCreatePayload = useCallback((
     uid: string,
     data: Partial<JournalEntry>
@@ -1174,17 +1174,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       duringTrade: sanitizeMap(data.duringTrade, 20),
       afterTrade: sanitizeMap(data.afterTrade, 20),
       reflection: clampStr(data.reflection || '', 20000),
-      voiceNotesMeta: Array.isArray(data.voiceNotesMeta) ? data.voiceNotesMeta.slice(0, 20) : [],
-      attachmentsMeta: Array.isArray(data.attachmentsMeta) ? data.attachmentsMeta.slice(0, 20) : [],
+      voiceNotesMeta: sanitizeMetaArray(data.voiceNotesMeta, 20),
+      attachmentsMeta: sanitizeMetaArray(data.attachmentsMeta, 20),
       isFavorite: Boolean(data.isFavorite),
       isArchived: Boolean(data.isArchived),
     };
-    if (data.coverColor) cleanData.coverColor = clampStr(data.coverColor, 32);
+    if (data.coverColor) cleanData.coverColor = clampStr(data.coverColor, 80);
     if (data.parentPageId && isValidFirestoreId(data.parentPageId)) cleanData.parentPageId = data.parentPageId;
     if (isPlainObject(data.checklistSnapshot)) cleanData.checklistSnapshot = sanitizeMap(data.checklistSnapshot, 10);
-    if (data.backtestFromDate) cleanData.backtestFromDate = clampStr(data.backtestFromDate, 20);
-    if (data.backtestToDate) cleanData.backtestToDate = clampStr(data.backtestToDate, 20);
-    if (data.backtestTimeframe) cleanData.backtestTimeframe = clampStr(data.backtestTimeframe, 32);
+    if (data.backtestFromDate) cleanData.backtestFromDate = clampStr(data.backtestFromDate, 40);
+    if (data.backtestToDate) cleanData.backtestToDate = clampStr(data.backtestToDate, 40);
+    if (data.backtestTimeframe) cleanData.backtestTimeframe = clampStr(data.backtestTimeframe, 40);
     return sanitizeForFirestore(cleanData);
   }, []);
 
@@ -1205,15 +1205,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (k === 'title') update[k] = clampStr(String(patch[k]).trim() || 'Untitled Entry', 200);
         else if (k === 'date') update[k] = clampStr(String(patch[k] || todayISO()), 20);
         else if (k === 'time') update[k] = clampStr(String(patch[k] || ''), 16);
-        else if (k === 'backtestFromDate') update[k] = clampStr(String(patch[k] || ''), 20);
-        else if (k === 'backtestToDate') update[k] = clampStr(String(patch[k] || ''), 20);
-        else if (k === 'backtestTimeframe') update[k] = clampStr(String(patch[k] || ''), 32);
+        else if (k === 'backtestFromDate') update[k] = clampStr(String(patch[k] || ''), 40);
+        else if (k === 'backtestToDate') update[k] = clampStr(String(patch[k] || ''), 40);
+        else if (k === 'backtestTimeframe') update[k] = clampStr(String(patch[k] || ''), 40);
         else if (k === 'reflection') update[k] = clampStr(String(patch[k] || ''), 20000);
         else if (k === 'instrument') update[k] = clampStr(String(patch[k] || ''), 32);
         else if (k === 'strategyName') update[k] = clampStr(String(patch[k] || ''), 100);
         else if (k === 'sessionId') update[k] = clampStr(String(patch[k] || ''), 128);
         else if (k === 'parentPageId') update[k] = clampStr(String(patch[k] || ''), 128);
-        else if (k === 'coverColor') update[k] = clampStr(String(patch[k] || ''), 32);
+        else if (k === 'coverColor') update[k] = clampStr(String(patch[k] || ''), 80);
         else if (k === 'notebookId' || k === 'sectionId') {
           const val = String(patch[k] || '').trim();
           if (isValidFirestoreId(val)) update[k] = val;
@@ -1258,9 +1258,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             ? (patch[k] as unknown[]).slice(0, 20).map((t) => clampStr(String(t ?? ''), 40))
             : [];
         } else if (k === 'voiceNotesMeta') {
-          update[k] = Array.isArray(patch[k]) ? (patch[k] as unknown[]).slice(0, 20) : [];
+          update[k] = sanitizeMetaArray(patch[k], 20);
         } else if (k === 'attachmentsMeta') {
-          update[k] = Array.isArray(patch[k]) ? (patch[k] as unknown[]).slice(0, 20) : [];
+          update[k] = sanitizeMetaArray(patch[k], 20);
         } else {
           update[k] = patch[k];
         }
@@ -1270,28 +1270,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const syncJournalOpToCloud = useCallback(async (uid: string, op: PendingJournalOp): Promise<{ ok: boolean; errorMsg?: string; quotaHit?: boolean }> => {
-    const cleanPatch = buildEntryUpdatePayload(op.patch as Partial<JournalEntry>);
-    try {
-      if (op.kind === 'create') {
-        const createBase = buildEntryCreatePayload(uid, {
-          ...op.snapshot,
-          ...(cleanPatch as Partial<JournalEntry>),
-        });
-        await retryOnPermissionDenied(() =>
-          setDoc(doc(db, 'users', uid, 'entries', op.id), {
-            ...createBase,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          })
-        );
-      } else {
-        await retryOnPermissionDenied(() =>
-          updateDoc(doc(db, 'users', uid, 'entries', op.id), {
-            ...cleanPatch,
-            updatedAt: serverTimestamp(),
-          })
-        );
-      }
+    const entryRef = doc(db, 'users', uid, 'entries', op.id);
+
+    const flushAudits = async () => {
       if (Array.isArray(op.audits) && op.audits.length > 0) {
         for (const audit of op.audits) {
           try {
@@ -1301,7 +1282,147 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           }
         }
       }
-      return { ok: true };
+    };
+
+    const ensureFreshVerifiedToken = async () => {
+      const current = auth.currentUser;
+      if (!current) return false;
+      try {
+        const res = await current.getIdTokenResult();
+        if (res.claims?.email_verified !== true) {
+          await current.reload().catch(() => {});
+          const refreshed = await current.getIdTokenResult(true);
+          return refreshed.claims?.email_verified === true;
+        }
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
+    const buildMergedCanonical = (existing?: Record<string, unknown>, cleanPatch?: Record<string, unknown>) => {
+      const fallbackLocal = entriesRef.current.find((e) => e.id === op.id);
+      return buildEntryCreatePayload(uid, {
+        ...(existing || {}),
+        ...(fallbackLocal || {}),
+        ...(op.snapshot || {}),
+        ...((cleanPatch || {}) as Partial<JournalEntry>),
+      });
+    };
+
+    const healOrRecreate = async (cleanPatch: Record<string, unknown>): Promise<boolean> => {
+      const diag = await diagnoseEntryUpdateFailure(uid, op.id, { ...cleanPatch, updatedAt: serverTimestamp() });
+      if (diag.missing) {
+        const createBase = buildMergedCanonical(undefined, cleanPatch);
+        await retryOnPermissionDenied(() =>
+          setDoc(entryRef, {
+            ...createBase,
+            ownerId: uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          })
+        );
+        await flushAudits();
+        return true;
+      }
+
+      if (diag.existing && diag.existing.ownerId === uid) {
+        const canonical = buildMergedCanonical(diag.existing, cleanPatch);
+        // Path 1: Canonical full replace preserving immutable ownerId & createdAt (when valid Timestamp)
+        if (isTimestampLike(diag.existing.createdAt)) {
+          try {
+            await retryOnPermissionDenied(() =>
+              setDoc(entryRef, {
+                ...canonical,
+                ownerId: uid,
+                createdAt: diag.existing!.createdAt,
+                updatedAt: serverTimestamp(),
+              })
+            );
+            await flushAudits();
+            return true;
+          } catch (replaceErr) {
+            console.warn('Entry in-place repair denied, attempting clean recreate:', op.id, diag.reasons.join('; '), replaceErr);
+          }
+        }
+        // Path 2: Legacy doc has extra unknown field (fails affectedKeys().hasOnly) or non-Timestamp createdAt.
+        // Because the full merged entry is safely stored in localStorage first, delete + recreate cleanly heals it permanently.
+        await retryOnPermissionDenied(() => deleteDoc(entryRef));
+        await retryOnPermissionDenied(() =>
+          setDoc(entryRef, {
+            ...canonical,
+            ownerId: uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          })
+        );
+        await flushAudits();
+        return true;
+      }
+
+      console.warn('Journal cloud sync deferred:', op.id, diag.reasons.join('; '));
+      return false;
+    };
+
+    try {
+      await ensureFreshVerifiedToken();
+
+      if (op.kind === 'delete') {
+        try {
+          await retryOnPermissionDenied(() => deleteDoc(entryRef));
+        } catch (delErr) {
+          const msg = (delErr instanceof Error ? delErr.message : String(delErr ?? '')).toLowerCase();
+          if (!msg.includes('not-found') && !msg.includes('no document')) throw delErr;
+        }
+        return { ok: true };
+      }
+
+      const cleanPatch = buildEntryUpdatePayload(op.patch as Partial<JournalEntry>);
+
+      if (op.kind === 'create') {
+        const createBase = buildMergedCanonical(undefined, cleanPatch);
+        try {
+          await retryOnPermissionDenied(() =>
+            setDoc(entryRef, {
+              ...createBase,
+              ownerId: uid,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            })
+          );
+          await flushAudits();
+          return { ok: true };
+        } catch (createErr) {
+          if (isPermissionDeniedError(createErr)) {
+            const healed = await healOrRecreate(cleanPatch);
+            if (healed) return { ok: true };
+          }
+          throw createErr;
+        }
+      }
+
+      // op.kind === 'update'
+      try {
+        await retryOnPermissionDenied(() =>
+          updateDoc(entryRef, {
+            ...cleanPatch,
+            updatedAt: serverTimestamp(),
+          })
+        );
+        await flushAudits();
+        return { ok: true };
+      } catch (updErr) {
+        const lower = (updErr instanceof Error ? updErr.message : String(updErr ?? '')).toLowerCase();
+        if (
+          isPermissionDeniedError(updErr) ||
+          lower.includes('not-found') ||
+          lower.includes('no document to update')
+        ) {
+          const healed = await healOrRecreate(cleanPatch);
+          if (healed) return { ok: true };
+        }
+        throw updErr;
+      }
     } catch (err) {
       const lower = (err instanceof Error ? err.message : String(err ?? '')).toLowerCase();
       const quotaHit = lower.includes('quota exceeded') || lower.includes('resource-exhausted');
@@ -1313,94 +1434,45 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           errorMsg: 'Saved on this device — daily cloud limit reached. Will sync tomorrow.',
         };
       }
-      if (isPermissionDeniedError(err)) {
-        const diag = await diagnoseEntryUpdateFailure(uid, op.id, { ...cleanPatch, updatedAt: serverTimestamp() });
-        const flushAudits = async () => {
-          if (Array.isArray(op.audits) && op.audits.length > 0) {
-            for (const audit of op.audits) {
-              try {
-                await logAudit('entry', op.id, 'field_update', audit.fieldChanged, audit.previousValue, audit.newValue, audit.reason);
-              } catch (auditErr) {
-                console.warn('Audit log write skipped:', auditErr);
-              }
-            }
-          }
-        };
-        if (diag.missing) {
-          const fallbackLocal = entriesRef.current.find((e) => e.id === op.id);
-          const createBase = buildEntryCreatePayload(uid, {
-            ...(fallbackLocal || {}),
-            ...(op.snapshot || {}),
-            ...(cleanPatch as Partial<JournalEntry>),
-          });
-          try {
-            await setDoc(doc(db, 'users', uid, 'entries', op.id), {
-              ...createBase,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
-            await flushAudits();
-            return { ok: true };
-          } catch (recreateErr) {
-            console.error('Recreate missing entry failed:', recreateErr);
-          }
-        } else if (
-          diag.existing &&
-          diag.existing.ownerId === uid &&
-          isTimestampLike(diag.existing.createdAt)
-        ) {
-          // Self-heal legacy/corrupted optional fields in the existing cloud doc while preserving immutable ownerId & createdAt
-          const fallbackLocal = entriesRef.current.find((e) => e.id === op.id);
-          const repairBase = buildEntryCreatePayload(uid, {
-            ...(diag.existing as Partial<JournalEntry>),
-            ...(fallbackLocal || {}),
-            ...(op.snapshot || {}),
-            ...(cleanPatch as Partial<JournalEntry>),
-          });
-          try {
-            await setDoc(doc(db, 'users', uid, 'entries', op.id), {
-              ...repairBase,
-              ownerId: diag.existing.ownerId,
-              createdAt: diag.existing.createdAt,
-              updatedAt: serverTimestamp(),
-            });
-            await flushAudits();
-            return { ok: true };
-          } catch (repairErr) {
-            console.warn('Entry cloud repair failed:', op.id, diag.reasons.join('; '), repairErr);
-          }
-        }
-        const detail = diag.reasons.length > 0 ? diag.reasons.join('; ') : 'unknown';
-        console.warn('Journal cloud sync deferred:', op.id, detail);
-        return {
-          ok: false,
-          errorMsg: 'Saved on this device — waiting to sync to the cloud.',
-        };
-      }
-      if (lower.includes('not-found') || lower.includes('no document to update')) {
-        const fallbackLocal = entriesRef.current.find((e) => e.id === op.id);
-        const createBase = buildEntryCreatePayload(uid, {
-          ...(fallbackLocal || {}),
-          ...(op.snapshot || {}),
-          ...(cleanPatch as Partial<JournalEntry>),
-        });
-        try {
-          await setDoc(doc(db, 'users', uid, 'entries', op.id), {
-            ...createBase,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-          return { ok: true };
-        } catch (recreateErr) {
-          console.error('Recreate missing entry failed:', recreateErr);
-        }
-      }
+      console.warn('Journal cloud sync waiting to retry:', op.id, err);
       return {
         ok: false,
-        errorMsg: 'Saved on this device — will sync to the cloud automatically.',
+        errorMsg: 'Saved on this device — waiting to sync to the cloud.',
       };
     }
   }, [buildEntryCreatePayload, buildEntryUpdatePayload, logAudit]);
+
+  const flushDocNow = useCallback(async (uid: string, id: string): Promise<{ ok: boolean; errorMsg?: string; quotaHit?: boolean }> => {
+    if (inFlightDocsRef.current.has(id)) {
+      return { ok: true };
+    }
+    const op = loadPendingJournalOps(uid).find((item) => item.id === id);
+    if (!op) return { ok: true };
+
+    inFlightDocsRef.current.add(id);
+    try {
+      const res = await syncJournalOpToCloud(uid, op);
+      if (res.ok) {
+        const remaining = dequeuePendingJournalOp(uid, op.id, op.rev);
+        pendingOpsRef.current = remaining;
+        setPendingOps(remaining);
+        // If a newer edit landed while this write was in flight, immediately flush it next
+        const newer = remaining.find((item) => item.id === op.id && item.rev !== op.rev);
+        if (newer) {
+          window.setTimeout(() => {
+            void flushPendingSyncRef.current();
+          }, 80);
+        }
+        return { ok: true };
+      }
+      const updated = markPendingJournalOpFailure(uid, op.id, op.rev, res.errorMsg || 'Sync pending');
+      pendingOpsRef.current = updated;
+      setPendingOps(updated);
+      return res;
+    } finally {
+      inFlightDocsRef.current.delete(id);
+    }
+  }, [syncJournalOpToCloud]);
 
   const flushPendingSync = useCallback(async (): Promise<number> => {
     const u = auth.currentUser;
@@ -1431,16 +1503,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     try {
       for (const op of ops) {
-        const res = await syncJournalOpToCloud(uid, op);
+        if (inFlightDocsRef.current.has(op.id)) continue;
+        const res = await flushDocNow(uid, op.id);
         if (res.ok) {
-          const remaining = dequeuePendingJournalOp(uid, op.id, op.rev);
-          pendingOpsRef.current = remaining;
-          setPendingOps(remaining);
           syncedCount += 1;
         } else {
-          const updated = markPendingJournalOpFailure(uid, op.id, op.rev, res.errorMsg || 'Sync pending');
-          pendingOpsRef.current = updated;
-          setPendingOps(updated);
           if (!firstError) firstError = res.errorMsg;
           if (res.quotaHit) break;
         }
@@ -1458,7 +1525,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       flushingQueueRef.current = false;
     }
     return syncedCount;
-  }, [isDeveloper, syncJournalOpToCloud, systemStatus.mode]);
+  }, [flushDocNow, isDeveloper, systemStatus.mode]);
 
   useEffect(() => {
     flushPendingSyncRef.current = flushPendingSync;
@@ -1498,7 +1565,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (pendingOps.length === 0 || !isOnline || quotaPausedRef.current) return;
     if (systemStatus.mode === 'readonly' && !isDeveloper) return;
-    const delays = [12000, 30000, 60000, 120000, 300000];
+    const delays = [5000, 15000, 30000, 60000, 180000];
     const delay = delays[Math.min(backoffAttemptRef.current, delays.length - 1)];
     const timer = window.setTimeout(() => {
       void flushPendingSyncRef.current();
@@ -1522,7 +1589,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
 
     // 1. Save locally FIRST so the new entry is safe even if the cloud fails
-    const { ops, op } = upsertPendingJournalOp(uid, {
+    const { ops } = upsertPendingJournalOp(uid, {
       id,
       kind: 'create',
       snapshot: localEntry,
@@ -1540,20 +1607,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
 
     markSaving();
-    const res = await syncJournalOpToCloud(uid, op);
-    if (res.ok) {
-      const remaining = dequeuePendingJournalOp(uid, id, op.rev);
-      pendingOpsRef.current = remaining;
-      setPendingOps(remaining);
+    const res = await flushDocNow(uid, id);
+    if (res.ok && pendingOpsRef.current.length === 0) {
+      backoffAttemptRef.current = 0;
       markSaved();
-    } else {
-      const updated = markPendingJournalOpFailure(uid, id, op.rev, res.errorMsg || 'Sync pending');
-      pendingOpsRef.current = updated;
-      setPendingOps(updated);
-      markPending(res.errorMsg || 'Saved on this device — will sync to the cloud automatically.');
+    } else if (!res.ok) {
+      markPending(res.errorMsg || 'Saved on this device — waiting to sync to the cloud.');
     }
     return id;
-  }, [buildEntryCreatePayload, syncJournalOpToCloud, writeBlockedByReadOnly]);
+  }, [buildEntryCreatePayload, flushDocNow, writeBlockedByReadOnly]);
 
   const updateEntry = useCallback(async (
     id: string,
@@ -1564,16 +1626,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!uid || writeBlockedByReadOnly()) return;
     const nowIso = new Date().toISOString();
     const cleanPatch = buildEntryUpdatePayload(patch);
+    if (Object.keys(cleanPatch).length === 0 && !audit) return;
+
     const existingLocal = entriesRef.current.find((e) => e.id === id);
     const mergedLocal: JournalEntry = {
-      ...(existingLocal || ({ id, ownerId: uid, title: 'Untitled Entry', date: todayISO(), accountType: 'Demo', entryType: 'trade', notebookId: notebooksRef.current[0]?.id || 'nb_default', sectionId: sectionsRef.current[0]?.id || 'sec_default' } as JournalEntry)),
+      ...(existingLocal || ({
+        id,
+        ownerId: uid,
+        title: 'Untitled Entry',
+        date: todayISO(),
+        accountType: 'Demo',
+        entryType: 'trade',
+        notebookId: notebooksRef.current[0]?.id || 'nb_default',
+        sectionId: sectionsRef.current[0]?.id || 'sec_default',
+      } as JournalEntry)),
       ...(cleanPatch as Partial<JournalEntry>),
       id,
       updatedAt: nowIso,
     };
 
     // 1. Save locally FIRST so edits are never lost when cloud sync fails
-    const { ops, op } = upsertPendingJournalOp(uid, {
+    const { ops } = upsertPendingJournalOp(uid, {
       id,
       kind: 'update',
       snapshot: mergedLocal,
@@ -1598,46 +1671,50 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
 
     markSaving();
-    const res = await syncJournalOpToCloud(uid, op);
-    if (res.ok) {
-      const remaining = dequeuePendingJournalOp(uid, id, op.rev);
-      pendingOpsRef.current = remaining;
-      setPendingOps(remaining);
+    const res = await flushDocNow(uid, id);
+    if (res.ok && pendingOpsRef.current.length === 0) {
+      backoffAttemptRef.current = 0;
       markSaved();
-    } else {
-      const updated = markPendingJournalOpFailure(uid, id, op.rev, res.errorMsg || 'Sync pending');
-      pendingOpsRef.current = updated;
-      setPendingOps(updated);
-      markPending(res.errorMsg || 'Saved on this device — will sync to the cloud automatically.');
+    } else if (!res.ok) {
+      markPending(res.errorMsg || 'Saved on this device — waiting to sync to the cloud.');
     }
-  }, [buildEntryUpdatePayload, syncJournalOpToCloud, writeBlockedByReadOnly]);
+  }, [buildEntryUpdatePayload, flushDocNow, writeBlockedByReadOnly]);
 
   const deleteEntry = useCallback(async (id: string) => {
     const uid = auth.currentUser?.uid;
     if (!uid || writeBlockedByReadOnly()) return;
-    const queued = pendingOpsRef.current.find((op) => op.id === id);
-    if (queued && queued.kind === 'create') {
-      const remaining = dequeuePendingJournalOp(uid, id);
-      pendingOpsRef.current = remaining;
-      setPendingOps(remaining);
-      setEntries((prev) => prev.filter((e) => e.id !== id));
+
+    // 1. Remove locally and queue delete op (or cancel pending create)
+    const { ops, op } = upsertPendingJournalOp(uid, {
+      id,
+      kind: 'delete',
+      snapshot: { id },
+      patch: {},
+    });
+    pendingOpsRef.current = ops;
+    setPendingOps(ops);
+    setEntries((prev) => prev.filter((e) => e.id !== id));
+
+    if (!op) {
       markSaved();
       return;
     }
-    markSaving();
-    try {
-      await deleteDoc(doc(db, 'users', uid, 'entries', id));
-      const remaining = dequeuePendingJournalOp(uid, id);
-      pendingOpsRef.current = remaining;
-      setPendingOps(remaining);
-      setEntries((prev) => prev.filter((e) => e.id !== id));
-      await logAudit('entry', id, 'delete', undefined, undefined, undefined, 'Deleted by user');
-      markSaved();
-    } catch (err) {
-      markError('Could not delete entry.');
-      handleFirestoreError(err, OperationType.DELETE, `users/${uid}/entries/${id}`);
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setIsOnline(false);
+      markPending('Saved on this device — offline. Will sync automatically when back online.');
+      return;
     }
-  }, [writeBlockedByReadOnly, logAudit]);
+
+    markSaving();
+    const res = await flushDocNow(uid, id);
+    if (res.ok) {
+      void logAudit('entry', id, 'delete', undefined, undefined, undefined, 'Deleted by user').catch(() => {});
+      if (pendingOpsRef.current.length === 0) markSaved();
+    } else {
+      markPending(res.errorMsg || 'Saved on this device — waiting to sync to the cloud.');
+    }
+  }, [flushDocNow, writeBlockedByReadOnly, logAudit]);
 
   // ─── Checklists ───────────────────────────────────────────────────────────
   const saveChecklist = useCallback(async (item: Partial<ChecklistTemplate> & { name: string; items: ChecklistTemplate['items'] }) => {

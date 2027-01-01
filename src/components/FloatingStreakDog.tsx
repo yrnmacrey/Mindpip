@@ -5,6 +5,7 @@ import {
   computeStreakFromDates,
   getPetStageInfo,
   getSpeciesInfo,
+  isReturningAfterGap,
   loadPetState,
   recordPetActivity,
   type CompanionEventPayload,
@@ -151,9 +152,14 @@ export function FloatingStreakDog({
   } | null>(null);
   const prevXpRef = useRef(pet.totalXp);
 
+  const tapHistoryRef = useRef<number[]>([]);
+
   const speciesInfo = useMemo(() => getSpeciesInfo(pet.species), [pet.species]);
   const streak = useMemo(() => computeStreakFromDates(entryDates), [entryDates]);
-  const { current } = useMemo(() => getPetStageInfo(streak, pet.totalXp), [streak, pet.totalXp]);
+  const { current } = useMemo(
+    () => getPetStageInfo(streak, pet.totalXp, pet.longestStreak, pet.highestStage),
+    [streak, pet.totalXp, pet.longestStreak, pet.highestStage]
+  );
   const petSize = useMemo(() => getPetSizeForViewport(viewportW), [viewportW]);
   const reducedMotion = resolveEffectiveReducedMotion(prefs, pet.motionEnabled);
   const intensityScale =
@@ -538,13 +544,19 @@ export function FloatingStreakDog({
     return () => window.clearInterval(timer);
   }, [prefs.hidden, dragging, activeNav, sidebarCollapsed, moveToZone]);
 
-  // Initial friendly settle
+  // Initial friendly greeting (warmer after an absence — never sad or blaming!)
   useEffect(() => {
+    const returning = isReturningAfterGap(entryDates);
+    if (returning) {
+      runAction('welcome_back', 'excited', 'GREETING', 2200, 'You came back!', true);
+    }
     const t = window.setTimeout(() => {
       setPose('idle');
+      setMood('happy');
       machineRef.current.setState('IDLE');
-    }, 1600);
+    }, returning ? 2400 : 1600);
     return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Autonomous weighted behaviour engine
@@ -684,7 +696,7 @@ export function FloatingStreakDog({
     }
   };
 
-  const handlePointerUp = () => {
+  const handlePointerUp = (e: React.PointerEvent<HTMLButtonElement>) => {
     const start = dragStartRef.current;
     dragStartRef.current = null;
     setDragging(false);
@@ -705,9 +717,25 @@ export function FloatingStreakDog({
     } else {
       const next = recordPetActivity(uid, 'pet', entryDates);
       setPet(next);
-      const clickOptions: Pet3DPose[] = ['boop', 'wave', 'spin', 'proud'];
-      const chosen = clickOptions[Math.floor(Math.random() * clickOptions.length)];
-      runAction(chosen, chosen === 'proud' ? 'proud' : 'excited', 'INTERACTING', 1400, next.lastCheer, true);
+
+      // Track rapid multi-taps for comic dizzy spin
+      const now = Date.now();
+      tapHistoryRef.current = tapHistoryRef.current.filter((t) => now - t < 1400);
+      tapHistoryRef.current.push(now);
+
+      const rect = e.currentTarget.getBoundingClientRect();
+      const relY = rect.height > 0 ? (e.clientY - rect.top) / rect.height : 0.4;
+
+      if (tapHistoryRef.current.length >= 3) {
+        tapHistoryRef.current = [];
+        runAction('dizzy', 'surprised', 'INTERACTING', 1700, 'Whoa, spinning!', true);
+      } else if (relY > 0.56) {
+        // Belly tap -> happy foot kick & giggle!
+        runAction('giggle', 'excited', 'INTERACTING', 1350, 'Hehe, that tickles!', true);
+      } else {
+        // Head tap -> closes eyes happily and leans in
+        runAction('boop', 'happy', 'INTERACTING', 1100, next.lastCheer, true);
+      }
     }
   };
 

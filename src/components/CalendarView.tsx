@@ -131,8 +131,8 @@ export function CalendarView({ onOpenEntry }: CalendarViewProps) {
   const milestoneDates = useMemo(() => computeMilestoneDates(journalingDates), [journalingDates]);
   const nextMilestone = useMemo(() => getNextMilestone(currentStreak), [currentStreak]);
   const { current: currentStage } = useMemo(
-    () => getPetStageInfo(currentStreak, pet.totalXp),
-    [currentStreak, pet.totalXp]
+    () => getPetStageInfo(currentStreak, pet.totalXp, pet.longestStreak, pet.highestStage),
+    [currentStreak, pet.totalXp, pet.longestStreak, pet.highestStage]
   );
   const returningAfterGap = useMemo(() => isReturningAfterGap(journalingDates), [journalingDates]);
 
@@ -664,7 +664,7 @@ export function CalendarView({ onOpenEntry }: CalendarViewProps) {
                 <div className="flex items-center justify-between text-xs">
                   <span className="mp-muted font-medium">
                     {nextMilestone
-                      ? `Next milestone: ${nextMilestone.title} (${nextMilestone.days} days)`
+                      ? `Next gift (${nextMilestone.days}d): ${nextMilestone.rewardLabel}`
                       : 'All streak milestones achieved!'}
                   </span>
                   <span className="font-mono mp-green tabular-nums">{progressToNext}%</span>

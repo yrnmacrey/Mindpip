@@ -4,6 +4,7 @@ import {
   PET_SPECIES,
   PET_STAGES,
   computeStreakFromDates,
+  getNextMilestone,
   getPetStageInfo,
   getSpeciesInfo,
   loadPetState,
@@ -105,9 +106,10 @@ export function StreakPetWidget({ uid, entryDates = [], variant = 'card' }: Stre
   const spec = SPECIES_SPECS[pet.species] || SPECIES_SPECS.fox;
   const streak = useMemo(() => computeStreakFromDates(entryDates), [entryDates]);
   const { current, next, progressPct } = useMemo(
-    () => getPetStageInfo(streak, pet.totalXp),
-    [streak, pet.totalXp]
+    () => getPetStageInfo(streak, pet.totalXp, pet.longestStreak, pet.highestStage),
+    [streak, pet.totalXp, pet.longestStreak, pet.highestStage]
   );
+  const nextMilestone = useMemo(() => getNextMilestone(streak), [streak]);
   const todayTasks = pet.dailyTasks[todayLocalISO()] || {};
 
   const handleCheerPet = () => {
@@ -399,10 +401,12 @@ export function StreakPetWidget({ uid, entryDates = [], variant = 'card' }: Stre
           )}
 
           {homeTab === 'feel' && (
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
               {([
-                { id: 'happy', mood: 'happy', label: 'Happy', note: 'Warm Duchenne smile' },
+                { id: 'happy', mood: 'happy', label: 'Happy', note: 'Warm arched smile' },
                 { id: 'curious', mood: 'curious', label: 'Curious', note: 'Head tilt & focus' },
+                { id: 'pleading', mood: 'pleading', label: 'Pleading', note: '15° tilt, big pupils' },
+                { id: 'shy', mood: 'shy', label: 'Shy', note: 'Soft blush & side gaze' },
                 { id: 'confused', mood: 'confused', label: 'Confused', note: 'One brow raised' },
                 { id: 'surprised', mood: 'surprised', label: 'Surprised', note: 'Startled pop & blink' },
                 { id: 'proud', mood: 'proud', label: 'Proud', note: 'Chest up, soft sparkle' },
@@ -426,7 +430,7 @@ export function StreakPetWidget({ uid, entryDates = [], variant = 'card' }: Stre
           )}
 
           {homeTab === 'events' && (
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
               {([
                 { id: 'journal_complete', label: 'Journal Saved', sub: 'Celebrates honesty' },
                 { id: 'checklist_complete', label: 'Checklist Done', sub: 'Proud nod' },
@@ -434,6 +438,8 @@ export function StreakPetWidget({ uid, entryDates = [], variant = 'card' }: Stre
                 { id: 'no_trade_day', label: 'No-Trade Day', sub: 'Rewards patience' },
                 { id: 'losing_day', label: 'Losing Day', sub: 'Calm & supportive' },
                 { id: 'rule_break', label: 'Rule Break', sub: 'Gentle, zero shame' },
+                { id: 'streak_at_risk', label: 'Streak at Risk', sub: 'Hopeful pleading' },
+                { id: 'streak_lost', label: 'Rest & Dream', sub: 'Never shrinks!' },
               ] as const).map((ev) => (
                 <button
                   key={ev.id}
@@ -596,7 +602,23 @@ export function StreakPetWidget({ uid, entryDates = [], variant = 'card' }: Stre
           )}
         </div>
 
-        {/* Healthy Journaling Progress & Stages */}
+        {/* Companion Personality Traits */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px] pt-2 border-t mp-border-subtle">
+          <div className="rounded-xl mp-surface-2/70 px-3 py-2">
+            <p className="mp-faint text-[10px]">Habit</p>
+            <p className="mp-text font-medium leading-snug mt-0.5">{speciesInfo.signatureHabit}</p>
+          </div>
+          <div className="rounded-xl mp-surface-2/70 px-3 py-2">
+            <p className="mp-faint text-[10px]">Favourite item</p>
+            <p className="mp-text font-medium leading-snug mt-0.5">{speciesInfo.favouriteItem}</p>
+          </div>
+          <div className="rounded-xl mp-surface-2/70 px-3 py-2">
+            <p className="mp-faint text-[10px]">Silly fear</p>
+            <p className="mp-text font-medium leading-snug mt-0.5">{speciesInfo.sillyFear}</p>
+          </div>
+        </div>
+
+        {/* Healthy Journaling Progress & Permanent Growth Stages */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t mp-border-subtle">
           <div className="space-y-1.5">
             <div className="flex items-center justify-between text-xs">
@@ -611,7 +633,12 @@ export function StreakPetWidget({ uid, entryDates = [], variant = 'card' }: Stre
                 style={{ width: `${progressPct}%`, backgroundColor: 'var(--mp-green)' }}
               />
             </div>
-            <div className="grid grid-cols-2 gap-1 pt-1">
+            {nextMilestone && (
+              <p className="text-[10px] mp-faint">
+                Next gift ({nextMilestone.days}d): <span className="mp-muted">{nextMilestone.rewardLabel}</span>
+              </p>
+            )}
+            <div className="grid grid-cols-2 gap-1 pt-0.5">
               {quests.map((q) => (
                 <div
                   key={q.key}
@@ -629,7 +656,7 @@ export function StreakPetWidget({ uid, entryDates = [], variant = 'card' }: Stre
           </div>
 
           <div className="space-y-1">
-            <p className="text-[11px] mp-faint">Habit stages (earned via discipline, never P&amp;L)</p>
+            <p className="text-[11px] mp-faint">Growth is permanent — missed days only rest your pet</p>
             <div className="grid grid-cols-5 gap-1 text-center">
               {PET_STAGES.map((st) => {
                 const unlocked = current.stage >= st.stage;
@@ -637,12 +664,12 @@ export function StreakPetWidget({ uid, entryDates = [], variant = 'card' }: Stre
                   <div
                     key={st.stage}
                     className={`rounded-lg p-1 ${unlocked ? 'mp-surface-2' : 'opacity-35 grayscale'}`}
-                    title={`${st.name} (Day ${st.minStreak} or ${st.minXp} XP)`}
+                    title={`${st.name} (Day ${st.minStreak || 1} · ${st.unlockNote})`}
                   >
                     <div className="flex justify-center">
                       <StreakPetCharacter stage={st.stage} species={pet.species} size={32} reduceMotion />
                     </div>
-                    <p className="text-[9px] font-mono mp-muted mt-0.5">{st.minStreak}d</p>
+                    <p className="text-[9px] font-mono mp-muted mt-0.5">{st.minStreak || 1}d</p>
                   </div>
                 );
               })}

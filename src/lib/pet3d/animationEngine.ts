@@ -25,7 +25,13 @@ export type ActingAction =
   | 'mischievous'
   | 'concerned'
   | 'sad'
-  | 'encouraging';
+  | 'encouraging'
+  | 'pleading'
+  | 'shy'
+  | 'giggle'
+  | 'dizzy'
+  | 'welcome_back'
+  | 'milestone';
 
 interface Spring1D {
   val: number;
@@ -112,38 +118,40 @@ export class PetAnimationEngine {
           ? 2.4
           : action === 'wakeup'
             ? 1.8
-            : action === 'spin'
-              ? 1.1
+            : action === 'spin' || action === 'dizzy'
+              ? action === 'dizzy' ? 1.65 : 1.1
               : action === 'jump'
                 ? 0.96
-                : action === 'wave'
-                  ? 1.85
-                  : action === 'boop'
-                    ? 0.78
-                    : action === 'surprised'
-                      ? 1.25
-                      : action === 'confused' || action === 'curious' || action === 'mischievous'
-                        ? 2.1
-                        : action === 'proud' || action === 'concerned' || action === 'sad' || action === 'encouraging'
+                : action === 'wave' || action === 'welcome_back'
+                  ? 1.95
+                  : action === 'boop' || action === 'giggle'
+                    ? action === 'giggle' ? 1.25 : 0.78
+                    : action === 'milestone'
+                      ? 2.8
+                      : action === 'surprised'
+                        ? 1.25
+                        : action === 'confused' || action === 'curious' || action === 'mischievous' || action === 'shy'
                           ? 2.2
-                          : 1.4;
+                          : action === 'pleading' || action === 'proud' || action === 'concerned' || action === 'sad' || action === 'encouraging'
+                            ? 2.8
+                            : 1.4;
     }
 
     // Gentle opt-in procedural sound cues
-    if (action === 'celebrate' || action === 'dance') playPetSound('celebrate');
-    else if (action === 'boop') playPetSound('boop');
-    else if (action === 'jump' || action === 'spin') playPetSound('jump');
-    else if (action === 'wave' || action === 'encouraging') playPetSound('wave');
+    if (action === 'celebrate' || action === 'dance' || action === 'milestone') playPetSound('celebrate');
+    else if (action === 'boop' || action === 'giggle') playPetSound('boop');
+    else if (action === 'jump' || action === 'spin' || action === 'dizzy') playPetSound('jump');
+    else if (action === 'wave' || action === 'encouraging' || action === 'welcome_back') playPetSound('wave');
     else if (action === 'play') playPetSound('play');
     else if (action === 'sleep' || action === 'wakeup') playPetSound('yawn');
-    else if (action === 'concerned' || action === 'sad') playPetSound('gentle');
+    else if (action === 'concerned' || action === 'sad' || action === 'pleading') playPetSound('gentle');
 
-    if (action === 'celebrate' || action === 'boop' || action === 'jump' || action === 'proud') {
+    if (action === 'celebrate' || action === 'boop' || action === 'giggle' || action === 'jump' || action === 'proud' || action === 'shy' || action === 'welcome_back' || action === 'milestone') {
       this.blushBoost = 1.0;
     }
-    if (action === 'celebrate' || action === 'proud') {
-      this.spawnSparkles(action === 'celebrate' ? 10 : 6, 0xffdf7e);
-    } else if (action === 'boop') {
+    if (action === 'celebrate' || action === 'proud' || action === 'milestone') {
+      this.spawnSparkles(action === 'milestone' ? 10 : action === 'celebrate' ? 10 : 6, 0xffdf7e);
+    } else if (action === 'boop' || action === 'giggle') {
       this.spawnSparkles(5, 0x7ff0b5);
     } else if (action === 'surprised') {
       this.blinkPhase = 0.001;
@@ -439,6 +447,39 @@ export class PetAnimationEngine {
       mouthScaleX = 1.14;
       lowerLidL = Math.PI * 0.38;
       lowerLidR = Math.PI * 0.38;
+    } else if (mood === 'pleading') {
+      // Hopeful pleading pose: 15° head tilt, chin down, eyes looking up, tucked paws
+      targetHeadRotZ = 0.26;
+      targetHeadRotX = 0.16;
+      browLY = 0.028;
+      browRY = 0.028;
+      browLZ = -0.24;
+      browRZ = 0.24;
+      upperLidL = -Math.PI * 0.48;
+      upperLidR = -Math.PI * 0.48;
+      eyeExtraY = 0.024;
+      targetArmLX = -0.58;
+      targetArmRX = -0.58;
+      targetArmLZ = -0.45;
+      targetArmRZ = 0.45;
+      targetScaleY = 0.94;
+      mouthScaleX = 0.78;
+      mouthScaleY = 0.62 + Math.sin(this.time * 22) * 0.05;
+      earDroop = 0.34;
+      tailAmp *= 0.28;
+    } else if (mood === 'shy') {
+      targetHeadRotZ = -0.14;
+      targetHeadRotX = 0.14;
+      eyeExtraX = -0.026;
+      eyeExtraY = -0.02;
+      browLY = 0.014;
+      browRY = 0.014;
+      browLZ = -0.12;
+      browRZ = 0.12;
+      targetScaleY = 0.95;
+      earDroop = 0.16;
+      mouthScaleX = 0.86;
+      this.blushBoost = Math.max(this.blushBoost, 0.72);
     } else if (mood === 'sleepy') {
       upperLidL = -Math.PI * 0.08;
       upperLidR = -Math.PI * 0.08;
@@ -787,6 +828,113 @@ export class PetAnimationEngine {
           }
           break;
         }
+        case 'pleading': {
+          // Dedicated section 4.4 pleading pose: hopeful, never suffering
+          targetHeadRotZ = 0.26 + Math.sin(this.time * 1.9) * 0.02;
+          targetHeadRotX = 0.16;
+          browLY = 0.028;
+          browRY = 0.028;
+          browLZ = -0.24;
+          browRZ = 0.24;
+          upperLidL = -Math.PI * 0.48;
+          upperLidR = -Math.PI * 0.48;
+          eyeExtraY = 0.026;
+          targetArmLX = -0.58;
+          targetArmRX = -0.58;
+          targetArmLZ = -0.45;
+          targetArmRZ = 0.45;
+          targetScaleY = 0.94 + Math.sin(this.time * 2.0) * 0.015;
+          mouthScaleX = 0.76;
+          mouthScaleY = 0.6 + Math.sin(this.time * 24) * 0.05;
+          earDroop = 0.34;
+          tailAmp = m.tailAmp * 0.25;
+          break;
+        }
+        case 'shy': {
+          targetHeadRotZ = -0.16;
+          targetHeadRotX = 0.15;
+          eyeExtraX = -0.028;
+          eyeExtraY = -0.022;
+          browLY = 0.016;
+          browRY = 0.016;
+          browLZ = -0.12;
+          browRZ = 0.12;
+          targetArmLX = -0.35;
+          targetArmRX = -0.35;
+          targetScaleY = 0.95;
+          earDroop = 0.18;
+          mouthScaleX = 0.84;
+          this.blushBoost = Math.max(this.blushBoost, 0.85);
+          break;
+        }
+        case 'giggle': {
+          // Belly tap reaction: happy little kick & giggle!
+          const g = this.time * 18;
+          targetBodyY = baseGroundY + Math.abs(Math.sin(g * 0.5)) * 0.09;
+          targetScaleY = 0.94 + Math.sin(g) * 0.08;
+          targetBodyRotZ = Math.sin(g * 0.6) * 0.1;
+          targetFootLX = Math.sin(g) * 0.65;
+          targetFootRX = -Math.sin(g) * 0.65;
+          targetFootLY = 0.16 + Math.max(0, Math.sin(g)) * 0.08;
+          targetFootRY = 0.16 + Math.max(0, -Math.sin(g)) * 0.08;
+          targetArmLZ = 0.72 + Math.sin(g) * 0.2;
+          targetArmRZ = -0.72 - Math.sin(g) * 0.2;
+          lowerLidL = Math.PI * 0.22;
+          lowerLidR = Math.PI * 0.22;
+          mouthScaleX = 1.24;
+          mouthScaleY = 1.2;
+          this.blushBoost = Math.max(this.blushBoost, 0.9);
+          break;
+        }
+        case 'dizzy': {
+          // Rapid multi-tap comic dizzy spin & wobble
+          const u = this.actionDuration > 0 ? this.actionTimer / this.actionDuration : 0;
+          if (u < 0.55) {
+            const p = u / 0.55;
+            targetBodyRotY = orbitYaw + p * Math.PI * 4;
+            targetBodyY = baseGroundY + Math.sin(p * Math.PI) * 0.18;
+          } else {
+            const w = (u - 0.55) / 0.45;
+            targetHeadRotZ = Math.sin(w * Math.PI * 5) * 0.28 * (1 - w);
+            targetBodyRotZ = Math.sin(w * Math.PI * 4) * 0.14 * (1 - w);
+            eyeExtraX = Math.sin(w * Math.PI * 6) * 0.024 * (1 - w);
+          }
+          browLY = 0.03;
+          browRY = -0.01;
+          mouthScaleX = 0.78;
+          mouthScaleY = 1.2;
+          break;
+        }
+        case 'welcome_back': {
+          const u = this.actionDuration > 0 ? this.actionTimer / this.actionDuration : 0;
+          const hop = Math.abs(Math.sin(Math.min(1, u * 1.4) * Math.PI * 2));
+          targetBodyY = baseGroundY + hop * 0.16;
+          targetArmLZ = 1.3 + Math.sin(this.time * 12) * 0.25;
+          targetArmRZ = -1.3 - Math.sin(this.time * 12) * 0.25;
+          lowerLidL = Math.PI * 0.28;
+          lowerLidR = Math.PI * 0.28;
+          mouthScaleX = 1.25;
+          mouthScaleY = 1.2;
+          tailSpeed *= 3.4;
+          tailAmp *= 1.8;
+          this.blushBoost = Math.max(this.blushBoost, 0.9);
+          break;
+        }
+        case 'milestone': {
+          const u = this.actionDuration > 0 ? this.actionTimer / this.actionDuration : 0;
+          const lift = Math.sin(Math.min(1, u) * Math.PI);
+          targetBodyY = baseGroundY + lift * 0.34;
+          targetBodyRotY = orbitYaw + Math.sin(u * Math.PI * 2) * Math.PI * (u < 0.72 ? 1 : 0.08);
+          targetArmLZ = 1.25 * lift;
+          targetArmRZ = -1.25 * lift;
+          blinkAmt = u < 0.55 ? 0.9 : 0;
+          lowerLidL = Math.PI * 0.26;
+          lowerLidR = Math.PI * 0.26;
+          mouthScaleX = 1.28;
+          mouthScaleY = 1.25;
+          this.blushBoost = Math.max(this.blushBoost, 0.95);
+          break;
+        }
       }
     }
 
@@ -800,14 +948,20 @@ export class PetAnimationEngine {
     this.prevBodyY = rig.bodyGroup.position.y;
     const clampedVy = THREE.MathUtils.clamp(vy, -3.5, 3.5);
 
-    // Apply primary body, head & limb transforms smoothly
+    // Subtle float for Legendary Stage 5 pets so they shimmer lightly above ground
+    if (rig.halo && !reduceMotion && effectiveAction !== 'sleep') {
+      targetBodyY += 0.045 + Math.sin(this.time * 1.9) * 0.022;
+    }
+
+    // Apply primary body, head & limb transforms smoothly (preserving permanent stageScale!)
+    const sBase = rig.stageScale || 1.0;
+    const prevSquashY = Math.max(0.65, rig.bodyGroup.scale.y / Math.max(0.01, sBase));
+    const nextSquashY = THREE.MathUtils.damp(prevSquashY, targetScaleY, 16, safeDt);
+    const invRoot = 1 / Math.sqrt(Math.max(0.65, nextSquashY));
     rig.bodyGroup.position.x = THREE.MathUtils.damp(rig.bodyGroup.position.x, targetBodyX, 10, safeDt);
     rig.bodyGroup.position.y = THREE.MathUtils.damp(rig.bodyGroup.position.y, targetBodyY, 14, safeDt);
     rig.bodyGroup.position.z = THREE.MathUtils.damp(rig.bodyGroup.position.z, targetBodyZ, 10, safeDt);
-    rig.bodyGroup.scale.y = THREE.MathUtils.damp(rig.bodyGroup.scale.y, targetScaleY, 16, safeDt);
-    const invRoot = 1 / Math.sqrt(Math.max(0.65, rig.bodyGroup.scale.y));
-    rig.bodyGroup.scale.x = invRoot;
-    rig.bodyGroup.scale.z = invRoot;
+    rig.bodyGroup.scale.set(sBase * invRoot, sBase * nextSquashY, sBase * invRoot);
 
     rig.root.rotation.y = THREE.MathUtils.damp(rig.root.rotation.y, targetBodyRotY, 8, safeDt);
     rig.chestGroup.rotation.x = THREE.MathUtils.damp(rig.chestGroup.rotation.x, targetBodyRotX, 11, safeDt);
@@ -959,6 +1113,12 @@ export class PetAnimationEngine {
     if (rig.halo && !reduceMotion) {
       rig.halo.position.y = 0.88 + Math.sin(this.time * 2.5) * 0.045;
       rig.halo.rotation.y = this.time * 0.55;
+    }
+
+    if (rig.auraRing && !reduceMotion) {
+      rig.auraRing.rotation.y = this.time * 0.42;
+      const pulse = 1 + Math.sin(this.time * 1.8) * 0.04;
+      rig.auraRing.scale.set(pulse, 1, pulse);
     }
 
     // Update 3D sparkle burst & gentle floating sleep motes

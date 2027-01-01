@@ -190,9 +190,9 @@ service cloud.firestore {
         && optStr(data, 'instrument', 32)
         && (!('direction' in data) || data.direction == null || data.direction in ['Long', 'Short', 'N/A'])
         && data.accountType in ['Live', 'Demo', 'Backtest']
-        && optStr(data, 'backtestFromDate', 20)
-        && optStr(data, 'backtestToDate', 20)
-        && optStr(data, 'backtestTimeframe', 32)
+        && optStr(data, 'backtestFromDate', 40)
+        && optStr(data, 'backtestToDate', 40)
+        && optStr(data, 'backtestTimeframe', 40)
         && optStr(data, 'strategyName', 100)
         && optStr(data, 'sessionId', 128)
         && optList(data, 'tags', 20)
@@ -214,7 +214,7 @@ service cloud.firestore {
         && optMap(data, 'checklistSnapshot', 10)
         && optList(data, 'voiceNotesMeta', 20)
         && optList(data, 'attachmentsMeta', 20)
-        && optStr(data, 'coverColor', 32)
+        && optStr(data, 'coverColor', 80)
         && optBool(data, 'isFavorite')
         && optBool(data, 'isArchived')
         && data.createdAt is timestamp

@@ -65,6 +65,8 @@ export interface ArticulatedPetRig {
   halo: THREE.Group | null;
   yuzuLeaf: THREE.Object3D | null;
   cushionGroup: THREE.Group | null;
+  auraRing: THREE.Group | null;
+  stageScale: number;
   sparkles: SparkleParticle[];
   textures: THREE.Texture[];
 }
@@ -304,10 +306,36 @@ export function buildArticulatedPetRig(
     root.add(cushionGroup);
   }
 
-  // Body hierarchy pivoted cleanly at ground contact so squash-stretch ALWAYS hugs the ground!
+  // Growth stage proportions (grounded at y=0 across all 5 permanent stages!)
+  const clampedStage = Math.max(1, Math.min(5, Math.round(stage)));
+  const stageScale =
+    clampedStage === 1 ? 0.66 : clampedStage === 2 ? 0.76 : clampedStage === 3 ? 0.85 : clampedStage === 4 ? 0.94 : 1.0;
+  const headScaleFactor =
+    clampedStage === 1 ? 1.18 : clampedStage === 2 ? 1.10 : clampedStage === 3 ? 1.03 : clampedStage === 4 ? 0.98 : 0.95;
+  const limbScaleFactor =
+    clampedStage === 1 ? 0.74 : clampedStage === 2 ? 0.86 : clampedStage === 3 ? 0.95 : clampedStage === 4 ? 1.0 : 1.05;
+  const featureGrowth =
+    clampedStage === 1 ? 0.68 : clampedStage === 2 ? 0.82 : clampedStage === 3 ? 0.98 : clampedStage === 4 ? 1.12 : 1.24;
+
+  // Body hierarchy pivoted cleanly at ground contact so squash-stretch & growth ALWAYS hug the ground!
   const bodyGroup = new THREE.Group();
   bodyGroup.position.y = showCushion ? 0.03 : 0.0;
+  bodyGroup.scale.setScalar(stageScale);
   root.add(bodyGroup);
+
+  // Stage 1 (Newborn): tiny cozy nest eggshell & leaf bud resting beside its feet
+  if (clampedStage === 1) {
+    const nestProp = new THREE.Group();
+    nestProp.position.set(0.76, 0.04, 0.14);
+    const eggMat = new THREE.MeshPhysicalMaterial({ color: 0xf7efe4, roughness: 0.78, sheen: 0.2 });
+    const egg = addMesh(nestProp, new THREE.SphereGeometry(0.18, 18, 12, 0, Math.PI * 2, Math.PI * 0.45, Math.PI * 0.55), eggMat, 0, 0.14, 0);
+    egg.rotation.z = -0.25;
+    const leafMat = new THREE.MeshPhysicalMaterial({ color: 0x4ea86d, roughness: 0.62, sheen: 0.28 });
+    const leaf = addMesh(nestProp, new THREE.SphereGeometry(0.12, 12, 10), leafMat, -0.18, 0.06, -0.06, false);
+    leaf.scale.set(1.4, 0.28, 0.72);
+    leaf.rotation.z = 0.35;
+    bodyGroup.add(nestProp);
+  }
 
   const chestGroup = new THREE.Group();
   bodyGroup.add(chestGroup);
@@ -360,6 +388,12 @@ export function buildArticulatedPetRig(
   };
   const leftFoot = makeFoot(-1);
   const rightFoot = makeFoot(1);
+  // Baby stage stands slightly wider for adorable balance; newborn limbs are nubby
+  const footSpread = clampedStage === 2 ? 1.14 : clampedStage === 1 ? 0.94 : 1.0;
+  leftFoot.position.x *= footSpread;
+  rightFoot.position.x *= footSpread;
+  leftFoot.scale.setScalar(limbScaleFactor);
+  rightFoot.scale.setScalar(limbScaleFactor);
   bodyGroup.add(leftFoot, rightFoot);
 
   // Articulated arms / flippers / wings
@@ -367,6 +401,8 @@ export function buildArticulatedPetRig(
   leftArm.position.set(-0.48 * spec.bodyShape.width, 0.62 * spec.bodyShape.height, 0.08);
   const rightArm = new THREE.Group();
   rightArm.position.set(0.48 * spec.bodyShape.width, 0.62 * spec.bodyShape.height, 0.08);
+  leftArm.scale.setScalar(limbScaleFactor);
+  rightArm.scale.setScalar(limbScaleFactor);
 
   if (spec.isBird) {
     const wingCurveL = makeCurvedTailTube(
@@ -428,6 +464,8 @@ export function buildArticulatedPetRig(
     rightWing.position.set(0.26, 0.72, -0.34);
     rightWing.rotation.set(0.15, -0.42, -0.18);
     addMesh(rightWing, wingGeo.clone(), membraneMat);
+    leftWing.scale.setScalar(featureGrowth);
+    rightWing.scale.setScalar(featureGrowth);
     chestGroup.add(leftWing, rightWing);
   }
 
@@ -585,12 +623,14 @@ export function buildArticulatedPetRig(
       t.rotation.x = 0.25;
       tailTip = null;
     }
+    tailBase.scale.setScalar(featureGrowth);
     bodyGroup.add(tailBase);
   }
 
-  // Head group pivoted naturally at top of torso/neck
+  // Head group pivoted naturally at top of torso/neck — baby proportions scale head up on younger stages
   const headGroup = new THREE.Group();
   headGroup.position.set(0, spec.headShape.yOffset * spec.bodyShape.height, 0.04);
+  headGroup.scale.setScalar(headScaleFactor);
   chestGroup.add(headGroup);
 
   const cranium = addMesh(headGroup, makeSculptedHeadGeometry(), furMat, 0, 0.02, 0);
@@ -1140,9 +1180,46 @@ export function buildArticulatedPetRig(
     headGroup.add(crown);
   }
 
+  // Stage 4+ soft companion glow aura ring at ground/feet; Stage 5 adds luminous filament halo + shimmer orbs
+  let auraRing: THREE.Group | null = null;
+  if (clampedStage >= 4) {
+    auraRing = new THREE.Group();
+    auraRing.position.set(0, 0.04, 0);
+    const auraColor = clampedStage >= 5 ? p.accent : 0x3f966a;
+    const auraMesh = new THREE.Mesh(
+      new THREE.TorusGeometry(clampedStage >= 5 ? 0.78 : 0.62, clampedStage >= 5 ? 0.032 : 0.018, 12, 48),
+      new THREE.MeshBasicMaterial({
+        color: auraColor,
+        transparent: true,
+        opacity: clampedStage >= 5 ? 0.55 : 0.28,
+        depthWrite: false,
+      })
+    );
+    auraMesh.rotation.x = Math.PI / 2;
+    auraRing.add(auraMesh);
+    const moteCount = clampedStage >= 5 ? 5 : 3;
+    for (let i = 0; i < moteCount; i++) {
+      const a = (i / moteCount) * Math.PI * 2;
+      const orb = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: sparkleTex,
+          color: i % 2 === 0 ? 0xffdf7e : auraColor,
+          transparent: true,
+          opacity: clampedStage >= 5 ? 0.85 : 0.55,
+          depthWrite: false,
+        })
+      );
+      orb.position.set(Math.cos(a) * (clampedStage >= 5 ? 0.8 : 0.62), 0.16 + (i % 2) * 0.2, Math.sin(a) * (clampedStage >= 5 ? 0.8 : 0.62));
+      const s = clampedStage >= 5 ? 0.15 : 0.11;
+      orb.scale.set(s, s, 1);
+      auraRing.add(orb);
+    }
+    bodyGroup.add(auraRing);
+  }
+
   // Stage 5: softly levitating warm gold filament halo + subtle glint orbs
   let halo: THREE.Group | null = null;
-  if (stage >= 5) {
+  if (clampedStage >= 5) {
     halo = new THREE.Group();
     halo.position.set(0, 0.88, 0);
     const ring = new THREE.Mesh(
@@ -1150,9 +1227,9 @@ export function buildArticulatedPetRig(
       new THREE.MeshPhysicalMaterial({
         color: 0xe6c87a,
         emissive: 0xc2932e,
-        emissiveIntensity: 0.22,
-        roughness: 0.26,
-        metalness: 0.85,
+        emissiveIntensity: 0.26,
+        roughness: 0.24,
+        metalness: 0.86,
       })
     );
     ring.rotation.x = Math.PI / 2;
@@ -1228,6 +1305,8 @@ export function buildArticulatedPetRig(
     halo,
     yuzuLeaf,
     cushionGroup,
+    auraRing,
+    stageScale,
     sparkles,
     textures,
   };

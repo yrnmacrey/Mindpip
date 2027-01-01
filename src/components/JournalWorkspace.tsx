@@ -59,7 +59,7 @@ import {
   pickNextUnusedCoverRecipe,
 } from '../lib/covers';
 import { recordPetActivity } from '../lib/streakPet';
-import { upsertPendingJournalOp } from '../lib/journalSyncQueue';
+import { diffJournalEntries, upsertPendingJournalOp } from '../lib/journalSyncQueue';
 import { StreakPetWidget } from './StreakPetWidget';
 import { StickyNotesBoard } from './StickyNotesBoard';
 import { ScreenshotLightbox, type LightboxItem } from './ScreenshotLightbox';
@@ -547,6 +547,7 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
   // Editable draft for the opened book
   const [draft, setDraft] = useState<JournalEntry | null>(null);
   const draftRef = useRef<JournalEntry | null>(null);
+  const lastSavedSnapshotRef = useRef<JournalEntry | null>(null);
   const [dirty, setDirty] = useState(false);
   const [tagInput, setTagInput] = useState('');
   const saveTimerRef = useRef<number | null>(null);
@@ -599,6 +600,7 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
     const found = entries.find((e) => e.id === selectedEntryId) ?? null;
     const cloned = found ? structuredClone(found) : null;
     draftRef.current = cloned;
+    lastSavedSnapshotRef.current = found ? structuredClone(found) : null;
     setDraft(cloned);
     setDirty(false);
     setAcctChangeTarget(null);
@@ -613,15 +615,13 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
     const onBeforeUnload = () => {
       if (dirty && draftRef.current && user?.uid) {
         const current = draftRef.current;
-        const { id, ownerId: _o, createdAt: _c, updatedAt: _u, ...rest } = current;
-        void _o;
-        void _c;
-        void _u;
+        const diff = diffJournalEntries(lastSavedSnapshotRef.current, current);
+        if (Object.keys(diff).length === 0) return;
         upsertPendingJournalOp(user.uid, {
-          id,
+          id: current.id,
           kind: 'update',
           snapshot: current,
-          patch: rest,
+          patch: diff as Record<string, unknown>,
         });
       }
     };
@@ -658,11 +658,13 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
       window.clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
     }
-    const { id, ownerId: _o, createdAt: _c, updatedAt: _u, ...rest } = targetDraft;
-    void _o;
-    void _c;
-    void _u;
-    await updateEntry(id, rest);
+    const diff = diffJournalEntries(lastSavedSnapshotRef.current, targetDraft);
+    if (Object.keys(diff).length === 0) {
+      setDirty(false);
+      return;
+    }
+    lastSavedSnapshotRef.current = structuredClone(targetDraft);
+    await updateEntry(targetDraft.id, diff);
     setDirty(false);
   };
 
@@ -828,6 +830,7 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
     const reason = acctChangeReason.trim() || 'Account classification updated by trader';
     const nextDraft = { ...draft, accountType: next };
     draftRef.current = nextDraft;
+    lastSavedSnapshotRef.current = structuredClone(nextDraft);
     setDraft(nextDraft);
     await updateEntry(
       draft.id,

@@ -85,28 +85,38 @@ export function createEyeIrisTexture(irisHex: number, edgeHex: number, glowHex: 
     const cy = size / 2;
     const r = size / 2;
 
-    // Deep velvety obsidian outer rim fills the ENTIRE dome — zero white ring at any angle!
-    ctx.fillStyle = '#120b0e';
+    // Layer 1: Very narrow warm-white sclera rim so gaze has clear direction (never wide/staring)
+    const scleraGrad = ctx.createRadialGradient(cx, cy, r * 0.72, cx, cy, r);
+    scleraGrad.addColorStop(0.0, '#fbf8f4');
+    scleraGrad.addColorStop(0.86, '#f2ebe3');
+    scleraGrad.addColorStop(1.0, '#dfd4ca');
+    ctx.fillStyle = scleraGrad;
     ctx.fillRect(0, 0, size, size);
 
-    const irisR = r * 0.97;
+    const irisR = r * 0.91;
 
-    // Rich luminous jewel outer iris halo visible warmly around the giant dilated pupil
-    const irisGrad = ctx.createRadialGradient(cx, cy + irisR * 0.14, irisR * 0.25, cx, cy, irisR);
-    irisGrad.addColorStop(0.0, hexToCss(irisHex));
-    irisGrad.addColorStop(0.68, hexToCss(irisHex));
-    irisGrad.addColorStop(0.86, hexToCss(edgeHex));
-    irisGrad.addColorStop(0.95, '#160e12');
-    irisGrad.addColorStop(1.0, '#100a0d');
+    // Layer 2: Huge iris with deep shade at the top brightening smoothly into warm glow at the bottom
+    const irisGrad = ctx.createLinearGradient(cx, cy - irisR, cx, cy + irisR);
+    irisGrad.addColorStop(0.0, hexToCss(edgeHex));
+    irisGrad.addColorStop(0.46, hexToCss(irisHex));
+    irisGrad.addColorStop(0.86, hexToCss(glowHex));
+    irisGrad.addColorStop(1.0, hexToCss(irisHex));
     ctx.fillStyle = irisGrad;
     ctx.beginPath();
     ctx.arc(cx, cy, irisR, 0, Math.PI * 2);
     ctx.fill();
 
-    // Silky fine radial iris shimmer fibers around the outer jewel ring
+    // Soft dark outer limbal ring to frame the iris cleanly against the narrow sclera rim
+    ctx.strokeStyle = hexToCss(edgeHex);
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.arc(cx, cy, irisR - 4, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Silky fine radial iris shimmer fibers
     ctx.save();
     ctx.beginPath();
-    ctx.arc(cx, cy, irisR * 0.95, 0, Math.PI * 2);
+    ctx.arc(cx, cy, irisR * 0.94, 0, Math.PI * 2);
     ctx.clip();
     let seed = (irisHex & 0xffff) || 42;
     const rand = () => {
@@ -116,97 +126,85 @@ export function createEyeIrisTexture(irisHex: number, edgeHex: number, glowHex: 
     ctx.translate(cx, cy);
     for (let i = 0; i < 64; i++) {
       const a = (i / 64) * Math.PI * 2 + (rand() - 0.5) * 0.035;
-      ctx.strokeStyle = i % 2 === 0 ? `${hexToCss(glowHex)}38` : 'rgba(10,6,10,0.28)';
-      ctx.lineWidth = 2.6 + rand() * 3.0;
+      ctx.strokeStyle = i % 2 === 0 ? `${hexToCss(glowHex)}3e` : 'rgba(10,6,10,0.22)';
+      ctx.lineWidth = 2.4 + rand() * 2.8;
       ctx.beginPath();
-      ctx.moveTo(Math.cos(a) * irisR * 0.56, Math.sin(a) * irisR * 0.56);
+      ctx.moveTo(Math.cos(a) * irisR * 0.52, Math.sin(a) * irisR * 0.52);
       ctx.lineTo(Math.cos(a) * irisR * 0.94, Math.sin(a) * irisR * 0.94);
       ctx.stroke();
     }
     ctx.restore();
 
-    // Glowing lower jewel crescent (signature luminous bottom rim of pleading cat eyes!)
+    // Layer 6: Faint crescent of reflected warm colour along the lower edge of the iris
     const lowerGlow = ctx.createRadialGradient(
       cx,
-      cy + irisR * 0.62,
-      irisR * 0.05,
+      cy + irisR * 0.64,
+      irisR * 0.06,
       cx,
-      cy + irisR * 0.44,
+      cy + irisR * 0.48,
       irisR * 0.66
     );
-    lowerGlow.addColorStop(0.0, `${hexToCss(glowHex)}f0`);
-    lowerGlow.addColorStop(0.45, `${hexToCss(glowHex)}7a`);
+    lowerGlow.addColorStop(0.0, `${hexToCss(glowHex)}ee`);
+    lowerGlow.addColorStop(0.48, `${hexToCss(glowHex)}66`);
     lowerGlow.addColorStop(1.0, 'rgba(255,255,255,0)');
     ctx.fillStyle = lowerGlow;
     ctx.beginPath();
     ctx.arc(cx, cy, irisR * 0.92, 0, Math.PI * 2);
     ctx.fill();
 
-    // Iconic ultra-dilated Puss-in-Boots velvety black kitten pupil (~78% of the giant eye!)
-    const pupilR = irisR * 0.78;
-    const pupilGrad = ctx.createRadialGradient(cx, cy - irisR * 0.02, pupilR * 0.12, cx, cy, pupilR);
-    pupilGrad.addColorStop(0.0, '#090608');
-    pupilGrad.addColorStop(0.84, '#0f0a0d');
-    pupilGrad.addColorStop(1.0, 'rgba(20,12,16,0.92)');
+    // Layer 3: Very large dark pupil with soft edges
+    const pupilR = irisR * 0.67;
+    const pupilGrad = ctx.createRadialGradient(cx, cy - irisR * 0.01, pupilR * 0.25, cx, cy, pupilR * 1.06);
+    pupilGrad.addColorStop(0.0, '#0a0609');
+    pupilGrad.addColorStop(0.8, '#120b10');
+    pupilGrad.addColorStop(1.0, 'rgba(20,12,18,0)');
     ctx.fillStyle = pupilGrad;
     ctx.beginPath();
-    ctx.arc(cx, cy - irisR * 0.02, pupilR, 0, Math.PI * 2);
+    ctx.arc(cx, cy - irisR * 0.01, pupilR * 1.06, 0, Math.PI * 2);
     ctx.fill();
 
-    // Subtle soft velvet shadow curving beneath the upper lid for spherical glass depth
-    const lidShade = ctx.createLinearGradient(0, 0, 0, size * 0.48);
-    lidShade.addColorStop(0.0, 'rgba(10,6,12,0.44)');
-    lidShade.addColorStop(0.6, 'rgba(10,6,12,0.12)');
+    // Gentle velvet upper-lid occlusion shadow for spherical plush depth
+    const lidShade = ctx.createLinearGradient(0, 0, 0, size * 0.46);
+    lidShade.addColorStop(0.0, 'rgba(10,6,12,0.40)');
+    lidShade.addColorStop(0.55, 'rgba(10,6,12,0.10)');
     lidShade.addColorStop(1.0, 'rgba(10,6,12,0)');
     ctx.fillStyle = lidShade;
     ctx.beginPath();
     ctx.arc(cx, cy, irisR, 0, Math.PI * 2);
     ctx.fill();
 
-    // Soft secondary upper-right sky/window bounce reflection for wet spherical glass volume
-    ctx.fillStyle = 'rgba(255,250,244,0.38)';
-    ctx.beginPath();
-    ctx.ellipse(cx + irisR * 0.36, cy - irisR * 0.28, irisR * 0.13, irisR * 0.10, 0.48, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Iconic HUGE bright upper-left rounded window catchlight (pure heart-melting sparkle!)
+    // Layer 4: One large round highlight in the upper part, toward the light source (matched in both eyes)
     ctx.fillStyle = '#fffefa';
     ctx.beginPath();
-    ctx.ellipse(cx - irisR * 0.30, cy - irisR * 0.30, irisR * 0.29, irisR * 0.24, -0.44, 0, Math.PI * 2);
+    ctx.ellipse(cx - irisR * 0.28, cy - irisR * 0.30, irisR * 0.27, irisR * 0.23, -0.35, 0, Math.PI * 2);
     ctx.fill();
 
-    // Cute tiny companion upper sparkle right beside main window reflection
-    ctx.fillStyle = '#fffdf8';
+    // Layer 5: Second, much smaller highlight diagonally opposite (matched in both eyes)
+    ctx.fillStyle = 'rgba(255,252,246,0.92)';
     ctx.beginPath();
-    ctx.arc(cx - irisR * 0.02, cy - irisR * 0.44, irisR * 0.09, 0, Math.PI * 2);
+    ctx.arc(cx + irisR * 0.31, cy + irisR * 0.30, irisR * 0.105, 0, Math.PI * 2);
     ctx.fill();
 
-    // Tiny mid-left star glint for extra glassy pleading sparkle
-    ctx.fillStyle = 'rgba(255,253,248,0.88)';
+    // Soft tiny companion pearl beside primary highlight
+    ctx.fillStyle = 'rgba(255,253,248,0.82)';
     ctx.beginPath();
-    ctx.arc(cx - irisR * 0.48, cy + irisR * 0.04, irisR * 0.06, 0, Math.PI * 2);
+    ctx.arc(cx - irisR * 0.03, cy - irisR * 0.45, irisR * 0.068, 0, Math.PI * 2);
     ctx.fill();
 
-    // Sparkling lower-right bounce droplet
-    ctx.fillStyle = 'rgba(255,251,244,0.92)';
-    ctx.beginPath();
-    ctx.ellipse(cx + irisR * 0.32, cy + irisR * 0.32, irisR * 0.13, irisR * 0.095, -0.42, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Delicate glowing lower jewel rim arc
-    ctx.strokeStyle = `${hexToCss(glowHex)}a8`;
-    ctx.lineWidth = 10;
+    // Subtle glowing lower-lid moisture glint (hopeful pleading shimmer — zero tears)
+    ctx.strokeStyle = 'rgba(255,253,248,0.52)';
+    ctx.lineWidth = 6.5;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.arc(cx, cy, irisR * 0.85, Math.PI * 0.22, Math.PI * 0.78);
+    ctx.arc(cx, cy, irisR * 0.78, Math.PI * 0.28, Math.PI * 0.72);
     ctx.stroke();
 
-    // Signature Puss-in-Boots watery tear-film meniscus shimmer right along the lower curve!
-    ctx.strokeStyle = 'rgba(255,253,248,0.52)';
-    ctx.lineWidth = 7;
+    // Layer 7 baked outer top thickness hint
+    ctx.strokeStyle = 'rgba(26,16,18,0.72)';
+    ctx.lineWidth = 14;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.arc(cx, cy, irisR * 0.74, Math.PI * 0.29, Math.PI * 0.71);
+    ctx.arc(cx, cy, irisR * 0.99, Math.PI * 1.12, Math.PI * 1.88);
     ctx.stroke();
   }
   const tex = new THREE.CanvasTexture(c);

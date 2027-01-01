@@ -183,7 +183,16 @@ export function StreakPetCharacter({
   const isWaving = pose === 'wave' || mood === 'encouraging';
   const isCelebrating = mood === 'celebrating' || pose === 'celebrate';
   const isExcited = mood === 'excited' || isCelebrating;
-  const isCurious = mood === 'curious';
+  const isCurious = mood === 'curious' || mood === 'confused';
+  const isPleading = mood === 'pleading';
+  const isShy = mood === 'shy';
+  const isProud = mood === 'proud';
+  const isSurprised = mood === 'surprised';
+  const clampedStage = Math.max(1, Math.min(5, Math.round(stage || 1)));
+  const svgStageScale =
+    clampedStage === 1 ? 0.68 : clampedStage === 2 ? 0.78 : clampedStage === 3 ? 0.86 : clampedStage === 4 ? 0.94 : 1.0;
+  const svgHeadScale =
+    clampedStage === 1 ? 1.14 : clampedStage === 2 ? 1.08 : clampedStage === 3 ? 1.03 : clampedStage === 4 ? 0.99 : 0.96;
 
   const isBird = species === 'owl' || species === 'penguin' || species === 'toucan' || species === 'duck';
   const isLongTail =
@@ -709,7 +718,7 @@ export function StreakPetCharacter({
     );
   };
 
-  // Classic Disney animated eyes with cream sclera, colored iris gradient, twin catchlights, lash curve & expressive brows
+  // Layered companion eyes: narrow white sclera rim, vertical-gradient iris, large soft pupil, matching dual highlights, lower crescent & pleading shimmer
   const renderEyes = () => {
     if (isSleepy) {
       return (
@@ -728,84 +737,105 @@ export function StreakPetCharacter({
       );
     }
 
-    const browLift = isExcited ? -2.2 : isCurious ? -1.1 : 0;
+    const browLift = isExcited ? -2.2 : isPleading ? -2.4 : isSurprised ? -2.8 : isCurious ? -1.1 : 0;
     const hideBrow = isBird || species === 'frog' || species === 'axolotl' || species === 'capybara' || species === 'dolphin';
     const isCozyDarkEye = species === 'frog' || species === 'axolotl' || species === 'capybara';
+    const gazeShiftX = isShy ? 2.4 : clampedX * 0.45;
+    const gazeShiftY = isPleading ? -1.6 : isShy ? 1.8 : clampedY * 0.45;
+    const pupilRx = isPleading ? eyeR * 0.72 : isSurprised ? eyeR * 0.46 : eyeR * 0.62;
+    const pupilRy = isPleading ? eyeR * 0.76 : isSurprised ? eyeR * 0.49 : eyeR * 0.66;
+
     const renderSingleEye = (cx: number, isLeft: boolean) => (
       <g>
         {!hideBrow && (
           <path
             d={
-              isLeft
-                ? `M${cx - 4.6} ${eyeY - eyeR - 1.8 + browLift}Q${cx} ${eyeY - eyeR - 4.8 + browLift + (isCurious ? -1.0 : 0)} ${cx + 4.4} ${eyeY - eyeR - 3.6 + browLift}`
-                : `M${cx - 4.4} ${eyeY - eyeR - 3.6 + browLift}Q${cx} ${eyeY - eyeR - 4.8 + browLift + (isCurious ? 1.0 : 0)} ${cx + 4.6} ${eyeY - eyeR - 1.8 + browLift}`
+              isPleading
+                ? isLeft
+                  ? `M${cx - 4.8} ${eyeY - eyeR - 0.8}Q${cx} ${eyeY - eyeR - 4.2} ${cx + 4.8} ${eyeY - eyeR - 5.8}`
+                  : `M${cx - 4.8} ${eyeY - eyeR - 5.8}Q${cx} ${eyeY - eyeR - 4.2} ${cx + 4.8} ${eyeY - eyeR - 0.8}`
+                : isLeft
+                  ? `M${cx - 4.6} ${eyeY - eyeR - 1.8 + browLift}Q${cx} ${eyeY - eyeR - 4.8 + browLift + (isCurious ? -1.0 : 0)} ${cx + 4.4} ${eyeY - eyeR - 3.6 + browLift}`
+                  : `M${cx - 4.4} ${eyeY - eyeR - 3.6 + browLift}Q${cx} ${eyeY - eyeR - 4.8 + browLift + (isCurious ? 1.0 : 0)} ${cx + 4.6} ${eyeY - eyeR - 1.8 + browLift}`
             }
             stroke={p.stroke}
             strokeWidth="1.5"
             strokeLinecap="round"
-            opacity="0.55"
+            opacity="0.65"
           />
         )}
-        {/* Huge oversized Puss-in-Boots full-iris orb (zero white staring ring!) */}
+        {/* Layer 1: Narrow warm-white sclera rim so gaze has clear direction */}
         <ellipse
           cx={cx}
           cy={eyeY}
-          rx={eyeR}
-          ry={eyeR * 1.06}
-          fill={isCozyDarkEye ? '#4a3126' : `url(#iris_${uid})`}
-          stroke="#140c10"
-          strokeWidth="1.5"
+          rx={eyeR * 1.03}
+          ry={eyeR * 1.09}
+          fill="#fbf8f4"
+          stroke={p.stroke}
+          strokeWidth="1.3"
         />
-        {/* Ultra-dilated velvety black kitten pupil + luminous jewel halo + watery tear-film sparkles */}
-        <g transform={`translate(${(clampedX * 0.45).toFixed(2)} ${(clampedY * 0.45).toFixed(2)})`}>
-          <ellipse cx={cx} cy={eyeY - eyeR * 0.02} rx={eyeR * 0.78} ry={eyeR * 0.82} fill="#0e090c" />
-          {/* Glowing lower jewel crescent */}
+        {/* Layer 2: Huge vertical-gradient iris (deep top -> warm glowing bottom) */}
+        <ellipse
+          cx={cx}
+          cy={eyeY}
+          rx={eyeR * 0.92}
+          ry={eyeR * 0.98}
+          fill={isCozyDarkEye ? `url(#iris_${uid})` : `url(#iris_${uid})`}
+          stroke={p.irisLo}
+          strokeWidth="0.9"
+        />
+        <g transform={`translate(${gazeShiftX.toFixed(2)} ${gazeShiftY.toFixed(2)})`}>
+          {/* Layer 3: Large dark soft-edged pupil (swells on pleading, shrinks on surprised) */}
+          <ellipse cx={cx} cy={eyeY - eyeR * 0.02} rx={pupilRx} ry={pupilRy} fill="#120b10" />
+          {/* Layer 6: Faint reflected warm colour crescent along lower iris edge */}
           <path
-            d={`M${cx - eyeR * 0.62} ${eyeY + eyeR * 0.48}Q${cx} ${eyeY + eyeR * 0.98} ${cx + eyeR * 0.62} ${eyeY + eyeR * 0.48}`}
-            stroke={isCozyDarkEye ? '#d6aa82' : p.irisHi}
-            strokeWidth={eyeR * 0.21}
+            d={`M${cx - eyeR * 0.56} ${eyeY + eyeR * 0.48}Q${cx} ${eyeY + eyeR * 0.90} ${cx + eyeR * 0.56} ${eyeY + eyeR * 0.48}`}
+            stroke={isCozyDarkEye ? '#e3c099' : p.irisHi}
+            strokeWidth={eyeR * 0.16}
             strokeLinecap="round"
             opacity="0.72"
           />
-          {/* Watery lower tear-film meniscus shimmer */}
-          <path
-            d={`M${cx - eyeR * 0.46} ${eyeY + eyeR * 0.56}Q${cx} ${eyeY + eyeR * 0.88} ${cx + eyeR * 0.46} ${eyeY + eyeR * 0.56}`}
-            stroke="#fffdf8"
-            strokeWidth={Math.max(1.1, eyeR * 0.08)}
-            strokeLinecap="round"
-            opacity="0.55"
-          />
-          {/* Soft upper-right sky/window reflection */}
+          {/* Subtle pleading moisture sheen along lower lid (zero tears) */}
+          {isPleading && (
+            <path
+              d={`M${cx - eyeR * 0.52} ${eyeY + eyeR * 0.60}Q${cx} ${eyeY + eyeR * 0.92} ${cx + eyeR * 0.52} ${eyeY + eyeR * 0.60}`}
+              stroke="#fffefa"
+              strokeWidth={Math.max(1.2, eyeR * 0.11)}
+              strokeLinecap="round"
+              opacity="0.78"
+            />
+          )}
+          {/* Layer 4: Primary large upper-left highlight (matched in both eyes) */}
           <ellipse
-            cx={cx + eyeR * 0.36}
-            cy={eyeY - eyeR * 0.28}
-            rx={eyeR * 0.13}
-            ry={eyeR * 0.1}
-            fill="#fffaf4"
-            fillOpacity="0.4"
-            transform={`rotate(24 ${cx + eyeR * 0.36} ${eyeY - eyeR * 0.28})`}
-          />
-          {/* Huge bright main upper-left window catchlight */}
-          <ellipse
-            cx={cx - eyeR * 0.29}
-            cy={eyeY - eyeR * 0.31}
-            rx={eyeR * 0.3}
-            ry={eyeR * 0.25}
+            cx={cx - eyeR * 0.27}
+            cy={eyeY - eyeR * 0.30}
+            rx={isPleading ? eyeR * 0.31 : eyeR * 0.26}
+            ry={isPleading ? eyeR * 0.26 : eyeR * 0.22}
             fill="#fffefa"
-            transform={`rotate(-22 ${cx - eyeR * 0.29} ${eyeY - eyeR * 0.31})`}
+            transform={`rotate(-18 ${cx - eyeR * 0.27} ${eyeY - eyeR * 0.30})`}
           />
-          {/* Companion upper sparkle pearl */}
-          <circle cx={cx - eyeR * 0.01} cy={eyeY - eyeR * 0.44} r={eyeR * 0.095} fill="#fffdf9" />
-          {/* Tiny mid-left sparkle dot */}
-          <circle cx={cx - eyeR * 0.48} cy={eyeY + eyeR * 0.04} r={eyeR * 0.06} fill="#fffdf9" fillOpacity="0.88" />
-          {/* Sparkling lower-right bounce droplet */}
-          <ellipse cx={cx + eyeR * 0.32} cy={eyeY + eyeR * 0.32} rx={eyeR * 0.13} ry={eyeR * 0.095} fill="#fff8ee" fillOpacity="0.92" />
+          {/* Layer 5: Smaller diagonally opposite highlight (matched in both eyes) */}
+          <circle cx={cx + eyeR * 0.30} cy={eyeY + eyeR * 0.29} r={isPleading ? eyeR * 0.125 : eyeR * 0.10} fill="#fffefa" fillOpacity="0.92" />
+          {/* Extra tiny sparkle on excited */}
+          {isExcited && (
+            <circle cx={cx + eyeR * 0.04} cy={eyeY - eyeR * 0.44} r={eyeR * 0.09} fill="#fffdf8" />
+          )}
         </g>
-        {/* Soft plush upper lid hug */}
+        {/* Proud serene half-closed upper lid */}
+        {isProud && (
+          <path
+            d={`M${cx - eyeR * 0.92} ${eyeY + eyeR * 0.05}Q${cx} ${eyeY - eyeR * 0.55} ${cx + eyeR * 0.92} ${eyeY + eyeR * 0.05}`}
+            fill="none"
+            stroke={p.stroke}
+            strokeWidth="2.4"
+            strokeLinecap="round"
+          />
+        )}
+        {/* Layer 7: Soft dark upper lid line slightly thicker at outer corner */}
         <path
-          d={`M${cx - eyeR * 0.96} ${eyeY - eyeR * 0.32}Q${cx} ${eyeY - eyeR * 1.24} ${cx + eyeR * 0.96} ${eyeY - eyeR * 0.32}`}
-          stroke="#211412"
-          strokeWidth="2.1"
+          d={`M${cx - eyeR * 0.96} ${eyeY - eyeR * 0.30}Q${cx} ${eyeY - eyeR * 1.24} ${cx + eyeR * 0.96} ${eyeY - eyeR * 0.30}`}
+          stroke={p.stroke}
+          strokeWidth="2.3"
           strokeLinecap="round"
         />
       </g>
@@ -903,8 +933,9 @@ export function StreakPetCharacter({
           <stop offset="100%" stopColor={p.lo} />
         </radialGradient>
         <linearGradient id={`iris_${uid}`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor={p.irisHi} />
-          <stop offset="100%" stopColor={p.irisLo} />
+          <stop offset="0%" stopColor={p.irisLo} />
+          <stop offset="52%" stopColor={p.irisHi} />
+          <stop offset="100%" stopColor={p.irisHi} />
         </linearGradient>
         <linearGradient id={`beak_${uid}`} x1="0" y1="0" x2="1" y2="0.4">
           <stop offset="0%" stopColor="#facc15" />
@@ -912,7 +943,7 @@ export function StreakPetCharacter({
           <stop offset="100%" stopColor="#ef4444" />
         </linearGradient>
         <radialGradient id={`cheek_${uid}`} cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stopColor={p.cheek} stopOpacity="0.42" />
+          <stop offset="0%" stopColor={p.cheek} stopOpacity={isShy ? '0.68' : '0.45'} />
           <stop offset="100%" stopColor={p.cheek} stopOpacity="0" />
         </radialGradient>
         <linearGradient id={`cushion_${uid}`} x1="0" y1="0" x2="0" y2="1">
@@ -932,14 +963,39 @@ export function StreakPetCharacter({
         </g>
       )}
 
-      {/* Grounded Contact Shadow */}
+      {/* Grounded Contact Shadow scaled by permanent growth stage */}
       {!showCushion && (
-        <ellipse cx="66" cy="105" rx={stage >= 3 ? 30 : 25} ry="5" fill="#1e1b18" fillOpacity="0.18" />
+        <ellipse cx="66" cy="105" rx={Math.round(30 * svgStageScale)} ry="5" fill="#1e1b18" fillOpacity="0.18" />
       )}
 
-      <g className={motionClass}>
+      {/* Stage 4+ Soft Companion Aura Ground Glow */}
+      {clampedStage >= 4 && (
+        <ellipse
+          cx="66"
+          cy="102"
+          rx={clampedStage >= 5 ? 36 : 29}
+          ry={clampedStage >= 5 ? 8.5 : 6.2}
+          fill={clampedStage >= 5 ? p.hi : p.collar}
+          fillOpacity={clampedStage >= 5 ? 0.28 : 0.16}
+        />
+      )}
+
+      {/* Shared ground-line growth transform: Newborn -> Baby -> Kid -> Grown -> Legendary */}
+      <g
+        className={motionClass}
+        transform={`translate(66 102) scale(${svgStageScale}) translate(-66 -102)`}
+      >
+        {/* Stage 1 Newborn eggshell & leaf keepsake resting beside it */}
+        {clampedStage === 1 && (
+          <g>
+            <path d="M95 100C95 92 103 88 109 94C112 97 110 102 102 102Z" fill="#f7efe4" stroke={p.stroke} strokeWidth="1.6" strokeLinejoin="round" />
+            <path d="M96 95L101 92L104 96L108 93" stroke={p.stroke} strokeWidth="1.2" strokeLinecap="round" fill="none" />
+            <ellipse cx="26" cy="99" rx="7" ry="3.2" fill="#4ea86d" stroke={p.stroke} strokeWidth="1.2" transform="rotate(-14 26 99)" />
+          </g>
+        )}
+
         {/* Stage 5 Spirit Halo */}
-        {stage >= 5 && (
+        {clampedStage >= 5 && (
           <ellipse cx="66" cy="12" rx="20" ry="4.4" stroke="#fbbf24" strokeWidth="2.5" strokeOpacity="0.95" />
         )}
 
@@ -990,8 +1046,18 @@ export function StreakPetCharacter({
           </g>
         )}
 
-        {/* Head Assembly (subtle tilt when curious) */}
-        <g transform={isCurious && !reduceMotion ? 'rotate(-5 66 55)' : undefined}>
+        {/* Head Assembly (baby-scaled on younger stages + expressive tilt on curious/pleading/shy) */}
+        <g
+          transform={`${
+            isPleading
+              ? 'rotate(12 66 64) '
+              : isShy
+                ? 'rotate(-6 66 64) '
+                : isCurious && !reduceMotion
+                  ? 'rotate(-5 66 55) '
+                  : ''
+          }translate(66 74) scale(${svgHeadScale}) translate(-66 -74)`}
+        >
           {renderBackHeadFeatures()}
 
           {/* Rounded Plush Head */}
@@ -1023,8 +1089,16 @@ export function StreakPetCharacter({
           {renderSnoutAndMouth()}
         </g>
 
-        {/* Feet & Waving Paw */}
-        {renderFeet()}
+        {/* Feet & Waving / Pleading Paws */}
+        {isPleading ? (
+          <g>
+            <ellipse cx="59" cy="84" rx="5.5" ry="4.6" fill={p.belly} stroke={p.stroke} strokeWidth="1.8" />
+            <ellipse cx="73" cy="84" rx="5.5" ry="4.6" fill={p.belly} stroke={p.stroke} strokeWidth="1.8" />
+            <circle cx="66" cy="81" r="4.2" fill="#fbbf24" stroke="#92400e" strokeWidth="1.3" />
+          </g>
+        ) : (
+          renderFeet()
+        )}
 
         {/* Sleepy Floating Zzz */}
         {isSleepy && !reduceMotion && (

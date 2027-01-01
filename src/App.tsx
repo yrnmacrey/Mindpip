@@ -275,26 +275,35 @@ function WorkspaceShell({ splashDone }: { splashDone: boolean }) {
     return () => window.clearTimeout(t);
   }, [resendCooldown]);
 
-  // Automatically check verification when the user clicks the email link (?verified=1) or returns to this tab
+  // Automatically check verification when returning to this tab (?verified=1), focusing, or every 6s while waiting
+  // (catches verification completed on a phone or separate window without manual button clicks).
   useEffect(() => {
     if (!authReady || !user || user.emailVerified) return;
-    const runCheck = (force = false) => {
+    let cancelled = false;
+    const runCheck = async (force = false) => {
+      if (cancelled) return;
       if (!force && document.visibilityState !== 'visible') return;
       const now = Date.now();
       if (!force && now - lastVerifyCheckRef.current < 4000) return;
       lastVerifyCheckRef.current = now;
-      void refreshAuthUser();
+      const ok = await refreshAuthUser();
+      if (!cancelled && ok) {
+        setVerifyMessage('Verified! Opening your workspace…');
+      }
     };
     if (typeof window !== 'undefined' && window.location.search.includes('verified=1')) {
-      runCheck(true);
+      void runCheck(true);
       const url = new URL(window.location.href);
       url.searchParams.delete('verified');
       window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
     }
-    const onCheck = () => runCheck(false);
+    const onCheck = () => void runCheck(false);
+    const interval = window.setInterval(() => void runCheck(false), 6000);
     window.addEventListener('focus', onCheck);
     document.addEventListener('visibilitychange', onCheck);
     return () => {
+      cancelled = true;
+      window.clearInterval(interval);
       window.removeEventListener('focus', onCheck);
       document.removeEventListener('visibilitychange', onCheck);
     };
@@ -407,11 +416,24 @@ function WorkspaceShell({ splashDone }: { splashDone: boolean }) {
               </p>
             </div>
 
-            <div className="rounded-xl mp-surface-2 border mp-border-subtle p-3.5 text-xs mp-muted leading-relaxed space-y-1">
+            <div className="rounded-xl mp-surface-2 border mp-border-subtle p-3.5 text-xs mp-muted leading-relaxed space-y-2">
               <p className="font-medium mp-text">Email taking too long?</p>
               <p>
-                Check Updates, Promotions, or Spam for an email from <span className="font-medium mp-text">TradeMind</span> / <span className="font-mono text-[11px]">noreply</span>. Or skip the wait completely by continuing with Google below.
+                Check Updates, Promotions, or Spam for an email from <span className="font-mono text-[11px]">noreply@gen-lang-client-0241103980.firebaseapp.com</span>. Or skip the wait completely by continuing with Google below.
               </p>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                <span className="text-[11px] mp-faint">Checking automatically every few seconds…</span>
+                {/@(?:gmail|googlemail)\.com$/i.test(user.email || '') && (
+                  <a
+                    href="https://mail.google.com/mail/u/0/#search/in%3Aanywhere+(noreply+OR+TradeMind)"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-[11px] font-medium mp-green underline underline-offset-2 whitespace-nowrap"
+                  >
+                    Search Gmail (incl. Spam)
+                  </a>
+                )}
+              </div>
             </div>
 
             {authError && <div className="p-3.5 text-xs rounded-xl mp-red-bg border mp-red-border">{authError}</div>}

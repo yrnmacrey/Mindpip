@@ -262,7 +262,15 @@ async function deleteMediaFromCloud(rawKey: string): Promise<void> {
 export async function saveMediaBlob(key: string, rawBlob: Blob): Promise<void> {
   const blob = await compressImageIfNeeded(rawBlob);
   await putLocalBlob(key, blob);
-  await uploadMediaToCloud(key, blob);
+  try {
+    await uploadMediaToCloud(key, blob);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err ?? '');
+    if (msg.toLowerCase().includes('maximum ~13 mb')) {
+      throw err;
+    }
+    console.warn('Media saved locally — cloud backup deferred:', key, msg);
+  }
 }
 
 export async function getMediaBlob(key: string): Promise<Blob | null> {

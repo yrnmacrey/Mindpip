@@ -12,7 +12,7 @@ export interface PendingAuditItem {
 
 export interface PendingJournalOp {
   id: string;
-  kind: 'create' | 'update';
+  kind: 'create' | 'update' | 'delete';
   /** Plain JSON snapshot of the full entry (ISO timestamps, no FieldValues) */
   snapshot: Partial<JournalEntry>;
   /** Latest coalesced plain JSON patch to send on updateDoc */
@@ -72,6 +72,75 @@ export function toPlainJson<T>(value: T): T {
   return value;
 }
 
+function stableEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (a === null || b === null || a === undefined || b === undefined) return a === b;
+  if (typeof a !== typeof b) return false;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (!stableEqual(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  if (isPlainObject(a) && isPlainObject(b)) {
+    const keysA = Object.keys(a).filter((k) => a[k] !== undefined);
+    const keysB = Object.keys(b).filter((k) => b[k] !== undefined);
+    if (keysA.length !== keysB.length) return false;
+    for (const k of keysA) {
+      if (!stableEqual(a[k], b[k])) return false;
+    }
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Computes only the mutable fields that actually changed between two journal entry snapshots.
+ * Prevents blasting all 33 fields on every autosave debounce and avoids overwriting sibling edits.
+ */
+export function diffJournalEntries(
+  prev: Partial<JournalEntry> | null | undefined,
+  next: Partial<JournalEntry>
+): Partial<JournalEntry> {
+  const diff: Record<string, unknown> = {};
+  const skip = new Set(['id', 'ownerId', 'createdAt', 'updatedAt']);
+  const nextPlain = toPlainJson(next) as Record<string, unknown>;
+  const prevPlain = (prev ? toPlainJson(prev) : {}) as Record<string, unknown>;
+
+  for (const [k, val] of Object.entries(nextPlain)) {
+    if (skip.has(k) || val === undefined) continue;
+    if (!prev || !stableEqual(prevPlain[k], val)) {
+      diff[k] = val;
+    }
+  }
+  return diff as Partial<JournalEntry>;
+}
+
+/** Strips any unexpected oversized strings (e.g. accidental data URLs) from attachment/voice metadata lists. */
+export function sanitizeMetaArray(val: unknown, maxItems = 20): Record<string, unknown>[] {
+  if (!Array.isArray(val)) return [];
+  return val
+    .slice(0, maxItems)
+    .filter((item): item is Record<string, unknown> => isPlainObject(item))
+    .map((item) => {
+      const clean: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(item)) {
+        if (v === undefined) continue;
+        // Never allow inline base64/data URLs inside Firestore journal metadata docs
+        if (typeof v === 'string' && v.startsWith('data:') && v.length > 500) continue;
+        if (typeof v === 'string') {
+          clean[k] = k === 'transcript' ? v.slice(0, 8000) : v.slice(0, 500);
+        } else if (typeof v === 'number') {
+          clean[k] = Number.isFinite(v) ? v : null;
+        } else if (typeof v === 'boolean' || v === null) {
+          clean[k] = v;
+        }
+      }
+      return clean;
+    });
+}
+
 function storageKey(uid: string): string {
   return `${STORAGE_PREFIX}${uid}`;
 }
@@ -89,7 +158,8 @@ export function loadPendingJournalOps(uid: string): PendingJournalOp[] {
           Boolean(item) &&
           typeof item === 'object' &&
           typeof item.id === 'string' &&
-          (item.kind === 'create' || item.kind === 'update') &&
+          item.id.length > 0 &&
+          (item.kind === 'create' || item.kind === 'update' || item.kind === 'delete') &&
           isPlainObject(item.patch)
       )
       .map((item) => {
@@ -126,17 +196,40 @@ export function upsertPendingJournalOp(
   uid: string,
   params: {
     id: string;
-    kind: 'create' | 'update';
+    kind: 'create' | 'update' | 'delete';
     snapshot: Partial<JournalEntry>;
     patch: Record<string, unknown>;
     audit?: PendingAuditItem;
   }
-): { ops: PendingJournalOp[]; op: PendingJournalOp } {
+): { ops: PendingJournalOp[]; op: PendingJournalOp | null } {
   const current = loadPendingJournalOps(uid);
   const now = new Date().toISOString();
   const idx = current.findIndex((item) => item.id === params.id);
   const cleanPatch = toPlainJson(params.patch) || {};
   const cleanSnapshot = toPlainJson(params.snapshot) || {};
+
+  // Deleting a local-only entry that was never created in the cloud cancels the op cleanly
+  if (params.kind === 'delete') {
+    if (idx >= 0 && current[idx].kind === 'create') {
+      const nextOps = current.filter((item) => item.id !== params.id);
+      savePendingJournalOps(uid, nextOps);
+      return { ops: nextOps, op: null };
+    }
+    const delOp: PendingJournalOp = {
+      id: params.id,
+      kind: 'delete',
+      snapshot: { id: params.id },
+      patch: {},
+      audits: [],
+      rev: idx >= 0 ? (current[idx].rev || 0) + 1 : 1,
+      queuedAt: idx >= 0 ? current[idx].queuedAt : now,
+      updatedAt: now,
+      attempts: 0,
+    };
+    const nextOps = idx >= 0 ? current.map((o, i) => (i === idx ? delOp : o)) : [...current, delOp];
+    savePendingJournalOps(uid, nextOps);
+    return { ops: nextOps, op: delOp };
+  }
 
   let nextOp: PendingJournalOp;
   let nextOps: PendingJournalOp[];
@@ -186,7 +279,6 @@ export function markPendingJournalOpFailure(
   const current = loadPendingJournalOps(uid);
   const next = current.map((item) => {
     if (item.id !== id) return item;
-    // Keep newer edits' lastError clean only if rev matches; still bump attempts safely
     return {
       ...item,
       attempts: (item.attempts || 0) + 1,
@@ -212,7 +304,7 @@ export function dequeuePendingJournalOp(
   return next;
 }
 
-/** Merges locally queued creates/updates over cloud entries so unsynced edits survive refreshes. */
+/** Merges locally queued creates/updates/deletes over cloud entries so unsynced edits survive refreshes. */
 export function applyPendingJournalOps(
   cloudEntries: JournalEntry[],
   ops: PendingJournalOp[]
@@ -223,6 +315,10 @@ export function applyPendingJournalOps(
     map.set(e.id, e);
   }
   for (const op of ops) {
+    if (op.kind === 'delete') {
+      map.delete(op.id);
+      continue;
+    }
     const existing = map.get(op.id);
     if (existing) {
       map.set(op.id, {

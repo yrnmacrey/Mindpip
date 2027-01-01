@@ -35,7 +35,13 @@ export type Pet3DPose =
   | 'mischievous'
   | 'concerned'
   | 'sad'
-  | 'encouraging';
+  | 'encouraging'
+  | 'pleading'
+  | 'shy'
+  | 'giggle'
+  | 'dizzy'
+  | 'welcome_back'
+  | 'milestone';
 
 export type CameraPreset = 'threeQuarter' | 'front' | 'side' | 'back';
 
@@ -86,16 +92,15 @@ function mapPoseToAction(pose: Pet3DPose): ActingAction {
 
 function mapPoseTo2D(pose: Pet3DPose): 'idle' | 'bounce' | 'celebrate' | 'wave' | 'nap' | 'peek' {
   if (pose === 'sleep') return 'nap';
-  if (pose === 'jump' || pose === 'spin' || pose === 'boop' || pose === 'walk' || pose === 'run' || pose === 'dance' || pose === 'play' || pose === 'wakeup' || pose === 'surprised') return 'bounce';
-  if (pose === 'curious' || pose === 'confused' || pose === 'mischievous') return 'peek';
+  if (pose === 'milestone') return 'celebrate';
+  if (pose === 'welcome_back') return 'wave';
+  if (pose === 'jump' || pose === 'spin' || pose === 'boop' || pose === 'giggle' || pose === 'dizzy' || pose === 'walk' || pose === 'run' || pose === 'dance' || pose === 'play' || pose === 'wakeup' || pose === 'surprised') return 'bounce';
+  if (pose === 'curious' || pose === 'confused' || pose === 'mischievous' || pose === 'pleading' || pose === 'shy') return 'peek';
   if (pose === 'sit' || pose === 'concerned' || pose === 'sad' || pose === 'encouraging' || pose === 'proud') return 'idle';
   return pose;
 }
 
-function mapMoodTo2D(mood: PetMood): 'happy' | 'excited' | 'curious' | 'sleepy' | 'encouraging' | 'celebrating' {
-  if (mood === 'confused' || mood === 'surprised' || mood === 'mischievous') return 'curious';
-  if (mood === 'proud') return 'happy';
-  if (mood === 'concerned' || mood === 'sad') return 'encouraging';
+function mapMoodTo2D(mood: PetMood): PetMood {
   return mood;
 }
 
@@ -213,10 +218,10 @@ export function StreakPet3D({
     camera.lookAt(0, lookTargetY, 0);
 
     // Clean, cozy, glare-free storybook studio lighting
-    const hemi = new THREE.HemisphereLight(0xf7f3ed, 0x473d34, 0.68);
+    const hemi = new THREE.HemisphereLight(0xf3f6fc, 0x4b4036, 0.72);
     scene.add(hemi);
 
-    const key = new THREE.DirectionalLight(0xfff1de, 1.24);
+    const key = new THREE.DirectionalLight(0xfff1dd, 1.26);
     key.position.set(2.5, 4.2, 3.5);
     if (!softGl) {
       key.castShadow = true;
@@ -232,12 +237,13 @@ export function StreakPet3D({
     }
     scene.add(key);
 
-    const rim = new THREE.DirectionalLight(0xd6e5f0, 0.38);
-    rim.position.set(-2.6, 2.3, -2.6);
+    // Gentle cool rim light separates dark species cleanly against dark backgrounds
+    const rim = new THREE.DirectionalLight(0xd8ebff, 0.62);
+    rim.position.set(-2.6, 2.5, -2.5);
     scene.add(rim);
 
-    const fill = new THREE.DirectionalLight(0xf7e7d5, 0.28);
-    fill.position.set(-2.2, 0.8, 2.4);
+    const fill = new THREE.DirectionalLight(0xeef3fa, 0.34);
+    fill.position.set(-2.2, 0.9, 2.4);
     scene.add(fill);
 
     const maxAniso = softGl ? 1 : renderer.capabilities.getMaxAnisotropy();
