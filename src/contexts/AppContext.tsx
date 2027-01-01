@@ -287,9 +287,10 @@ async function diagnoseEntryUpdateFailure(
   uid: string,
   entryId: string,
   updatePayload: Record<string, unknown>
-): Promise<{ missing: boolean; reasons: string[] }> {
+): Promise<{ missing: boolean; existing?: Record<string, unknown>; reasons: string[] }> {
   const reasons: string[] = [];
   let missing = false;
+  let existingData: Record<string, unknown> | undefined;
   try {
     const tokenRes = await auth.currentUser?.getIdTokenResult();
     if (tokenRes && tokenRes.claims?.email_verified !== true) {
@@ -300,6 +301,7 @@ async function diagnoseEntryUpdateFailure(
       return { missing: true, reasons: ['document-missing-in-cloud'] };
     }
     const existing = snap.data() as Record<string, unknown>;
+    existingData = existing;
     const merged: Record<string, unknown> = { ...existing, ...updatePayload };
     if (existing.ownerId !== uid) reasons.push(`ownerId=${String(existing.ownerId)}`);
     if (!isTimestampLike(existing.createdAt)) reasons.push(`createdAt=${typeof existing.createdAt}`);
@@ -316,15 +318,30 @@ async function diagnoseEntryUpdateFailure(
     if (typeof merged.date !== 'string' || merged.date.length > 20) reasons.push(`date=${String(merged.date)}`);
     if (!['trade', 'reflection', 'voice', 'note'].includes(String(merged.entryType))) reasons.push(`entryType=${String(merged.entryType)}`);
     if (!['Live', 'Demo', 'Backtest'].includes(String(merged.accountType))) reasons.push(`accountType=${String(merged.accountType)}`);
-    if ('direction' in merged && !['Long', 'Short', 'N/A'].includes(String(merged.direction))) reasons.push(`direction=${String(merged.direction)}`);
-    if ('outcome' in merged && !['Win', 'Loss', 'Breakeven', 'Open', 'No Trade', 'N/A'].includes(String(merged.outcome))) reasons.push(`outcome=${String(merged.outcome)}`);
-    if ('executionQuality' in merged && !['A', 'B', 'C', 'D', 'Unrated'].includes(String(merged.executionQuality))) reasons.push(`executionQuality=${String(merged.executionQuality)}`);
-    if ('ruleAdherence' in merged && !['Followed', 'Minor Deviation', 'Rule Break', 'Unrated'].includes(String(merged.ruleAdherence))) reasons.push(`ruleAdherence=${String(merged.ruleAdherence)}`);
-    if ('coverColor' in merged && merged.coverColor != null && (typeof merged.coverColor !== 'string' || merged.coverColor.length > 32)) {
-      reasons.push(`coverColor.len=${typeof merged.coverColor === 'string' ? merged.coverColor.length : typeof merged.coverColor}`);
+    if ('direction' in merged && merged.direction != null && !['Long', 'Short', 'N/A'].includes(String(merged.direction))) reasons.push(`direction=${String(merged.direction)}`);
+    if ('outcome' in merged && merged.outcome != null && !['Win', 'Loss', 'Breakeven', 'Open', 'No Trade', 'N/A'].includes(String(merged.outcome))) reasons.push(`outcome=${String(merged.outcome)}`);
+    if ('executionQuality' in merged && merged.executionQuality != null && !['A', 'B', 'C', 'D', 'Unrated'].includes(String(merged.executionQuality))) reasons.push(`executionQuality=${String(merged.executionQuality)}`);
+    if ('ruleAdherence' in merged && merged.ruleAdherence != null && !['Followed', 'Minor Deviation', 'Rule Break', 'Unrated'].includes(String(merged.ruleAdherence))) reasons.push(`ruleAdherence=${String(merged.ruleAdherence)}`);
+    const optStrChecks: Array<[string, number]> = [
+      ['parentPageId', 128], ['time', 16], ['instrument', 32],
+      ['backtestFromDate', 20], ['backtestToDate', 20], ['backtestTimeframe', 32],
+      ['strategyName', 100], ['sessionId', 128], ['coverColor', 32], ['reflection', 20000],
+    ];
+    for (const [k, maxLen] of optStrChecks) {
+      if (k in merged && merged[k] != null && (typeof merged[k] !== 'string' || (merged[k] as string).length > maxLen)) {
+        reasons.push(`${k}-invalid(${typeof merged[k]}:${typeof merged[k] === 'string' ? (merged[k] as string).length : ''})`);
+      }
     }
-    if ('reflection' in merged && merged.reflection != null && (typeof merged.reflection !== 'string' || merged.reflection.length > 20000)) {
-      reasons.push(`reflection.len=${typeof merged.reflection === 'string' ? merged.reflection.length : typeof merged.reflection}`);
+    const optNumChecks = ['realisedPnL', 'feesSwaps', 'unrealisedPnL', 'riskPercent', 'plannedRR', 'achievedR', 'confidence'] as const;
+    for (const k of optNumChecks) {
+      if (k in merged && merged[k] != null && (typeof merged[k] !== 'number' || !Number.isFinite(merged[k]))) {
+        reasons.push(`${k}-invalid(${typeof merged[k]})`);
+      }
+    }
+    for (const k of ['isFavorite', 'isArchived'] as const) {
+      if (k in merged && merged[k] != null && typeof merged[k] !== 'boolean') {
+        reasons.push(`${k}-invalid(${typeof merged[k]})`);
+      }
     }
     for (const mk of ['beforeTrade', 'duringTrade', 'afterTrade'] as const) {
       if (mk in merged && merged[mk] != null && (!isPlainObject(merged[mk]) || Object.keys(merged[mk] as object).length > 20)) {
@@ -350,7 +367,7 @@ async function diagnoseEntryUpdateFailure(
   } catch (diagErr) {
     reasons.push(`diag-err=${diagErr instanceof Error ? diagErr.message.slice(0, 80) : 'unknown'}`);
   }
-  return { missing, reasons };
+  return { missing, existing: existingData, reasons };
 }
 
 function formatSaveError(err: unknown, fallback: string, target?: string): string {
@@ -1238,6 +1255,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       if (isPermissionDeniedError(err)) {
         const diag = await diagnoseEntryUpdateFailure(uid, op.id, { ...cleanPatch, updatedAt: serverTimestamp() });
+        const flushAudits = async () => {
+          if (Array.isArray(op.audits) && op.audits.length > 0) {
+            for (const audit of op.audits) {
+              try {
+                await logAudit('entry', op.id, 'field_update', audit.fieldChanged, audit.previousValue, audit.newValue, audit.reason);
+              } catch (auditErr) {
+                console.warn('Audit log write skipped:', auditErr);
+              }
+            }
+          }
+        };
         if (diag.missing) {
           const fallbackLocal = entriesRef.current.find((e) => e.id === op.id);
           const createBase = buildEntryCreatePayload(uid, {
@@ -1251,9 +1279,35 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               createdAt: serverTimestamp(),
               updatedAt: serverTimestamp(),
             });
+            await flushAudits();
             return { ok: true };
           } catch (recreateErr) {
             console.error('Recreate missing entry failed:', recreateErr);
+          }
+        } else if (
+          diag.existing &&
+          diag.existing.ownerId === uid &&
+          isTimestampLike(diag.existing.createdAt)
+        ) {
+          // Self-heal legacy/corrupted optional fields in the existing cloud doc while preserving immutable ownerId & createdAt
+          const fallbackLocal = entriesRef.current.find((e) => e.id === op.id);
+          const repairBase = buildEntryCreatePayload(uid, {
+            ...(diag.existing as Partial<JournalEntry>),
+            ...(fallbackLocal || {}),
+            ...(op.snapshot || {}),
+            ...(cleanPatch as Partial<JournalEntry>),
+          });
+          try {
+            await setDoc(doc(db, 'users', uid, 'entries', op.id), {
+              ...repairBase,
+              ownerId: diag.existing.ownerId,
+              createdAt: diag.existing.createdAt,
+              updatedAt: serverTimestamp(),
+            });
+            await flushAudits();
+            return { ok: true };
+          } catch (repairErr) {
+            console.warn('Entry cloud repair failed:', op.id, diag.reasons.join('; '), repairErr);
           }
         }
         const detail = diag.reasons.length > 0 ? diag.reasons.join('; ') : 'unknown';
