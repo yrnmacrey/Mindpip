@@ -363,9 +363,8 @@ function formatSaveError(err: unknown, fallback: string, target?: string): strin
     return 'You appear to be offline. Reconnect to the internet and retry saving.';
   }
   if (isPermissionDeniedError(err)) {
-    const verified = auth.currentUser ? String(Boolean(auth.currentUser.emailVerified)) : 'signed-out';
-    const ctx = target ? ` (${target}, verified=${verified})` : '';
-    return `Cloud permission denied${ctx}. Please verify your email, refresh the page, or sign in again.`;
+    console.warn('Cloud permission denied:', target || 'unknown', err);
+    return 'Could not sync to the cloud right now. Please try refreshing or signing in again.';
   }
   if (lower.includes('unsupported field value') || lower.includes('invalid data')) {
     return `${fallback} (Invalid field data was blocked before saving.)`;
@@ -1234,7 +1233,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return {
           ok: false,
           quotaHit: true,
-          errorMsg: 'Saved on this device. Daily cloud write quota reached — it will sync once quota resets at midnight Pacific.',
+          errorMsg: 'Saved on this device — daily cloud limit reached. Will sync tomorrow.',
         };
       }
       if (isPermissionDeniedError(err)) {
@@ -1258,9 +1257,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           }
         }
         const detail = diag.reasons.length > 0 ? diag.reasons.join('; ') : 'unknown';
+        console.warn('Journal cloud sync deferred:', op.id, detail);
         return {
           ok: false,
-          errorMsg: `Saved on this device — waiting to sync (cloud permission denied on entries/${op.id}: ${detail}).`,
+          errorMsg: 'Saved on this device — waiting to sync to the cloud.',
         };
       }
       if (lower.includes('not-found') || lower.includes('no document to update')) {
@@ -1283,7 +1283,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       return {
         ok: false,
-        errorMsg: `Saved on this device — will sync to the cloud automatically when reconnected.`,
+        errorMsg: 'Saved on this device — will sync to the cloud automatically.',
       };
     }
   }, [buildEntryCreatePayload, buildEntryUpdatePayload, logAudit]);
@@ -1295,7 +1295,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       setIsOnline(false);
       if (pendingOpsRef.current.length > 0) {
-        markPending('Saved on this device — offline. Will sync automatically when back online.');
+        markPending('Saved on this device — will sync when back online.');
       }
       return 0;
     }

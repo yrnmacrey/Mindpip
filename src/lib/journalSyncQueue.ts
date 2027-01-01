@@ -83,14 +83,26 @@ export function loadPendingJournalOps(uid: string): PendingJournalOp[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (item): item is PendingJournalOp =>
-        Boolean(item) &&
-        typeof item === 'object' &&
-        typeof item.id === 'string' &&
-        (item.kind === 'create' || item.kind === 'update') &&
-        isPlainObject(item.patch)
-    );
+    return parsed
+      .filter(
+        (item): item is PendingJournalOp =>
+          Boolean(item) &&
+          typeof item === 'object' &&
+          typeof item.id === 'string' &&
+          (item.kind === 'create' || item.kind === 'update') &&
+          isPlainObject(item.patch)
+      )
+      .map((item) => {
+        if (
+          typeof item.lastError === 'string' &&
+          (item.lastError.includes('get-ok-but-update-denied') ||
+            item.lastError.includes('keys=') ||
+            item.lastError.includes('permission denied on entries/'))
+        ) {
+          return { ...item, lastError: 'Saved on this device — waiting to sync to the cloud.' };
+        }
+        return item;
+      });
   } catch {
     return [];
   }
