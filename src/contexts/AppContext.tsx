@@ -199,6 +199,26 @@ function sanitizeForFirestore<T>(value: T): T {
   return value;
 }
 
+function sanitizeNum(val: unknown): number | null {
+  if (val === null || val === undefined || val === '') return null;
+  const n = typeof val === 'number' ? val : Number(val);
+  return Number.isFinite(n) ? n : null;
+}
+
+function sanitizeMap(val: unknown, maxKeys: number): Record<string, unknown> {
+  if (!isPlainObject(val)) return {};
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(val).slice(0, maxKeys)) {
+    if (v === undefined) continue;
+    out[k] = sanitizeForFirestore(v);
+  }
+  return out;
+}
+
+function isValidFirestoreId(val: unknown): val is string {
+  return typeof val === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(val);
+}
+
 function isPermissionDeniedError(err: unknown): boolean {
   const code =
     typeof err === 'object' && err !== null && 'code' in err
@@ -219,6 +239,7 @@ async function retryOnPermissionDenied<T>(op: () => Promise<T>): Promise<T> {
     return await op();
   } catch (firstErr) {
     if (auth.currentUser && isPermissionDeniedError(firstErr)) {
+      await auth.currentUser.reload().catch(() => {});
       await auth.currentUser.getIdToken(true);
       return await op();
     }
@@ -226,7 +247,7 @@ async function retryOnPermissionDenied<T>(op: () => Promise<T>): Promise<T> {
   }
 }
 
-function formatSaveError(err: unknown, fallback: string): string {
+function formatSaveError(err: unknown, fallback: string, target?: string): string {
   const raw = err instanceof Error ? err.message : String(err ?? '');
   const lower = raw.toLowerCase();
   if (lower.includes('quota exceeded') || lower.includes('resource-exhausted')) {
@@ -236,7 +257,9 @@ function formatSaveError(err: unknown, fallback: string): string {
     return 'You appear to be offline. Reconnect to the internet and retry saving.';
   }
   if (isPermissionDeniedError(err)) {
-    return 'Cloud permission denied. Please verify your email, refresh the page, or sign in again.';
+    const verified = auth.currentUser ? String(Boolean(auth.currentUser.emailVerified)) : 'signed-out';
+    const ctx = target ? ` (${target}, verified=${verified})` : '';
+    return `Cloud permission denied${ctx}. Please verify your email, refresh the page, or sign in again.`;
   }
   if (lower.includes('unsupported field value') || lower.includes('invalid data')) {
     return `${fallback} (Invalid field data was blocked before saving.)`;
@@ -669,11 +692,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!uid || writeBlockedByReadOnly()) return;
     markSaving();
     const path = `users/${uid}/settings/preferences`;
-    const merged: UserPreferences = {
+    const rawMerged = {
       ...DEFAULT_PREFS,
       ...(preferences || {}),
       ...patch,
       ownerId: uid,
+    };
+    const merged: UserPreferences = {
+      ownerId: uid,
+      theme: rawMerged.theme === 'light' ? 'light' : 'dark',
+      defaultAccountType: rawMerged.defaultAccountType === 'Live' ? 'Live' : 'Demo',
+      timezone: clampStr(rawMerged.timezone || DEFAULT_PREFS.timezone, 80) || 'Africa/Nairobi',
+      currency: clampStr(rawMerged.currency || 'USD', 10) || 'USD',
+      aiReviewConsentDefault: Boolean(rawMerged.aiReviewConsentDefault),
+      aiAudioConsentDefault: Boolean(rawMerged.aiAudioConsentDefault),
+      sundayPrepTime: clampStr(rawMerged.sundayPrepTime || '09:00', 10),
+      saturdayEvalTime: clampStr(rawMerged.saturdayEvalTime || '03:00', 10),
+      maxRiskPerTradePct: sanitizeNum(rawMerged.maxRiskPerTradePct) ?? DEFAULT_PREFS.maxRiskPerTradePct,
+      maxDailyLossPct: sanitizeNum(rawMerged.maxDailyLossPct) ?? DEFAULT_PREFS.maxDailyLossPct,
+      maxConsecutiveLosses: sanitizeNum(rawMerged.maxConsecutiveLosses) ?? DEFAULT_PREFS.maxConsecutiveLosses,
+      maxTradesPerDay: sanitizeNum(rawMerged.maxTradesPerDay) ?? DEFAULT_PREFS.maxTradesPerDay,
+      starterSeeded: Boolean(rawMerged.starterSeeded),
     };
     try {
       await retryOnPermissionDenied(() =>
@@ -688,7 +727,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setPreferences(merged);
       markSaved();
     } catch (err) {
-      markError(formatSaveError(err, 'Failed to save preferences.'));
+      markError(formatSaveError(err, 'Failed to save preferences.', 'settings/preferences'));
       handleFirestoreError(err, OperationType.UPDATE, path);
     }
   }, [preferences, writeBlockedByReadOnly]);
@@ -868,41 +907,49 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const id = makeId('ent');
     const cleanData: Record<string, unknown> = {
       ownerId: uid,
-      notebookId: data.notebookId,
-      sectionId: data.sectionId,
-      entryType: data.entryType,
-      title: clampStr(data.title.trim() || 'Untitled Entry', 200),
+      notebookId: isValidFirestoreId(data.notebookId) ? data.notebookId : 'nb_default',
+      sectionId: isValidFirestoreId(data.sectionId) ? data.sectionId : 'sec_default',
+      entryType: ['trade', 'reflection', 'voice', 'note'].includes(data.entryType) ? data.entryType : 'trade',
+      title: clampStr((data.title || '').trim() || 'Untitled Entry', 200),
       date: clampStr(data.date || todayISO(), 20),
       time: clampStr(data.time || '', 16),
       instrument: clampStr(data.instrument || '', 32),
-      direction: data.direction || 'N/A',
-      accountType: data.accountType,
+      direction: ['Long', 'Short', 'N/A'].includes(String(data.direction || '')) ? data.direction : 'N/A',
+      accountType: ['Live', 'Demo', 'Backtest'].includes(data.accountType) ? data.accountType : 'Demo',
       strategyName: clampStr(data.strategyName || '', 100),
-      sessionId: clampStr(data.sessionId || '', 128),
-      tags: (data.tags || []).slice(0, 20).map((t) => clampStr(t, 40)),
-      outcome: data.outcome || (data.entryType === 'trade' ? 'Open' : 'N/A'),
-      realisedPnL: data.realisedPnL ?? null,
-      unrealisedPnL: data.unrealisedPnL ?? null,
-      riskPercent: data.riskPercent ?? null,
-      plannedRR: data.plannedRR ?? null,
-      achievedR: data.achievedR ?? null,
-      executionQuality: data.executionQuality || 'Unrated',
-      ruleAdherence: data.ruleAdherence || 'Unrated',
-      confidence: data.confidence ?? null,
-      beforeTrade: data.beforeTrade || {},
-      duringTrade: data.duringTrade || {},
-      afterTrade: data.afterTrade || {},
+      sessionId: isValidFirestoreId(data.sessionId) ? data.sessionId : '',
+      tags: Array.isArray(data.tags) ? data.tags.slice(0, 20).map((t) => clampStr(String(t ?? ''), 40)) : [],
+      outcome: ['Win', 'Loss', 'Breakeven', 'Open', 'No Trade', 'N/A'].includes(String(data.outcome || ''))
+        ? data.outcome
+        : data.entryType === 'trade'
+          ? 'Open'
+          : 'N/A',
+      realisedPnL: sanitizeNum(data.realisedPnL),
+      unrealisedPnL: sanitizeNum(data.unrealisedPnL),
+      riskPercent: sanitizeNum(data.riskPercent),
+      plannedRR: sanitizeNum(data.plannedRR),
+      achievedR: sanitizeNum(data.achievedR),
+      executionQuality: ['A', 'B', 'C', 'D', 'Unrated'].includes(String(data.executionQuality || ''))
+        ? data.executionQuality
+        : 'Unrated',
+      ruleAdherence: ['Followed', 'Minor Deviation', 'Rule Break', 'Unrated'].includes(String(data.ruleAdherence || ''))
+        ? data.ruleAdherence
+        : 'Unrated',
+      confidence: sanitizeNum(data.confidence),
+      beforeTrade: sanitizeMap(data.beforeTrade, 20),
+      duringTrade: sanitizeMap(data.duringTrade, 20),
+      afterTrade: sanitizeMap(data.afterTrade, 20),
       reflection: clampStr(data.reflection || '', 20000),
-      voiceNotesMeta: (data.voiceNotesMeta || []).slice(0, 20),
-      attachmentsMeta: (data.attachmentsMeta || []).slice(0, 20),
+      voiceNotesMeta: Array.isArray(data.voiceNotesMeta) ? data.voiceNotesMeta.slice(0, 20) : [],
+      attachmentsMeta: Array.isArray(data.attachmentsMeta) ? data.attachmentsMeta.slice(0, 20) : [],
       isFavorite: Boolean(data.isFavorite),
       isArchived: false,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
     if (data.coverColor) cleanData.coverColor = clampStr(data.coverColor, 32);
-    if (data.parentPageId) cleanData.parentPageId = clampStr(data.parentPageId, 128);
-    if (data.checklistSnapshot) cleanData.checklistSnapshot = data.checklistSnapshot;
+    if (data.parentPageId && isValidFirestoreId(data.parentPageId)) cleanData.parentPageId = data.parentPageId;
+    if (isPlainObject(data.checklistSnapshot)) cleanData.checklistSnapshot = sanitizeMap(data.checklistSnapshot, 10);
     if (data.backtestFromDate) cleanData.backtestFromDate = clampStr(data.backtestFromDate, 20);
     if (data.backtestToDate) cleanData.backtestToDate = clampStr(data.backtestToDate, 20);
     if (data.backtestTimeframe) cleanData.backtestTimeframe = clampStr(data.backtestTimeframe, 32);
@@ -916,7 +963,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       markSaved();
       return id;
     } catch (err) {
-      markError(formatSaveError(err, 'Could not create journal entry.'));
+      markError(formatSaveError(err, 'Could not create journal entry.', `create entries/${id}`));
       handleFirestoreError(err, OperationType.CREATE, `users/${uid}/entries/${id}`);
     }
   }, [writeBlockedByReadOnly]);
@@ -956,7 +1003,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         else if (k === 'coverColor') update[k] = clampStr(String(patch[k] || ''), 32);
         else if (k === 'notebookId' || k === 'sectionId') {
           const val = String(patch[k] || '').trim();
-          if (val) update[k] = val;
+          if (isValidFirestoreId(val)) update[k] = val;
         } else if (k === 'entryType') {
           const et = String(patch[k]);
           if (['trade', 'reflection', 'voice', 'note'].includes(et)) update[k] = et;
@@ -975,12 +1022,32 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         } else if (k === 'ruleAdherence') {
           const r = String(patch[k]);
           update[k] = ['Followed', 'Minor Deviation', 'Rule Break', 'Unrated'].includes(r) ? r : 'Unrated';
-        } else if (k === 'tags' && Array.isArray(patch[k])) {
-          update[k] = (patch[k] as unknown[]).slice(0, 20).map((t) => clampStr(String(t ?? ''), 40));
-        } else if (k === 'voiceNotesMeta' && Array.isArray(patch[k])) {
-          update[k] = (patch[k] as unknown[]).slice(0, 20);
-        } else if (k === 'attachmentsMeta' && Array.isArray(patch[k])) {
-          update[k] = (patch[k] as unknown[]).slice(0, 20);
+        } else if (
+          k === 'realisedPnL' ||
+          k === 'feesSwaps' ||
+          k === 'unrealisedPnL' ||
+          k === 'riskPercent' ||
+          k === 'plannedRR' ||
+          k === 'achievedR' ||
+          k === 'confidence'
+        ) {
+          update[k] = sanitizeNum(patch[k]);
+        } else if (k === 'beforeTrade' || k === 'duringTrade' || k === 'afterTrade') {
+          update[k] = sanitizeMap(patch[k], 20);
+        } else if (k === 'checklistSnapshot') {
+          if (isPlainObject(patch[k])) {
+            update[k] = sanitizeMap(patch[k], 10);
+          }
+        } else if (k === 'isFavorite' || k === 'isArchived') {
+          update[k] = Boolean(patch[k]);
+        } else if (k === 'tags') {
+          update[k] = Array.isArray(patch[k])
+            ? (patch[k] as unknown[]).slice(0, 20).map((t) => clampStr(String(t ?? ''), 40))
+            : [];
+        } else if (k === 'voiceNotesMeta') {
+          update[k] = Array.isArray(patch[k]) ? (patch[k] as unknown[]).slice(0, 20) : [];
+        } else if (k === 'attachmentsMeta') {
+          update[k] = Array.isArray(patch[k]) ? (patch[k] as unknown[]).slice(0, 20) : [];
         } else {
           update[k] = patch[k];
         }
@@ -1001,7 +1068,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       markSaved();
     } catch (err) {
-      markError(formatSaveError(err, 'Failed to save journal changes.'));
+      markError(formatSaveError(err, 'Failed to save journal changes.', `update entries/${id}`));
       handleFirestoreError(err, OperationType.UPDATE, `users/${uid}/entries/${id}`);
     }
   }, [writeBlockedByReadOnly, logAudit]);
@@ -1304,19 +1371,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const isUpdate = Boolean(w.id);
     const id = w.id || makeId('wp');
     const optionalExtras: Record<string, unknown> = {};
-    if (w.coverColor !== undefined) optionalExtras.coverColor = clampStr(w.coverColor, 80);
+    if (w.coverColor !== undefined && w.coverColor !== null) optionalExtras.coverColor = clampStr(w.coverColor, 80);
     if (w.isFavorite !== undefined) optionalExtras.isFavorite = Boolean(w.isFavorite);
-    if (w.checklistSnapshot !== undefined) optionalExtras.checklistSnapshot = w.checklistSnapshot;
-    if (w.voiceNotesMeta !== undefined) optionalExtras.voiceNotesMeta = (w.voiceNotesMeta || []).slice(0, 20);
-    if (w.attachmentsMeta !== undefined) optionalExtras.attachmentsMeta = (w.attachmentsMeta || []).slice(0, 30);
+    if (isPlainObject(w.checklistSnapshot)) optionalExtras.checklistSnapshot = sanitizeMap(w.checklistSnapshot, 10);
+    if (Array.isArray(w.voiceNotesMeta)) optionalExtras.voiceNotesMeta = w.voiceNotesMeta.slice(0, 20);
+    if (Array.isArray(w.attachmentsMeta)) optionalExtras.attachmentsMeta = w.attachmentsMeta.slice(0, 30);
 
     try {
       if (isUpdate) {
         const upd = sanitizeForFirestore({
           weekLabel: clampStr(w.weekLabel, 80),
-          originalSundayPlan: w.originalSundayPlan,
-          midWeekUpdates: (w.midWeekUpdates || []).slice(0, 40),
-          saturdayEvaluation: w.saturdayEvaluation || {},
+          originalSundayPlan: sanitizeMap(w.originalSundayPlan, 20),
+          midWeekUpdates: Array.isArray(w.midWeekUpdates) ? w.midWeekUpdates.slice(0, 40) : [],
+          saturdayEvaluation: sanitizeMap(w.saturdayEvaluation, 20),
           isSundayLocked: Boolean(w.isSundayLocked),
           ...optionalExtras,
           updatedAt: serverTimestamp(),
@@ -1330,9 +1397,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           ownerId: uid,
           weekStart: clampStr(w.weekStart, 20),
           weekLabel: clampStr(w.weekLabel, 80),
-          originalSundayPlan: w.originalSundayPlan,
-          midWeekUpdates: (w.midWeekUpdates || []).slice(0, 40),
-          saturdayEvaluation: w.saturdayEvaluation || {},
+          originalSundayPlan: sanitizeMap(w.originalSundayPlan, 20),
+          midWeekUpdates: Array.isArray(w.midWeekUpdates) ? w.midWeekUpdates.slice(0, 40) : [],
+          saturdayEvaluation: sanitizeMap(w.saturdayEvaluation, 20),
           isSundayLocked: Boolean(w.isSundayLocked),
           ...optionalExtras,
           createdAt: serverTimestamp(),
@@ -1346,7 +1413,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       markSaved();
       return id;
     } catch (err) {
-      markError(formatSaveError(err, 'Could not save weekly plan.'));
+      markError(formatSaveError(err, 'Could not save weekly plan.', `${isUpdate ? 'update' : 'create'} weeklyPlans/${id}`));
       handleFirestoreError(err, isUpdate ? OperationType.UPDATE : OperationType.CREATE, `users/${uid}/weeklyPlans/${id}`);
     }
   }, [writeBlockedByReadOnly]);

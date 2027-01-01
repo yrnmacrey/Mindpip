@@ -40,7 +40,7 @@ service cloud.firestore {
     }
 
     function optStr(data, field, maxLen) {
-      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+      return !(field in data) || data[field] == null || (data[field] is string && data[field].size() <= maxLen);
     }
 
     function optNum(data, field) {
@@ -48,15 +48,15 @@ service cloud.firestore {
     }
 
     function optBool(data, field) {
-      return !(field in data) || data[field] is bool;
+      return !(field in data) || data[field] == null || data[field] is bool;
     }
 
     function optMap(data, field, maxKeys) {
-      return !(field in data) || (data[field] is map && data[field].size() <= maxKeys);
+      return !(field in data) || data[field] == null || (data[field] is map && data[field].size() <= maxKeys);
     }
 
     function optList(data, field, maxLen) {
-      return !(field in data) || (data[field] is list && data[field].size() <= maxLen);
+      return !(field in data) || data[field] == null || (data[field] is list && data[field].size() <= maxLen);
     }
 
     function optTimestamp(data, field) {
