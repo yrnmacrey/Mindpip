@@ -196,7 +196,7 @@ service cloud.firestore {
         && optStr(data, 'strategyName', 100)
         && optStr(data, 'sessionId', 128)
         && optList(data, 'tags', 20)
-        && (!('tags' in data) || data.tags.size() == 0 || data.tags[0] is string)
+        && (!('tags' in data) || data.tags == null || data.tags.size() == 0 || data.tags[0] is string)
         && (!('outcome' in data) || data.outcome in ['Win', 'Loss', 'Breakeven', 'Open', 'No Trade', 'N/A'])
         && optNum(data, 'realisedPnL')
         && optNum(data, 'feesSwaps')
@@ -497,7 +497,7 @@ service cloud.firestore {
       allow get: if isValidId(userId) && isValidId(entryId) && (isOwner(userId) || isAdmin());
       allow list: if isOwner(userId) || isAdmin();
       allow create: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(entryId) && isValidJournalEntry(incoming(), userId) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
-      allow update: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(entryId) && isValidJournalEntry(incoming(), userId) && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
+      allow update: if (isOwner(userId) || isAdmin()) && isValidId(userId) && isValidId(entryId) && resource != null && isValidJournalEntry(incoming(), userId) && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'notebookId', 'sectionId', 'parentPageId', 'entryType',
           'title', 'date', 'time', 'instrument', 'direction', 'accountType',

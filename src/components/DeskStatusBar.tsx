@@ -44,7 +44,7 @@ export function getActiveMarketSession(now: Date): { label: string; active: bool
 }
 
 export function DeskStatusBar() {
-  const { entries, preferences, syncState, lastError, refreshData } = useApp();
+  const { entries, preferences, syncState, pendingSyncCount, lastError, refreshData, flushPendingSync } = useApp();
   const currency = preferences?.currency || 'USD';
   const [now, setNow] = useState(() => new Date());
 
@@ -104,7 +104,19 @@ export function DeskStatusBar() {
 
         {/* Quiet gentle save status */}
         <div className="flex items-center gap-1.5 whitespace-nowrap">
-          {syncState === 'error' ? (
+          {pendingSyncCount > 0 ? (
+            <button
+              type="button"
+              onClick={() => void flushPendingSync()}
+              title={lastError || 'Saved on this device — will sync to the cloud automatically'}
+              className="inline-flex items-center gap-1.5 text-amber-500 font-medium hover:underline cursor-pointer"
+            >
+              <CloudOff className="w-3.5 h-3.5" />
+              <span>
+                Saved locally · {pendingSyncCount} pending
+              </span>
+            </button>
+          ) : syncState === 'error' ? (
             <button
               type="button"
               onClick={() => void refreshData()}

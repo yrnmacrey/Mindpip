@@ -59,6 +59,7 @@ import {
   pickNextUnusedCoverRecipe,
 } from '../lib/covers';
 import { recordPetActivity } from '../lib/streakPet';
+import { upsertPendingJournalOp } from '../lib/journalSyncQueue';
 import { StreakPetWidget } from './StreakPetWidget';
 import { StickyNotesBoard } from './StickyNotesBoard';
 import { ScreenshotLightbox, type LightboxItem } from './ScreenshotLightbox';
@@ -288,6 +289,8 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
     auditLogs,
     preferences,
     syncState,
+    pendingSyncIds,
+    flushPendingSync,
     createNotebook,
     updateNotebook,
     deleteNotebook,
@@ -605,17 +608,26 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
     setCompletionBanner(null);
   }, [selectedEntryId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Warn before closing tab with unsaved edits
+  // Save any in-progress draft locally before closing/refreshing tab so edits survive and auto-sync
   useEffect(() => {
-    const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (dirty) {
-        e.preventDefault();
-        e.returnValue = '';
+    const onBeforeUnload = () => {
+      if (dirty && draftRef.current && user?.uid) {
+        const current = draftRef.current;
+        const { id, ownerId: _o, createdAt: _c, updatedAt: _u, ...rest } = current;
+        void _o;
+        void _c;
+        void _u;
+        upsertPendingJournalOp(user.uid, {
+          id,
+          kind: 'update',
+          snapshot: current,
+          patch: rest,
+        });
       }
     };
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
-  }, [dirty]);
+  }, [dirty, user?.uid]);
 
   // Load image attachment blobs from cloud-synced vault
   useEffect(() => {
@@ -1803,7 +1815,16 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
-                      {syncState === 'error' && draft ? (
+                      {draft && pendingSyncIds.includes(draft.id) ? (
+                        <button
+                          type="button"
+                          onClick={() => void flushPendingSync()}
+                          className="text-[11px] font-mono text-amber-500 hover:underline mr-1 cursor-pointer"
+                          title="Changes are safely saved on this device and will sync to the cloud automatically"
+                        >
+                          Saved locally · Sync
+                        </button>
+                      ) : syncState === 'error' && draft ? (
                         <button
                           type="button"
                           onClick={() => void flushSave(draftRef.current || draft).catch(() => {})}

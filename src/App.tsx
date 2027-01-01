@@ -114,6 +114,8 @@ function WorkspaceShell({ splashDone }: { splashDone: boolean }) {
     dataLoading,
     lastError,
     clearLastError,
+    pendingSyncCount,
+    flushPendingSync,
     refreshData,
     signIn,
     signInWithEmail,
@@ -685,14 +687,18 @@ function WorkspaceShell({ splashDone }: { splashDone: boolean }) {
         </div>
       )}
       {lastError && (
-        <div className="px-4 py-2 text-xs mp-red-bg border-b mp-border flex items-center justify-center gap-3 shrink-0">
+        <div
+          className={`px-4 py-2 text-xs border-b mp-border flex items-center justify-center gap-3 shrink-0 ${
+            pendingSyncCount > 0 ? 'bg-amber-500/10 text-amber-600 dark:text-amber-300' : 'mp-red-bg'
+          }`}
+        >
           <span className="truncate">{lastError}</span>
           <button
             type="button"
-            onClick={() => void refreshData()}
+            onClick={() => void (pendingSyncCount > 0 ? flushPendingSync() : refreshData())}
             className="underline font-medium shrink-0 cursor-pointer hover:opacity-80"
           >
-            Retry sync
+            {pendingSyncCount > 0 ? 'Sync now' : 'Retry sync'}
           </button>
           <button
             type="button"
