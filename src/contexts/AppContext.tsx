@@ -403,6 +403,7 @@ function readInitialTheme(): ThemeMode {
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
+  const [authRevision, setAuthRevision] = useState(0);
   const [authReady, setAuthReady] = useState(false);
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -443,6 +444,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const flushingQueueRef = useRef(false);
   const quotaPausedRef = useRef(false);
   const backoffAttemptRef = useRef(0);
+  const signingInRef = useRef(false);
+  const loadedForUidRef = useRef<string | null>(null);
   const flushPendingSyncRef = useRef<() => Promise<number>>(async () => 0);
 
   useEffect(() => { entriesRef.current = entries; }, [entries]);
@@ -536,17 +539,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const profilePath = `users/${u.uid}/private/profile`;
     const ref = doc(db, 'users', u.uid, 'private', 'profile');
     try {
-      const snap = await getDoc(ref);
-      if (!snap.exists()) {
-        await setDoc(ref, {
-          uid: u.uid,
-          email: clampStr(u.email || '', 200),
-          displayName: clampStr(u.displayName || 'Trader', 120),
-          photoURL: clampStr(u.photoURL || '', 500),
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      }
+      await retryOnPermissionDenied(async () => {
+        const snap = await getDoc(ref);
+        if (!snap.exists()) {
+          await setDoc(ref, {
+            uid: u.uid,
+            email: clampStr(u.email || '', 200),
+            displayName: clampStr(u.displayName || 'Trader', 120),
+            photoURL: clampStr(u.photoURL || '', 500),
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      });
     } catch (e) {
       handleFirestoreError(e, OperationType.WRITE, profilePath);
     }
@@ -554,22 +559,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const prefPath = `users/${u.uid}/settings/preferences`;
     const prefRef = doc(db, 'users', u.uid, 'settings', 'preferences');
     try {
-      const prefSnap = await getDoc(prefRef);
-      if (prefSnap.exists()) {
-        const data = prefSnap.data() as UserPreferences;
-        setPreferences(data);
-        if (data.theme === 'dark' || data.theme === 'light') {
-          setThemeState(data.theme);
+      await retryOnPermissionDenied(async () => {
+        const prefSnap = await getDoc(prefRef);
+        if (prefSnap.exists()) {
+          const data = prefSnap.data() as UserPreferences;
+          setPreferences(data);
+          if (data.theme === 'dark' || data.theme === 'light') {
+            setThemeState(data.theme);
+          }
+        } else {
+          const initial: UserPreferences = {
+            ...DEFAULT_PREFS,
+            ownerId: u.uid,
+            theme: readInitialTheme(),
+          };
+          await setDoc(prefRef, { ...initial, updatedAt: serverTimestamp() });
+          setPreferences(initial);
         }
-      } else {
-        const initial: UserPreferences = {
-          ...DEFAULT_PREFS,
-          ownerId: u.uid,
-          theme: readInitialTheme(),
-        };
-        await setDoc(prefRef, { ...initial, updatedAt: serverTimestamp() });
-        setPreferences(initial);
-      }
+      });
     } catch (e) {
       handleFirestoreError(e, OperationType.WRITE, prefPath);
     }
@@ -656,6 +663,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!authReady) return;
     if (!user || !user.emailVerified) {
+      loadedForUidRef.current = null;
       setNotebooks([]);
       setSections([]);
       setEntries([]);
@@ -674,20 +682,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setPendingOps([]);
       return;
     }
+    if (loadedForUidRef.current === user.uid) return;
+    loadedForUidRef.current = user.uid;
     const existingOps = loadPendingJournalOps(user.uid);
     pendingOpsRef.current = existingOps;
     setPendingOps(existingOps);
     if (existingOps.length > 0) setSyncState('pending');
     ensureUserProfile(user)
       .then(() => refreshData())
-      .catch((err) => markError(err instanceof Error ? err.message : String(err)));
-  }, [authReady, user, ensureUserProfile, refreshData]);
+      .catch((err) => {
+        loadedForUidRef.current = null;
+        markError(err instanceof Error ? err.message : String(err));
+      });
+  }, [authReady, user, authRevision, ensureUserProfile, refreshData]);
 
-  const mapAuthError = (err: unknown): string => {
+  const mapAuthError = (err: unknown, provider: 'google' | 'email' = 'email'): string => {
     const code = typeof err === 'object' && err !== null && 'code' in err ? String((err as { code: unknown }).code) : '';
     switch (code) {
       case 'auth/operation-not-allowed':
-        return 'Email/password sign-in is not yet enabled in Firebase Console (Authentication → Sign-in method → Email/Password).';
+        return provider === 'google'
+          ? 'Google sign-in is not yet enabled in Firebase Console (Authentication → Sign-in method → Google).'
+          : 'Email/password sign-in is not yet enabled in Firebase Console (Authentication → Sign-in method → Email/Password).';
       case 'auth/invalid-credential':
       case 'auth/wrong-password':
       case 'auth/user-not-found':
@@ -700,14 +715,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return 'Please enter a valid email address.';
       case 'auth/too-many-requests':
         return 'Too many attempts. Please wait a moment and try again.';
+      case 'auth/cancelled-popup-request':
+        return '';
       case 'auth/popup-closed-by-user':
-        return 'Google sign-in window was closed before finishing.';
+        return 'Google sign-in window was closed before finishing. Click Continue with Google to try again.';
       case 'auth/popup-blocked':
         return 'Browser blocked the Google sign-in popup. Allow popups for this site and try again.';
       case 'auth/unauthorized-domain': {
         const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
         return `Domain "${host}" is not authorized for Google sign-in yet. Add it in Firebase Console → Authentication → Settings → Authorized domains.`;
       }
+      case 'auth/account-exists-with-different-credential':
+        return 'This email is already registered with a password. Sign in with email/password, or check your inbox for the verification email.';
+      case 'auth/user-disabled':
+        return 'This account has been disabled. Please contact the administrator.';
+      case 'auth/web-storage-unsupported':
+        return 'Browser storage or third-party cookies are blocked, which prevents Google sign-in. Allow cookies for this site or try another browser.';
+      case 'auth/internal-error':
+        return 'Google sign-in hit a temporary browser error. Make sure popups and cookies are allowed, then try again.';
+      case 'auth/network-request-failed':
+        return 'Network error while reaching the sign-in service. Check your connection and try again.';
       default:
         return err instanceof Error ? err.message : 'Sign-in failed. Please try again.';
     }
@@ -716,13 +743,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const clearAuthError = useCallback(() => setAuthError(null), []);
 
   const signIn = useCallback(async () => {
+    if (signingInRef.current) return;
+    signingInRef.current = true;
     setAuthLoading(true);
     setAuthError(null);
     try {
-      await signInWithPopup(auth, googleProvider);
+      const cred = await signInWithPopup(auth, googleProvider);
+      // Force-refresh ID token so Firestore rules immediately see email_verified: true
+      // even when linking/upgrading an existing unverified email/password uid.
+      await cred.user.getIdToken(true).catch(() => {});
+      const strictOwner = Boolean(
+        cred.user.emailVerified &&
+        (cred.user.email || '').trim().toLowerCase() === DEVELOPER_EMAIL.toLowerCase()
+      );
+      setUser(cred.user);
+      setIsDeveloper(strictOwner);
+      setAuthRevision((r) => r + 1);
     } catch (err) {
-      setAuthError(mapAuthError(err));
+      const msg = mapAuthError(err, 'google');
+      if (msg) setAuthError(msg);
     } finally {
+      signingInRef.current = false;
       setAuthLoading(false);
     }
   }, []);
@@ -753,7 +794,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       await sendEmailVerification(target, settings);
     } catch (err) {
       const code = (err as { code?: string })?.code;
-      if (settings && (code === 'auth/unauthorized-continue-uri' || code === 'auth/invalid-continue-uri')) {
+      if (
+        settings &&
+        (code === 'auth/unauthorized-continue-uri' ||
+          code === 'auth/invalid-continue-uri' ||
+          code === 'auth/missing-continue-uri')
+      ) {
         await sendEmailVerification(target);
         return;
       }
@@ -767,7 +813,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       await sendPasswordResetEmail(auth, email, settings);
     } catch (err) {
       const code = (err as { code?: string })?.code;
-      if (settings && (code === 'auth/unauthorized-continue-uri' || code === 'auth/invalid-continue-uri')) {
+      if (
+        settings &&
+        (code === 'auth/unauthorized-continue-uri' ||
+          code === 'auth/invalid-continue-uri' ||
+          code === 'auth/missing-continue-uri')
+      ) {
         await sendPasswordResetEmail(auth, email);
         return;
       }
@@ -787,7 +838,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (displayName.trim()) {
         await updateProfile(cred.user, { displayName: clampStr(displayName.trim(), 120) }).catch(() => {});
       }
-      await sendVerificationWithFallback(cred.user).catch(() => {});
+      try {
+        await sendVerificationWithFallback(cred.user);
+      } catch (verifyErr) {
+        setAuthError(
+          `Your account was created, but the verification email could not be sent: ${mapAuthError(verifyErr)} You can resend it below or continue instantly with Google.`
+        );
+      }
     } catch (err) {
       setAuthError(mapAuthError(err));
     } finally {
@@ -825,22 +882,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const refreshAuthUser = useCallback(async (): Promise<boolean> => {
     const u = auth.currentUser;
     if (!u) return false;
-    await u.reload();
-    if (auth.currentUser) {
-      // Force fresh ID token so Firestore rules see email_verified: true
-      await auth.currentUser.getIdToken(true);
-      setUser({ ...auth.currentUser } as User);
-      const verified = auth.currentUser.emailVerified;
-      if (verified) {
-        const emailMatch = (auth.currentUser.email || '').toLowerCase() === DEVELOPER_EMAIL.toLowerCase();
-        setIsDeveloper(emailMatch);
-        await ensureUserProfile(auth.currentUser);
-        await refreshData();
+    try {
+      await u.reload();
+      if (auth.currentUser) {
+        // Force fresh ID token so Firestore rules see email_verified: true
+        await auth.currentUser.getIdToken(true);
+        const verified = auth.currentUser.emailVerified;
+        if (verified) {
+          const emailMatch = (auth.currentUser.email || '').trim().toLowerCase() === DEVELOPER_EMAIL.toLowerCase();
+          setIsDeveloper(emailMatch);
+        }
+        setUser(auth.currentUser);
+        setAuthRevision((r) => r + 1);
+        return verified;
       }
-      return verified;
+    } catch {
+      return false;
     }
     return false;
-  }, [ensureUserProfile, refreshData]);
+  }, []);
 
   const signOut = useCallback(async () => {
     setAuthError(null);
@@ -2415,7 +2475,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     devCreateRecord, devUpdateRecord, devDeleteRecord,
     exportFullBackup, importFullBackup,
   }), [
-    user, authReady, authLoading, authError, isDeveloper, dbConnected,
+    user, authRevision, authReady, authLoading, authError, isDeveloper, dbConnected,
     theme, toggleTheme, setTheme,
     systemStatus, changelog, systemLogs, dataLoading, syncState,
     pendingSyncCount, pendingSyncIds, isOnline,

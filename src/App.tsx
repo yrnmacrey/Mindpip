@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
   LayoutDashboard,
@@ -150,6 +150,7 @@ function WorkspaceShell({ splashDone }: { splashDone: boolean }) {
   const [showWebsiteTour, setShowWebsiteTour] = useState(false);
   const [confirmSignOutOpen, setConfirmSignOutOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  const lastVerifyCheckRef = useRef(0);
 
   const toggleSidebar = () => {
     setSidebarCollapsed((prev) => {
@@ -274,19 +275,28 @@ function WorkspaceShell({ splashDone }: { splashDone: boolean }) {
     return () => window.clearTimeout(t);
   }, [resendCooldown]);
 
-  // Automatically check verification when the user clicks the email link and returns to this tab
+  // Automatically check verification when the user clicks the email link (?verified=1) or returns to this tab
   useEffect(() => {
     if (!authReady || !user || user.emailVerified) return;
-    const check = () => {
-      if (document.visibilityState === 'visible') {
-        void refreshAuthUser();
-      }
+    const runCheck = (force = false) => {
+      if (!force && document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      if (!force && now - lastVerifyCheckRef.current < 4000) return;
+      lastVerifyCheckRef.current = now;
+      void refreshAuthUser();
     };
-    window.addEventListener('focus', check);
-    document.addEventListener('visibilitychange', check);
+    if (typeof window !== 'undefined' && window.location.search.includes('verified=1')) {
+      runCheck(true);
+      const url = new URL(window.location.href);
+      url.searchParams.delete('verified');
+      window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+    }
+    const onCheck = () => runCheck(false);
+    window.addEventListener('focus', onCheck);
+    document.addEventListener('visibilitychange', onCheck);
     return () => {
-      window.removeEventListener('focus', check);
-      document.removeEventListener('visibilitychange', check);
+      window.removeEventListener('focus', onCheck);
+      document.removeEventListener('visibilitychange', onCheck);
     };
   }, [authReady, user, refreshAuthUser]);
 
@@ -398,15 +408,51 @@ function WorkspaceShell({ splashDone }: { splashDone: boolean }) {
             </div>
 
             <div className="rounded-xl mp-surface-2 border mp-border-subtle p-3.5 text-xs mp-muted leading-relaxed space-y-1">
-              <p className="font-medium mp-text">Don&apos;t see it in your inbox?</p>
+              <p className="font-medium mp-text">Email taking too long?</p>
               <p>
-                Check Updates, Promotions, or Spam for an email from <span className="font-medium mp-text">TradeMind</span> / <span className="font-mono text-[11px]">noreply</span>. If it landed in Spam, click <span className="font-medium mp-text">Report not spam</span> so future emails arrive straight in your inbox.
+                Check Updates, Promotions, or Spam for an email from <span className="font-medium mp-text">TradeMind</span> / <span className="font-mono text-[11px]">noreply</span>. Or skip the wait completely by continuing with Google below.
               </p>
             </div>
 
             {authError && <div className="p-3.5 text-xs rounded-xl mp-red-bg border mp-red-border">{authError}</div>}
             {verifyMessage && <div className="p-3.5 text-xs rounded-xl mp-green-bg border mp-green-border">{verifyMessage}</div>}
             <div className="space-y-2.5">
+              <button
+                type="button"
+                disabled={authLoading}
+                onClick={() => {
+                  setVerifyMessage(null);
+                  void signIn();
+                }}
+                className="w-full py-2.5 px-4 text-sm font-semibold rounded-xl border mp-border mp-surface-2 hover:opacity-90 disabled:opacity-60 cursor-pointer flex items-center justify-center gap-2.5 transition-opacity mp-shadow-sm"
+              >
+                <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    fill="#4285F4"
+                    d="M23.745 12.27c0-.79-.07-1.54-.19-2.27h-11.3v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
+                  />
+                  <path
+                    fill="#34A853"
+                    d="M12.255 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96h-3.98v3.09C3.515 21.3 7.565 24 12.255 24z"
+                  />
+                  <path
+                    fill="#FBBC05"
+                    d="M5.525 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62h-3.98a11.86 11.86 0 000 10.76l3.98-3.09z"
+                  />
+                  <path
+                    fill="#EA4335"
+                    d="M12.255 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C18.205 1.19 15.495 0 12.255 0c-4.69 0-8.74 2.7-10.71 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
+                  />
+                </svg>
+                <span>{authLoading ? 'Opening Google…' : 'Continue with Google (instant)'}</span>
+              </button>
+
+              <div className="flex items-center gap-3 text-[11px] mp-faint py-0.5">
+                <span className="flex-1 h-px" style={{ backgroundColor: 'var(--mp-border-subtle)' }} />
+                <span>or verify your email</span>
+                <span className="flex-1 h-px" style={{ backgroundColor: 'var(--mp-border-subtle)' }} />
+              </div>
+
               <button
                 type="button"
                 disabled={checkingVerify}

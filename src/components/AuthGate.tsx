@@ -365,6 +365,45 @@ export function AuthGate({
                   </div>
                 )}
 
+                {mode !== 'reset' && (
+                  <div className="space-y-3">
+                    <button
+                      type="button"
+                      onClick={onSignInGoogle}
+                      disabled={loading}
+                      className="w-full py-2.5 px-4 rounded-xl text-sm font-semibold border mp-border mp-surface-2 hover:opacity-90 disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2.5 transition-opacity mp-shadow-sm"
+                    >
+                      <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                        <path
+                          fill="#4285F4"
+                          d="M23.745 12.27c0-.79-.07-1.54-.19-2.27h-11.3v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
+                        />
+                        <path
+                          fill="#34A853"
+                          d="M12.255 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96h-3.98v3.09C3.515 21.3 7.565 24 12.255 24z"
+                        />
+                        <path
+                          fill="#FBBC05"
+                          d="M5.525 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62h-3.98a11.86 11.86 0 000 10.76l3.98-3.09z"
+                        />
+                        <path
+                          fill="#EA4335"
+                          d="M12.255 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C18.205 1.19 15.495 0 12.255 0c-4.69 0-8.74 2.7-10.71 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
+                        />
+                      </svg>
+                      <span>{loading ? 'Opening Google…' : 'Continue with Google'}</span>
+                    </button>
+                    <p className="text-[11px] mp-faint text-center">
+                      Instant access — no verification email wait
+                    </p>
+                    <div className="flex items-center gap-3 text-[11px] mp-faint pt-0.5">
+                      <span className="flex-1 h-px" style={{ backgroundColor: 'var(--mp-border-subtle)' }} />
+                      <span>or use email</span>
+                      <span className="flex-1 h-px" style={{ backgroundColor: 'var(--mp-border-subtle)' }} />
+                    </div>
+                  </div>
+                )}
+
                 <form key={mode} onSubmit={handleSubmit} className="mp-panel-enter space-y-3.5 text-xs">
                   {mode === 'signup' && (
                     <label className="block space-y-1.5">
@@ -448,7 +487,7 @@ export function AuthGate({
                   </button>
                 </form>
 
-                {mode === 'reset' ? (
+                {mode === 'reset' && (
                   <button
                     type="button"
                     onClick={() => switchMode('signin')}
@@ -456,29 +495,6 @@ export function AuthGate({
                   >
                     Back to sign in
                   </button>
-                ) : (
-                  <>
-                    <div className="flex items-center gap-3 text-[11px] mp-faint">
-                      <span className="flex-1 h-px" style={{ backgroundColor: 'var(--mp-border-subtle)' }} />
-                      <span>or</span>
-                      <span className="flex-1 h-px" style={{ backgroundColor: 'var(--mp-border-subtle)' }} />
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={onSignInGoogle}
-                      disabled={loading}
-                      className="w-full py-2.5 px-4 rounded-xl text-sm font-medium border mp-border mp-surface-2 hover:opacity-85 disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2.5 transition-opacity"
-                    >
-                      <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
-                        <path
-                          fill="currentColor"
-                          d="M21.35 11.1H12v2.9h5.35c-.23 1.5-1.74 4.4-5.35 4.4-3.22 0-5.85-2.66-5.85-5.95s2.63-5.95 5.85-5.95c1.83 0 3.06.78 3.76 1.45l2.56-2.47C16.69 3.97 14.55 3 12 3 7.03 3 3 7.03 3 12s4.03 9 9 9c5.2 0 8.65-3.65 8.65-8.8 0-.59-.06-1.04-.15-1.1z"
-                        />
-                      </svg>
-                      <span>Continue with Google</span>
-                    </button>
-                  </>
                 )}
 
                 <div className="pt-3.5 border-t mp-border-subtle space-y-2.5">
