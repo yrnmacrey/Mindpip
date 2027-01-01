@@ -199,6 +199,33 @@ function sanitizeForFirestore<T>(value: T): T {
   return value;
 }
 
+function isPermissionDeniedError(err: unknown): boolean {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code).toLowerCase()
+      : '';
+  const msg = err instanceof Error ? err.message.toLowerCase() : String(err ?? '').toLowerCase();
+  return (
+    code === 'permission-denied' ||
+    msg.includes('permission-denied') ||
+    msg.includes('missing or insufficient permissions') ||
+    msg.includes('permission') ||
+    msg.includes('insufficient')
+  );
+}
+
+async function retryOnPermissionDenied<T>(op: () => Promise<T>): Promise<T> {
+  try {
+    return await op();
+  } catch (firstErr) {
+    if (auth.currentUser && isPermissionDeniedError(firstErr)) {
+      await auth.currentUser.getIdToken(true);
+      return await op();
+    }
+    throw firstErr;
+  }
+}
+
 function formatSaveError(err: unknown, fallback: string): string {
   const raw = err instanceof Error ? err.message : String(err ?? '');
   const lower = raw.toLowerCase();
@@ -208,7 +235,7 @@ function formatSaveError(err: unknown, fallback: string): string {
   if (lower.includes('client is offline') || lower.includes('network') || lower.includes('unavailable')) {
     return 'You appear to be offline. Reconnect to the internet and retry saving.';
   }
-  if (lower.includes('permission-denied') || lower.includes('missing or insufficient permissions')) {
+  if (isPermissionDeniedError(err)) {
     return 'Cloud permission denied. Please verify your email, refresh the page, or sign in again.';
   }
   if (lower.includes('unsupported field value') || lower.includes('invalid data')) {
@@ -649,12 +676,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       ownerId: uid,
     };
     try {
-      await setDoc(
-        doc(db, 'users', uid, 'settings', 'preferences'),
-        sanitizeForFirestore({
-          ...merged,
-          updatedAt: serverTimestamp(),
-        })
+      await retryOnPermissionDenied(() =>
+        setDoc(
+          doc(db, 'users', uid, 'settings', 'preferences'),
+          sanitizeForFirestore({
+            ...merged,
+            updatedAt: serverTimestamp(),
+          })
+        )
       );
       setPreferences(merged);
       markSaved();
@@ -879,19 +908,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (data.backtestTimeframe) cleanData.backtestTimeframe = clampStr(data.backtestTimeframe, 32);
     const sanitizedCreate = sanitizeForFirestore(cleanData);
 
-    const writeCreate = () => setDoc(doc(db, 'users', uid, 'entries', id), sanitizedCreate);
     try {
-      try {
-        await writeCreate();
-      } catch (firstErr) {
-        const msg = firstErr instanceof Error ? firstErr.message.toLowerCase() : '';
-        if (auth.currentUser && (msg.includes('permission') || msg.includes('insufficient'))) {
-          await auth.currentUser.getIdToken(true);
-          await writeCreate();
-        } else {
-          throw firstErr;
-        }
-      }
+      await retryOnPermissionDenied(() =>
+        setDoc(doc(db, 'users', uid, 'entries', id), sanitizedCreate)
+      );
       setEntries((prev) => [{ id, ...(sanitizedCreate as unknown as Omit<JournalEntry, 'id'>), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }, ...prev]);
       markSaved();
       return id;
@@ -934,7 +954,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         else if (k === 'sessionId') update[k] = clampStr(String(patch[k] || ''), 128);
         else if (k === 'parentPageId') update[k] = clampStr(String(patch[k] || ''), 128);
         else if (k === 'coverColor') update[k] = clampStr(String(patch[k] || ''), 32);
-        else if (k === 'direction') {
+        else if (k === 'notebookId' || k === 'sectionId') {
+          const val = String(patch[k] || '').trim();
+          if (val) update[k] = val;
+        } else if (k === 'entryType') {
+          const et = String(patch[k]);
+          if (['trade', 'reflection', 'voice', 'note'].includes(et)) update[k] = et;
+        } else if (k === 'accountType') {
+          const at = String(patch[k]);
+          if (['Live', 'Demo', 'Backtest'].includes(at)) update[k] = at;
+        } else if (k === 'direction') {
           const d = String(patch[k]);
           update[k] = ['Long', 'Short', 'N/A'].includes(d) ? d : 'N/A';
         } else if (k === 'outcome') {
@@ -958,22 +987,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
     }
     const sanitizedUpdate = sanitizeForFirestore(update);
-    const writeUpdate = () => updateDoc(doc(db, 'users', uid, 'entries', id), sanitizedUpdate);
     try {
-      try {
-        await writeUpdate();
-      } catch (firstErr) {
-        const msg = firstErr instanceof Error ? firstErr.message.toLowerCase() : '';
-        if (auth.currentUser && (msg.includes('permission') || msg.includes('insufficient'))) {
-          await auth.currentUser.getIdToken(true);
-          await writeUpdate();
-        } else {
-          throw firstErr;
-        }
-      }
+      await retryOnPermissionDenied(() =>
+        updateDoc(doc(db, 'users', uid, 'entries', id), sanitizedUpdate)
+      );
       setEntries((prev) => prev.map((e) => (e.id === id ? { ...e, ...sanitizeForFirestore(patch), updatedAt: new Date().toISOString() } : e)));
       if (audit) {
-        await logAudit('entry', id, 'field_update', audit.fieldChanged, audit.previousValue, audit.newValue, audit.reason);
+        try {
+          await logAudit('entry', id, 'field_update', audit.fieldChanged, audit.previousValue, audit.newValue, audit.reason);
+        } catch (auditErr) {
+          console.warn('Audit log write skipped:', auditErr);
+        }
       }
       markSaved();
     } catch (err) {
@@ -1297,18 +1321,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           ...optionalExtras,
           updatedAt: serverTimestamp(),
         });
-        const writeUpd = () => updateDoc(doc(db, 'users', uid, 'weeklyPlans', id), upd);
-        try {
-          await writeUpd();
-        } catch (firstErr) {
-          const msg = firstErr instanceof Error ? firstErr.message.toLowerCase() : '';
-          if (auth.currentUser && (msg.includes('permission') || msg.includes('insufficient'))) {
-            await auth.currentUser.getIdToken(true);
-            await writeUpd();
-          } else {
-            throw firstErr;
-          }
-        }
+        await retryOnPermissionDenied(() =>
+          updateDoc(doc(db, 'users', uid, 'weeklyPlans', id), upd)
+        );
         setWeeklyPlans((prev) => prev.map((x) => (x.id === id ? { ...x, ...upd } : x)));
       } else {
         const payload = sanitizeForFirestore({
@@ -1323,18 +1338,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
-        const writeNew = () => setDoc(doc(db, 'users', uid, 'weeklyPlans', id), payload);
-        try {
-          await writeNew();
-        } catch (firstErr) {
-          const msg = firstErr instanceof Error ? firstErr.message.toLowerCase() : '';
-          if (auth.currentUser && (msg.includes('permission') || msg.includes('insufficient'))) {
-            await auth.currentUser.getIdToken(true);
-            await writeNew();
-          } else {
-            throw firstErr;
-          }
-        }
+        await retryOnPermissionDenied(() =>
+          setDoc(doc(db, 'users', uid, 'weeklyPlans', id), payload)
+        );
         setWeeklyPlans((prev) => [{ id, ...payload }, ...prev]);
       }
       markSaved();

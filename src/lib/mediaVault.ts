@@ -165,6 +165,7 @@ async function uploadMediaToCloud(rawKey: string, blob: Blob): Promise<void> {
     // Write parent metadata first so chunk rules can verify parent existence.
     // Preserve createdAt if the key already exists to satisfy immutable field rules.
     const existingMeta = await getDoc(metaRef);
+    const metaExists = existingMeta.exists();
     const metaPayload: Record<string, unknown> = {
       ownerId: uid,
       mimeType: (blob.type || 'application/octet-stream').slice(0, 80),
@@ -172,7 +173,7 @@ async function uploadMediaToCloud(rawKey: string, blob: Blob): Promise<void> {
       chunkCount: totalChunks,
       updatedAt: serverTimestamp(),
     };
-    if (!existingMeta.exists()) {
+    if (!metaExists) {
       metaPayload.createdAt = serverTimestamp();
       await setDoc(metaRef, metaPayload);
     } else {
@@ -193,6 +194,13 @@ async function uploadMediaToCloud(rawKey: string, blob: Blob): Promise<void> {
       for (let i = start; i < end; i++) {
         const slice = base64.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
         const chunkRef = doc(db, 'users', uid, 'media', mediaKey, 'chunks', `c_${i}`);
+        if (metaExists) {
+          const existingChunk = await getDoc(chunkRef);
+          if (existingChunk.exists()) {
+            batch.update(chunkRef, { index: i, data: slice });
+            continue;
+          }
+        }
         batch.set(chunkRef, {
           ownerId: uid,
           index: i,
