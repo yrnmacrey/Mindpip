@@ -32,14 +32,21 @@ export interface SparkleParticle {
 export interface ArticulatedPetRig {
   species: PetSpecies;
   spec: SpeciesDesignSpec;
+  stage: number;
   root: THREE.Group;
   bodyGroup: THREE.Group;
   chestGroup: THREE.Group;
   headGroup: THREE.Group;
   leftArm: THREE.Group;
   rightArm: THREE.Group;
+  leftHand: THREE.Group;
+  rightHand: THREE.Group;
   leftFoot: THREE.Group;
   rightFoot: THREE.Group;
+  baseFootLX: number;
+  baseFootRX: number;
+  baseFootZ: number;
+  baseHeadY: number;
   leftEar: THREE.Group | null;
   leftEarTip: THREE.Group | null;
   rightEar: THREE.Group | null;
@@ -53,6 +60,8 @@ export interface ArticulatedPetRig {
   mouthGroup: THREE.Group;
   mouthArc: THREE.Mesh | null;
   noseGroup: THREE.Group | null;
+  cheekLeftMesh: THREE.Mesh;
+  cheekRightMesh: THREE.Mesh;
   cheekLeftMat: THREE.MeshBasicMaterial;
   cheekRightMat: THREE.MeshBasicMaterial;
   scarfTailA: THREE.Group | null;
@@ -67,6 +76,12 @@ export interface ArticulatedPetRig {
   cushionGroup: THREE.Group | null;
   auraRing: THREE.Group | null;
   stageScale: number;
+  progressTokens: THREE.Group[];
+  floatingPetal: THREE.Mesh;
+  parcelGroup: THREE.Group;
+  parcelLid: THREE.Group;
+  parcelGlow: THREE.Mesh;
+  paintMark: THREE.Mesh;
   sparkles: SparkleParticle[];
   textures: THREE.Texture[];
 }
@@ -394,15 +409,23 @@ export function buildArticulatedPetRig(
   rightFoot.position.x *= footSpread;
   leftFoot.scale.setScalar(limbScaleFactor);
   rightFoot.scale.setScalar(limbScaleFactor);
+  const baseFootLX = leftFoot.position.x;
+  const baseFootRX = rightFoot.position.x;
+  const baseFootZ = leftFoot.position.z;
   bodyGroup.add(leftFoot, rightFoot);
 
-  // Articulated arms / flippers / wings
+  // Articulated arms / flippers / wings with distal hand/paw pivots (for 2-frame drag flick & dexterity!)
   const leftArm = new THREE.Group();
   leftArm.position.set(-0.48 * spec.bodyShape.width, 0.62 * spec.bodyShape.height, 0.08);
   const rightArm = new THREE.Group();
   rightArm.position.set(0.48 * spec.bodyShape.width, 0.62 * spec.bodyShape.height, 0.08);
   leftArm.scale.setScalar(limbScaleFactor);
   rightArm.scale.setScalar(limbScaleFactor);
+
+  const leftHand = new THREE.Group();
+  leftHand.position.set(-0.07, -0.24, 0.22);
+  const rightHand = new THREE.Group();
+  rightHand.position.set(0.07, -0.24, 0.22);
 
   if (spec.isBird) {
     const wingCurveL = makeCurvedTailTube(
@@ -417,16 +440,20 @@ export function buildArticulatedPetRig(
     wl.scale.set(0.65, 1, 1.15);
     const wr = addMesh(rightArm, wingCurveL.clone(), wingMat, 0, 0, 0);
     wr.scale.set(-0.65, 1, 1.15);
+    leftHand.position.set(-0.08, -0.32, 0.05);
+    rightHand.position.set(0.08, -0.32, 0.05);
   } else {
     const armCurve = new THREE.CapsuleGeometry(0.115, 0.22, 10, 16);
     const la = addMesh(leftArm, armCurve, furMat, -0.04, -0.14, 0.12);
     la.rotation.set(-0.48, 0, 0.28);
     const ra = addMesh(rightArm, armCurve.clone(), furMat, 0.04, -0.14, 0.12);
     ra.rotation.set(-0.48, 0, -0.28);
-    // Tiny paw pads
-    addMesh(leftArm, new THREE.SphereGeometry(0.068, 12, 10), innerEarMat, -0.07, -0.24, 0.22, false).scale.set(1, 0.9, 0.5);
-    addMesh(rightArm, new THREE.SphereGeometry(0.068, 12, 10), innerEarMat, 0.07, -0.24, 0.22, false).scale.set(1, 0.9, 0.5);
+    // Tiny paw pads nested inside distal hand pivots for gentle wrist flick
+    addMesh(leftHand, new THREE.SphereGeometry(0.068, 12, 10), innerEarMat, 0, 0, 0, false).scale.set(1, 0.9, 0.5);
+    addMesh(rightHand, new THREE.SphereGeometry(0.068, 12, 10), innerEarMat, 0, 0, 0, false).scale.set(1, 0.9, 0.5);
   }
+  leftArm.add(leftHand);
+  rightArm.add(rightHand);
   chestGroup.add(leftArm, rightArm);
 
   // Dragon articulated mini wings
@@ -628,8 +655,9 @@ export function buildArticulatedPetRig(
   }
 
   // Head group pivoted naturally at top of torso/neck — baby proportions scale head up on younger stages
+  const baseHeadY = spec.headShape.yOffset * spec.bodyShape.height;
   const headGroup = new THREE.Group();
-  headGroup.position.set(0, spec.headShape.yOffset * spec.bodyShape.height, 0.04);
+  headGroup.position.set(0, baseHeadY, 0.04);
   headGroup.scale.setScalar(headScaleFactor);
   chestGroup.add(headGroup);
 
@@ -1269,17 +1297,76 @@ export function buildArticulatedPetRig(
     });
   }
 
+  // Hidden-by-default dexterity & story props (progress tokens, floating petal, milestone parcel, paint mark)
+  const progressTokens: THREE.Group[] = [];
+  const tokenGemMat = new THREE.MeshPhysicalMaterial({ color: 0x10b981, roughness: 0.2, metalness: 0.1, clearcoat: 0.65 });
+  for (let i = 0; i < 3; i++) {
+    const tk = new THREE.Group();
+    const coin = addMesh(tk, new THREE.CylinderGeometry(0.115, 0.115, 0.036, 20), goldMat, 0, 0, 0);
+    coin.rotation.x = Math.PI / 2;
+    const gem = addMesh(tk, new THREE.OctahedronGeometry(0.056, 0), tokenGemMat, 0, 0, 0.022, false);
+    gem.scale.set(0.85, 1.0, 0.5);
+    tk.visible = false;
+    root.add(tk);
+    progressTokens.push(tk);
+  }
+
+  const floatingPetal = new THREE.Mesh(
+    new THREE.SphereGeometry(0.085, 12, 10),
+    new THREE.MeshPhysicalMaterial({ color: 0xf9a8d4, roughness: 0.55, sheen: 0.35 })
+  );
+  floatingPetal.scale.set(1.3, 0.28, 0.8);
+  floatingPetal.visible = false;
+  root.add(floatingPetal);
+
+  const parcelGroup = new THREE.Group();
+  const parcelMat = new THREE.MeshPhysicalMaterial({ color: 0xf59e0b, roughness: 0.64, sheen: 0.22 });
+  const ribbonMat = new THREE.MeshPhysicalMaterial({ color: 0x10b981, roughness: 0.42, metalness: 0.08 });
+  addMesh(parcelGroup, new THREE.BoxGeometry(0.58, 0.46, 0.48), parcelMat, 0, 0.23, 0);
+  addMesh(parcelGroup, new THREE.BoxGeometry(0.60, 0.47, 0.09), ribbonMat, 0, 0.23, 0, false);
+  addMesh(parcelGroup, new THREE.BoxGeometry(0.09, 0.47, 0.50), ribbonMat, 0, 0.23, 0, false);
+  const parcelLid = new THREE.Group();
+  parcelLid.position.set(0, 0.46, -0.24);
+  addMesh(parcelLid, new THREE.BoxGeometry(0.62, 0.09, 0.52), parcelMat, 0, 0.04, 0.24);
+  addMesh(parcelLid, new THREE.BoxGeometry(0.11, 0.11, 0.54), ribbonMat, 0, 0.045, 0.24, false);
+  addMesh(parcelLid, new THREE.BoxGeometry(0.64, 0.11, 0.11), ribbonMat, 0, 0.045, 0.24, false);
+  parcelGroup.add(parcelLid);
+  const parcelGlow = new THREE.Mesh(
+    new THREE.SphereGeometry(0.28, 14, 12),
+    new THREE.MeshBasicMaterial({ color: 0xffe88a, transparent: true, opacity: 0.0, depthWrite: false })
+  );
+  parcelGlow.position.set(0, 0.52, 0);
+  parcelGroup.add(parcelGlow);
+  parcelGroup.visible = false;
+  root.add(parcelGroup);
+
+  const paintMark = new THREE.Mesh(
+    new THREE.TorusGeometry(0.14, 0.032, 10, 24, Math.PI * 1.45),
+    new THREE.MeshBasicMaterial({ color: p.accent, transparent: true, opacity: 0.0, depthWrite: false })
+  );
+  paintMark.position.set(0.68, 0.72, 0.36);
+  paintMark.rotation.z = -0.35;
+  paintMark.visible = false;
+  root.add(paintMark);
+
   return {
     species,
     spec,
+    stage: clampedStage,
     root,
     bodyGroup,
     chestGroup,
     headGroup,
     leftArm,
     rightArm,
+    leftHand,
+    rightHand,
     leftFoot,
     rightFoot,
+    baseFootLX,
+    baseFootRX,
+    baseFootZ,
+    baseHeadY,
     leftEar,
     leftEarTip,
     rightEar,
@@ -1293,6 +1380,8 @@ export function buildArticulatedPetRig(
     mouthGroup,
     mouthArc,
     noseGroup,
+    cheekLeftMesh: cl,
+    cheekRightMesh: cr,
     cheekLeftMat,
     cheekRightMat,
     scarfTailA,
@@ -1307,6 +1396,12 @@ export function buildArticulatedPetRig(
     cushionGroup,
     auraRing,
     stageScale,
+    progressTokens,
+    floatingPetal,
+    parcelGroup,
+    parcelLid,
+    parcelGlow,
+    paintMark,
     sparkles,
     textures,
   };

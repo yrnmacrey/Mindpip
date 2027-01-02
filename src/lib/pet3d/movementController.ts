@@ -1,4 +1,18 @@
-export type TravelMode = 'walk' | 'hop' | 'run' | 'teleport' | 'snap';
+import { getWalkCycleDurationSec, getWalkSpeedPxPerSec, WALK_STYLES, type WalkMoodStyle } from './walkKinematics';
+
+export type TravelMode =
+  | 'walk'
+  | 'skip'
+  | 'hop'
+  | 'run'
+  | 'march'
+  | 'creep'
+  | 'shuffle'
+  | 'at_risk'
+  | 'toddle'
+  | 'carry'
+  | 'teleport'
+  | 'snap';
 
 export interface MovementPoseSample {
   x: number;
@@ -8,13 +22,17 @@ export interface MovementPoseSample {
   /** Scale squash & stretch [sx, sy] */
   scaleX: number;
   scaleY: number;
-  /** Opacity 0..1 (for teleport blink-transition) */
+  /** Opacity 0..1 (for teleport blink-transition or peek edge hide) */
   opacity: number;
   /** Horizontal yaw angle in radians so the 3D pet faces travel direction */
   facingYaw: number;
   /** Gentle bank/lean angle in radians */
   tiltZ: number;
-  /** Current movement phase for triggering teleport shimmer FX */
+  /** Exact normalized walk cycle phase [0, 1) synchronized to screen pixels to eliminate foot sliding */
+  walkCyclePhase: number;
+  /** Active walk style when stepping */
+  walkStyle?: WalkMoodStyle;
+  /** Current movement phase for triggering FX */
   fxPhase: 'none' | 'prepare' | 'burst-out' | 'burst-in' | 'settle';
   /** Done flag */
   done: boolean;
@@ -26,12 +44,30 @@ export interface ActiveMove {
   fromY: number;
   toX: number;
   toY: number;
+  petSizePx: number;
   targetYaw: number;
   startAt: number;
   durationMs: number;
+  cycleDurationSec: number;
   midpointTriggered: boolean;
   onArrive?: () => void;
   onMidpoint?: () => void;
+}
+
+const WALK_MODES: readonly TravelMode[] = [
+  'walk',
+  'skip',
+  'run',
+  'march',
+  'creep',
+  'shuffle',
+  'at_risk',
+  'toddle',
+  'carry',
+];
+
+function isWalkMode(mode: TravelMode): mode is WalkMoodStyle {
+  return (WALK_MODES as readonly string[]).includes(mode);
 }
 
 function easeInOutSine(t: number): number {
@@ -49,12 +85,11 @@ function easeOutBack(t: number): number {
 }
 
 /**
- * Physics-driven character relocation engine supporting:
- * - Walking (smooth accel/decel, step cadence bob, facing direction)
- * - Hopping (anticipation -> squash -> take-off -> arc -> landing -> recovery)
- * - Running (playful burst with lean)
- * - Dexter-inspired Teleport (head turn -> prepare crouch/spin -> shimmer -> relocate -> settle)
- * - Snap (gentle damped settle after user drag release)
+ * Zero-slide physics-driven relocation engine:
+ * - Speed strictly equals stepLength / stepTime (no sliding feet!)
+ * - Supports all 8 mood walks + heavy carry walk
+ * - Supports anticipation -> crouch -> arc -> squash-landing hops
+ * - Supports gentle character-acted teleport and damped drag-snap
  */
 export class PetMovementController {
   private move: ActiveMove | null = null;
@@ -77,21 +112,27 @@ export class PetMovementController {
     fromY: number;
     toX: number;
     toY: number;
+    petSizePx?: number;
     targetYaw: number;
     onMidpoint?: () => void;
     onArrive?: () => void;
   }): void {
+    const petSizePx = Math.max(48, opts.petSizePx || 112);
     const dist = Math.hypot(opts.toX - opts.fromX, opts.toY - opts.fromY);
     let durationMs = 1200;
+    let cycleDurationSec = 1.0;
 
-    if (opts.mode === 'walk') {
-      durationMs = Math.min(3400, Math.max(1200, dist * 3.1));
-    } else if (opts.mode === 'run') {
-      durationMs = Math.min(1800, Math.max(760, dist * 1.45));
+    if (isWalkMode(opts.mode)) {
+      const speedPxPerSec = getWalkSpeedPxPerSec(opts.mode, petSizePx);
+      cycleDurationSec = getWalkCycleDurationSec(opts.mode);
+      // Exact speed = stepLength / stepTime so feet never slide across the screen!
+      const rawMs = (dist / Math.max(12, speedPxPerSec)) * 1000;
+      durationMs = Math.max(500, rawMs);
     } else if (opts.mode === 'hop') {
-      durationMs = Math.min(1150, Math.max(760, dist * 1.65));
+      // 6 frames crouch + 16 frames air + 10 frames settle ≈ 1.3s max
+      durationMs = Math.min(1350, Math.max(760, dist * 1.8));
     } else if (opts.mode === 'teleport') {
-      durationMs = 1120; // quick playful acting sequence, never sluggish
+      durationMs = 1120;
     } else {
       durationMs = 460;
     }
@@ -102,9 +143,11 @@ export class PetMovementController {
       fromY: opts.fromY,
       toX: opts.toX,
       toY: opts.toY,
+      petSizePx,
       targetYaw: opts.targetYaw,
       startAt: performance.now(),
       durationMs,
+      cycleDurationSec,
       midpointTriggered: false,
       onMidpoint: opts.onMidpoint,
       onArrive: opts.onArrive,
@@ -115,105 +158,132 @@ export class PetMovementController {
     const m = this.move;
     if (!m) return null;
 
-    const elapsed = Math.max(0, now - m.startAt);
-    const t = Math.min(1, elapsed / m.durationMs);
+    const elapsedMs = Math.max(0, now - m.startAt);
+    const elapsedSec = elapsedMs / 1000;
+    const t = Math.min(1, elapsedMs / m.durationMs);
     const dir = m.toX >= m.fromX ? 1 : -1;
-    const travelYaw = Math.abs(m.toX - m.fromX) > 20 ? dir * 0.82 : m.targetYaw;
+    const dxAbs = Math.abs(m.toX - m.fromX);
+    const travelYaw = dxAbs > 16 ? dir * 0.92 : m.targetYaw;
 
-    // ── WALKING ──
-    if (m.mode === 'walk') {
-      const e = easeInOutSine(t);
-      const x = m.fromX + (m.toX - m.fromX) * e;
-      const y = m.fromY + (m.toY - m.fromY) * e;
-      const steps = Math.max(3, Math.round(m.durationMs / 240));
-      const bobPhase = t * steps * Math.PI;
-      const stepBob = Math.abs(Math.sin(bobPhase)) * 6.5 * Math.sin(t * Math.PI);
-      const tilt = Math.sin(bobPhase) * 0.06 * Math.sin(t * Math.PI);
-      const facing = t < 0.86 ? travelYaw : m.targetYaw;
+    // ── EXACT ZERO-SLIDE WALK MODES (all 8 moods + heavy carry) ──
+    if (isWalkMode(m.mode)) {
+      const style = WALK_STYLES[m.mode];
+      // Linear middle velocity keeps foot contact strictly locked to screen pixels;
+      // tiny 6% ease-in/out ramp handles first/last short stop step cleanly
+      const ramp = 0.06;
+      let progress = t;
+      if (t < ramp) {
+        const u = t / ramp;
+        progress = ramp * 0.5 * u * u;
+      } else if (t > 1 - ramp) {
+        const u = (1 - t) / ramp;
+        progress = 1 - ramp * 0.5 * u * u;
+      }
+      // Re-normalize tiny ramp offset so end lands exactly on toX/toY
+      const norm = (progress - 0) / (1 - ramp * 0);
+      const x = m.fromX + (m.toX - m.fromX) * Math.min(1, Math.max(0, norm));
+      const y = m.fromY + (m.toY - m.fromY) * Math.min(1, Math.max(0, norm));
+
+      // Lock stride cycle directly to actual elapsed distance traveled so feet NEVER slide!
+      const traveledPx = Math.hypot(x - m.fromX, y - m.fromY);
+      const cycleDistPx = Math.max(8, style.stepLengthH * m.petSizePx * 2);
+      const walkCyclePhase = (traveledPx / cycleDistPx) % 1;
+
+      const facing = t < 0.92 ? travelYaw : m.targetYaw;
 
       if (t >= 1) {
         const cb = m.onArrive;
         this.move = null;
         cb?.();
-        return { x: m.toX, y: m.toY, arcOffsetY: 0, scaleX: 1, scaleY: 1, opacity: 1, facingYaw: m.targetYaw, tiltZ: 0, fxPhase: 'none', done: true };
+        return {
+          x: m.toX,
+          y: m.toY,
+          arcOffsetY: 0,
+          scaleX: 1,
+          scaleY: 1,
+          opacity: 1,
+          facingYaw: m.targetYaw,
+          tiltZ: 0,
+          walkCyclePhase: 0,
+          walkStyle: m.mode,
+          fxPhase: 'none',
+          done: true,
+        };
       }
-      return { x, y, arcOffsetY: -stepBob, scaleX: 1, scaleY: 1, opacity: 1, facingYaw: facing, tiltZ: tilt, fxPhase: 'none', done: false };
+
+      return {
+        x,
+        y,
+        arcOffsetY: 0, // vertical bounce handled cleanly in 3D rig (zero double-bounce!)
+        scaleX: 1,
+        scaleY: 1,
+        opacity: 1,
+        facingYaw: facing,
+        tiltZ: 0,
+        walkCyclePhase: elapsedSec > 0 ? walkCyclePhase : 0,
+        walkStyle: m.mode,
+        fxPhase: 'none',
+        done: false,
+      };
     }
 
-    // ── RUNNING ──
-    if (m.mode === 'run') {
-      const e = easeInOutSine(t);
-      const x = m.fromX + (m.toX - m.fromX) * e;
-      const y = m.fromY + (m.toY - m.fromY) * e;
-      const strides = Math.max(4, Math.round(m.durationMs / 150));
-      const bob = Math.abs(Math.sin(t * strides * Math.PI)) * 10 * Math.sin(t * Math.PI);
-      const lean = dir * 0.14 * Math.sin(t * Math.PI);
-
-      if (t >= 1) {
-        const cb = m.onArrive;
-        this.move = null;
-        cb?.();
-        return { x: m.toX, y: m.toY, arcOffsetY: 0, scaleX: 1, scaleY: 1, opacity: 1, facingYaw: m.targetYaw, tiltZ: 0, fxPhase: 'none', done: true };
-      }
-      return { x, y, arcOffsetY: -bob, scaleX: 1.03, scaleY: 0.97, opacity: 1, facingYaw: t < 0.88 ? travelYaw : m.targetYaw, tiltZ: lean, fxPhase: 'none', done: false };
-    }
-
-    // ── HOPPING (7-stage acting: anticipation -> squash -> take-off -> flight -> landing -> recovery) ──
+    // ── HOPPING (6-frame crouch -> parabolic arc -> soft squash & 2 tiny wobbles) ──
     if (m.mode === 'hop') {
       const dist = Math.hypot(m.toX - m.fromX, m.toY - m.fromY);
-      const peakHeight = Math.min(120, Math.max(48, dist * 0.24));
+      const peakHeight = Math.min(125, Math.max(46, dist * 0.24));
 
-      if (t < 0.18) {
-        // Anticipation & squash
-        const p = t / 0.18;
+      if (t < 0.2) {
+        const p = t / 0.2;
         return {
           x: m.fromX,
           y: m.fromY,
           arcOffsetY: 0,
-          scaleX: 1 + 0.14 * p,
-          scaleY: 1 - 0.16 * p,
+          scaleX: 1 + 0.08 * p,
+          scaleY: 1 - 0.1 * p,
           opacity: 1,
           facingYaw: travelYaw,
           tiltZ: 0,
+          walkCyclePhase: 0,
           fxPhase: 'prepare',
           done: false,
         };
       }
 
-      if (t < 0.78) {
-        // Take-off & parabolic flight arc
-        const p = (t - 0.18) / 0.6;
+      if (t < 0.72) {
+        const p = (t - 0.2) / 0.52;
         const x = m.fromX + (m.toX - m.fromX) * easeInOutSine(p);
         const y = m.fromY + (m.toY - m.fromY) * easeInOutSine(p);
         const arc = Math.sin(p * Math.PI) * peakHeight;
-        const stretch = 1 + 0.11 * Math.cos(p * Math.PI * 2);
+        const stretch = 1 + 0.07 * Math.cos(p * Math.PI * 2);
         return {
           x,
           y,
           arcOffsetY: -arc,
-          scaleX: 1 / Math.sqrt(Math.max(0.85, stretch)),
-          scaleY: Math.min(1.12, stretch),
+          scaleX: 1 / Math.sqrt(Math.max(0.9, stretch)),
+          scaleY: Math.min(1.08, stretch),
           opacity: 1,
           facingYaw: travelYaw,
-          tiltZ: dir * 0.1 * (0.5 - p),
+          tiltZ: dir * 0.08 * (0.5 - p),
+          walkCyclePhase: 0,
           fxPhase: 'none',
           done: false,
         };
       }
 
       if (t < 1) {
-        // Landing squash & spring recovery
-        const p = (t - 0.78) / 0.22;
-        const damp = Math.sin(p * Math.PI);
+        const p = (t - 0.72) / 0.28;
+        const damp = Math.sin(p * Math.PI) * (1 - p * 0.35);
+        const wobble = Math.sin(p * Math.PI * 3) * 0.05 * (1 - p);
         return {
           x: m.toX,
           y: m.toY,
           arcOffsetY: 0,
-          scaleX: 1 + 0.14 * damp,
-          scaleY: 1 - 0.15 * damp,
+          scaleX: 1 + 0.09 * damp,
+          scaleY: 1 - 0.1 * damp,
           opacity: 1,
           facingYaw: m.targetYaw,
-          tiltZ: 0,
+          tiltZ: wobble,
+          walkCyclePhase: 0,
           fxPhase: 'settle',
           done: false,
         };
@@ -222,28 +292,27 @@ export class PetMovementController {
       const cb = m.onArrive;
       this.move = null;
       cb?.();
-      return { x: m.toX, y: m.toY, arcOffsetY: 0, scaleX: 1, scaleY: 1, opacity: 1, facingYaw: m.targetYaw, tiltZ: 0, fxPhase: 'none', done: true };
+      return { x: m.toX, y: m.toY, arcOffsetY: 0, scaleX: 1, scaleY: 1, opacity: 1, facingYaw: m.targetYaw, tiltZ: 0, walkCyclePhase: 0, fxPhase: 'none', done: true };
     }
 
-    // ── TELEPORT (Character-acted signature transition) ──
+    // ── TELEPORT ──
     if (m.mode === 'teleport') {
-      // 0..0.28: notice destination, turn head, crouch prepare
       if (t < 0.28) {
         const p = t / 0.28;
         return {
           x: m.fromX,
           y: m.fromY,
           arcOffsetY: -6 * Math.sin(p * Math.PI),
-          scaleX: 1 + 0.12 * p,
-          scaleY: 1 - 0.14 * p,
+          scaleX: 1 + 0.08 * p,
+          scaleY: 1 - 0.1 * p,
           opacity: 1,
           facingYaw: travelYaw,
           tiltZ: dir * 0.08 * p,
+          walkCyclePhase: 0,
           fxPhase: 'prepare',
           done: false,
         };
       }
-      // 0.28..0.48: swirl & shimmer vanish
       if (t < 0.48) {
         const p = (t - 0.28) / 0.2;
         return {
@@ -251,20 +320,19 @@ export class PetMovementController {
           y: m.fromY,
           arcOffsetY: -18 * p,
           scaleX: 1 - 0.85 * easeOutCubic(p),
-          scaleY: 1 + 0.28 * Math.sin(p * Math.PI) - 0.82 * p * p,
+          scaleY: 1 + 0.22 * Math.sin(p * Math.PI) - 0.8 * p * p,
           opacity: 1 - easeOutCubic(p),
           facingYaw: travelYaw + p * Math.PI * 1.4,
           tiltZ: 0,
+          walkCyclePhase: 0,
           fxPhase: 'burst-out',
           done: false,
         };
       }
-      // Midpoint swap trigger
       if (!m.midpointTriggered) {
         m.midpointTriggered = true;
         m.onMidpoint?.();
       }
-      // 0.48..0.74: pop-in burst at destination
       if (t < 0.74) {
         const p = (t - 0.48) / 0.26;
         const pop = easeOutBack(p);
@@ -277,11 +345,11 @@ export class PetMovementController {
           opacity: Math.min(1, p * 1.6),
           facingYaw: m.targetYaw,
           tiltZ: 0,
+          walkCyclePhase: 0,
           fxPhase: 'burst-in',
           done: false,
         };
       }
-      // 0.74..1: gentle look-around settle
       if (t < 1) {
         const p = (t - 0.74) / 0.26;
         const bounce = Math.sin(p * Math.PI);
@@ -289,11 +357,12 @@ export class PetMovementController {
           x: m.toX,
           y: m.toY,
           arcOffsetY: 0,
-          scaleX: 1 + 0.06 * bounce,
-          scaleY: 1 - 0.06 * bounce,
+          scaleX: 1 + 0.05 * bounce,
+          scaleY: 1 - 0.05 * bounce,
           opacity: 1,
           facingYaw: m.targetYaw + Math.sin(p * Math.PI * 2) * 0.12,
           tiltZ: 0,
+          walkCyclePhase: 0,
           fxPhase: 'settle',
           done: false,
         };
@@ -302,10 +371,10 @@ export class PetMovementController {
       const cb = m.onArrive;
       this.move = null;
       cb?.();
-      return { x: m.toX, y: m.toY, arcOffsetY: 0, scaleX: 1, scaleY: 1, opacity: 1, facingYaw: m.targetYaw, tiltZ: 0, fxPhase: 'none', done: true };
+      return { x: m.toX, y: m.toY, arcOffsetY: 0, scaleX: 1, scaleY: 1, opacity: 1, facingYaw: m.targetYaw, tiltZ: 0, walkCyclePhase: 0, fxPhase: 'none', done: true };
     }
 
-    // ── SNAP (smooth damped release after dragging) ──
+    // ── SNAP (smooth damped release after dragging with soft squash & tiny pretend-cross bounce) ──
     const e = easeOutCubic(t);
     const x = m.fromX + (m.toX - m.fromX) * e;
     const y = m.fromY + (m.toY - m.fromY) * e;
@@ -314,17 +383,18 @@ export class PetMovementController {
       const cb = m.onArrive;
       this.move = null;
       cb?.();
-      return { x: m.toX, y: m.toY, arcOffsetY: 0, scaleX: 1, scaleY: 1, opacity: 1, facingYaw: m.targetYaw, tiltZ: 0, fxPhase: 'none', done: true };
+      return { x: m.toX, y: m.toY, arcOffsetY: 0, scaleX: 1, scaleY: 1, opacity: 1, facingYaw: m.targetYaw, tiltZ: 0, walkCyclePhase: 0, fxPhase: 'none', done: true };
     }
     return {
       x,
       y,
       arcOffsetY: -10 * bounce,
-      scaleX: 1 + 0.07 * (1 - e),
-      scaleY: 1 - 0.07 * (1 - e),
+      scaleX: 1 + 0.06 * (1 - e),
+      scaleY: 1 - 0.06 * (1 - e),
       opacity: 1,
       facingYaw: m.targetYaw,
       tiltZ: 0,
+      walkCyclePhase: 0,
       fxPhase: 'settle',
       done: false,
     };

@@ -2,16 +2,40 @@ import * as THREE from 'three';
 import type { PetMood } from '../streakPet';
 import type { ArticulatedPetRig } from './characterRig';
 import { playPetSound } from './petSound';
+import { getWalkCycleDurationSec, sampleWalkCycle, type WalkMoodStyle } from './walkKinematics';
 
 export type ActingAction =
   | 'idle'
   | 'walk'
+  | 'skip'
   | 'run'
+  | 'march'
+  | 'creep'
+  | 'shuffle'
+  | 'at_risk'
+  | 'toddle'
+  | 'carry'
   | 'jump'
   | 'sit'
   | 'dance'
   | 'play'
   | 'wave'
+  | 'point'
+  | 'grab'
+  | 'clap'
+  | 'push'
+  | 'trip'
+  | 'juggle'
+  | 'scarf_tie'
+  | 'parcel'
+  | 'balance'
+  | 'paint'
+  | 'petal'
+  | 'milestone_dance'
+  | 'peek_entrance'
+  | 'discovery'
+  | 'goodbye'
+  | 'pretend_cross'
   | 'spin'
   | 'boop'
   | 'celebrate'
@@ -74,7 +98,7 @@ export class PetAnimationEngine {
   private beatType: 'none' | 'tilt' | 'earFlickL' | 'earFlickR' | 'sniff' | 'happyBounce' | 'lookAround' = 'none';
   private beatElapsed = 0;
 
-  // Second-order damped springs for overlapping action & follow-through
+  // Second-order damped springs for overlapping action & 2-5 frame follow-through
   private earLSpring = createSpring(0);
   private earRSpring = createSpring(0);
   private earTipLSpring = createSpring(0);
@@ -84,7 +108,19 @@ export class PetAnimationEngine {
   private tailTipSpring = createSpring(0);
   private bodyTiltSpring = createSpring(0);
   private yuzuLeafSpring = createSpring(0);
+  private headLagYSpring = createSpring(0);
+  private headLagZSpring = createSpring(0);
+  private headOvershootX = createSpring(0);
+  private cheekBounceSpring = createSpring(0);
+  private handLSpring = createSpring(0);
+  private handRSpring = createSpring(0);
   private prevBodyY = 0;
+  private prevArmLX = 0;
+  private prevArmRX = 0;
+  private wasWalking = false;
+  private walkClockSec = 0;
+  private userGlanceTimer = 2.8 + Math.random() * 2.5;
+  private userGlanceRemaining = 0;
   private blushBoost = 0;
   private zzzTimer = 0;
   private lastActionSeq = -1;
@@ -109,51 +145,75 @@ export class PetAnimationEngine {
     this.actionTimer = 0;
 
     // Looping states have duration 0 (hold until user changes state); expressive beats play once & settle smoothly
-    const loopingStates: ActingAction[] = ['walk', 'run', 'sit', 'dance', 'play', 'sleep'];
+    const loopingStates: ActingAction[] = [
+      'walk', 'skip', 'run', 'march', 'creep', 'shuffle', 'at_risk', 'toddle', 'carry',
+      'sit', 'dance', 'play', 'sleep',
+    ];
     if (loopingStates.includes(action)) {
       this.actionDuration = 0;
     } else {
-      this.actionDuration =
-        action === 'celebrate'
-          ? 2.4
-          : action === 'wakeup'
-            ? 1.8
-            : action === 'spin' || action === 'dizzy'
-              ? action === 'dizzy' ? 1.65 : 1.1
-              : action === 'jump'
-                ? 0.96
-                : action === 'wave' || action === 'welcome_back'
-                  ? 1.95
-                  : action === 'boop' || action === 'giggle'
-                    ? action === 'giggle' ? 1.25 : 0.78
-                    : action === 'milestone'
-                      ? 2.8
-                      : action === 'surprised'
-                        ? 1.25
-                        : action === 'confused' || action === 'curious' || action === 'mischievous' || action === 'shy'
-                          ? 2.2
-                          : action === 'pleading' || action === 'proud' || action === 'concerned' || action === 'sad' || action === 'encouraging'
-                            ? 2.8
-                            : 1.4;
+      const durations: Partial<Record<ActingAction, number>> = {
+        wave: 1.25, // 30f @ 24fps (4f prep + 20f rocks + 6f settle)
+        point: 1.85,
+        grab: 2.1,
+        clap: 1.8,
+        push: 2.2,
+        trip: 2.6, // 36f core tumble + gentle recovery & giggle
+        juggle: 4.4,
+        scarf_tie: 3.8,
+        parcel: 5.2,
+        balance: 4.2,
+        paint: 3.6,
+        petal: 4.0,
+        milestone_dance: 4.6,
+        peek_entrance: 3.2,
+        discovery: 3.4,
+        goodbye: 3.0,
+        pretend_cross: 1.8,
+        celebrate: 2.4,
+        wakeup: 1.8,
+        dizzy: 1.65,
+        spin: 1.1,
+        jump: 1.5, // 36f @ 24fps
+        welcome_back: 1.95,
+        giggle: 1.125, // 27f @ 24fps
+        boop: 0.78,
+        milestone: 2.8,
+        surprised: 0.67, // 16f @ 24fps
+        confused: 2.2,
+        curious: 2.2,
+        mischievous: 2.2,
+        shy: 2.2,
+        pleading: 2.8,
+        proud: 2.8,
+        concerned: 2.8,
+        sad: 2.8,
+        encouraging: 2.8,
+      };
+      this.actionDuration = durations[action] ?? 1.4;
     }
 
     // Gentle opt-in procedural sound cues
-    if (action === 'celebrate' || action === 'dance' || action === 'milestone') playPetSound('celebrate');
-    else if (action === 'boop' || action === 'giggle') playPetSound('boop');
-    else if (action === 'jump' || action === 'spin' || action === 'dizzy') playPetSound('jump');
-    else if (action === 'wave' || action === 'encouraging' || action === 'welcome_back') playPetSound('wave');
-    else if (action === 'play') playPetSound('play');
-    else if (action === 'sleep' || action === 'wakeup') playPetSound('yawn');
-    else if (action === 'concerned' || action === 'sad' || action === 'pleading') playPetSound('gentle');
+    if (action === 'celebrate' || action === 'dance' || action === 'milestone' || action === 'milestone_dance') playPetSound('celebrate');
+    else if (action === 'boop' || action === 'giggle' || action === 'clap') playPetSound('boop');
+    else if (action === 'jump' || action === 'spin' || action === 'dizzy' || action === 'skip' || action === 'trip') playPetSound('jump');
+    else if (action === 'wave' || action === 'encouraging' || action === 'welcome_back' || action === 'goodbye' || action === 'point') playPetSound('wave');
+    else if (action === 'play' || action === 'juggle' || action === 'petal' || action === 'parcel' || action === 'paint' || action === 'balance') playPetSound('play');
+    else if (action === 'sleep' || action === 'wakeup' || action === 'shuffle') playPetSound('yawn');
+    else if (action === 'concerned' || action === 'sad' || action === 'pleading' || action === 'at_risk') playPetSound('gentle');
 
-    if (action === 'celebrate' || action === 'boop' || action === 'giggle' || action === 'jump' || action === 'proud' || action === 'shy' || action === 'welcome_back' || action === 'milestone') {
+    if (
+      action === 'celebrate' || action === 'boop' || action === 'giggle' || action === 'jump' ||
+      action === 'proud' || action === 'shy' || action === 'welcome_back' || action === 'milestone' ||
+      action === 'milestone_dance' || action === 'clap'
+    ) {
       this.blushBoost = 1.0;
     }
-    if (action === 'celebrate' || action === 'proud' || action === 'milestone') {
-      this.spawnSparkles(action === 'milestone' ? 10 : action === 'celebrate' ? 10 : 6, 0xffdf7e);
-    } else if (action === 'boop' || action === 'giggle') {
-      this.spawnSparkles(5, 0x7ff0b5);
-    } else if (action === 'surprised') {
+    if (action === 'celebrate' || action === 'proud' || action === 'milestone' || action === 'milestone_dance') {
+      this.spawnSparkles(10, 0xffdf7e);
+    } else if (action === 'boop' || action === 'giggle' || action === 'parcel' || action === 'juggle') {
+      this.spawnSparkles(6, 0x7ff0b5);
+    } else if (action === 'surprised' || action === 'discovery') {
       this.blinkPhase = 0.001;
       this.blinkSpeed = 12;
       this.doubleBlinkQueued = true;
@@ -212,6 +272,8 @@ export class PetAnimationEngine {
       autonomousEnabled?: boolean;
       actionSeq?: number;
       actionName?: ActingAction;
+      /** Optional normalized walk cycle phase [0, 1) synchronized to screen distance to prevent foot sliding */
+      walkCyclePhase?: number;
     }
   ) {
     const {
@@ -226,6 +288,7 @@ export class PetAnimationEngine {
       autonomousEnabled = true,
       actionSeq,
       actionName,
+      walkCyclePhase,
     } = opts;
 
     const rig = this.rig;
@@ -248,9 +311,18 @@ export class PetAnimationEngine {
       }
     }
 
-    const loopingActive = ['walk', 'run', 'sit', 'dance', 'play', 'sleep'].includes(this.activeAction);
+    const loopingActive = [
+      'walk', 'skip', 'run', 'march', 'creep', 'shuffle', 'at_risk', 'toddle', 'carry',
+      'sit', 'dance', 'play', 'sleep',
+    ].includes(this.activeAction);
     const effectiveAction: ActingAction =
       this.actionDuration > 0 || loopingActive ? this.activeAction : pose === 'idle' ? 'idle' : pose;
+
+    // Reset all storytelling props hidden by default (specific actions opt them in each frame)
+    for (const tk of rig.progressTokens) tk.visible = false;
+    rig.floatingPetal.visible = false;
+    rig.parcelGroup.visible = false;
+    rig.paintMark.visible = false;
 
     this.blushBoost = Math.max(0, this.blushBoost - safeDt * 0.65);
 
@@ -297,14 +369,14 @@ export class PetAnimationEngine {
       this.saccadeY = 0;
     }
 
-    // Blinking rhythm (supports slow sleepy blink & rapid startled blink)
+    // Blinking rhythm: every 2..5 seconds, ~4 frames (0.17s) duration
     let blinkAmt = 0;
     if (!reduceMotion && effectiveAction !== 'sleep') {
       this.blinkTimer -= safeDt;
       if (this.blinkTimer <= 0 && this.blinkPhase === 0) {
         this.blinkPhase = 0.001;
-        this.blinkSpeed = mood === 'sleepy' ? 2.6 : 6.4;
-        this.doubleBlinkQueued = Math.random() < 0.22;
+        this.blinkSpeed = mood === 'sleepy' || effectiveAction === 'shuffle' ? 3.2 : 5.9; // ~4f @ 24fps
+        this.doubleBlinkQueued = Math.random() < 0.2;
       }
       if (this.blinkPhase > 0) {
         this.blinkPhase += safeDt * this.blinkSpeed;
@@ -314,14 +386,13 @@ export class PetAnimationEngine {
             this.doubleBlinkQueued = false;
             this.blinkTimer = 0.13;
           } else {
-            this.blinkTimer =
-              m.blinkIntervalMin + Math.random() * (m.blinkIntervalMax - m.blinkIntervalMin);
+            this.blinkTimer = 2.0 + Math.random() * 3.0;
           }
         } else {
           blinkAmt =
-            this.blinkPhase < 0.34
-              ? this.blinkPhase / 0.34
-              : Math.pow(1 - (this.blinkPhase - 0.34) / 0.66, 1.35);
+            this.blinkPhase < 0.45
+              ? this.blinkPhase / 0.45
+              : Math.pow(1 - (this.blinkPhase - 0.45) / 0.55, 1.25);
         }
       }
     }
@@ -330,6 +401,7 @@ export class PetAnimationEngine {
     let targetBodyY = baseGroundY;
     let targetBodyX = 0;
     let targetBodyZ = 0;
+    let targetScaleX = 1.0;
     let targetScaleY = 1.0;
     let targetBodyRotY = orbitYaw;
     let targetBodyRotX = 0;
@@ -345,6 +417,20 @@ export class PetAnimationEngine {
     let targetFootRX = 0;
     let targetFootLY = 0.12;
     let targetFootRY = 0.12;
+    let targetFootLZ = rig.baseFootZ;
+    let targetFootRZ = rig.baseFootZ;
+    let targetFootLXPos = rig.baseFootLX;
+    let targetFootRXPos = rig.baseFootRX;
+    let targetFootLScale: [number, number, number] = [1, 1, 1];
+    let targetFootRScale: [number, number, number] = [1, 1, 1];
+    let customTailOverride = false;
+    let tailTargetYaw = 0;
+    let tailTargetPitch = 0;
+    let eyeCross = 0;
+    let isWalkingFrame = false;
+    let activeWalkStyle: WalkMoodStyle | null = null;
+    let walkingHum = 0;
+    let walkLeanStream = 0;
 
     // Eye & gentle brow + mouth rig controls (wide-open pleading kitten lid!)
     let upperLidL = -Math.PI * 0.44;
@@ -514,41 +600,177 @@ export class PetAnimationEngine {
 
     // === Full Animation Library Choreography ===
     if (!reduceMotion) {
-      switch (effectiveAction) {
-        case 'walk': {
-          const w = this.time * 6.2;
-          targetBodyRotZ = Math.sin(w) * 0.09; // charming plush waddle
-          targetBodyY = baseGroundY + Math.abs(Math.sin(w)) * 0.065;
-          targetBodyRotX = 0.06;
-          targetArmLX = Math.sin(w) * 0.55;
-          targetArmRX = -Math.sin(w) * 0.55;
-          targetFootLX = -Math.sin(w) * 0.45;
-          targetFootRX = Math.sin(w) * 0.45;
-          targetFootLY = 0.12 + Math.max(0, Math.sin(w)) * 0.08;
-          targetFootRY = 0.12 + Math.max(0, -Math.sin(w)) * 0.08;
-          targetHeadRotZ = -Math.sin(w) * 0.06;
-          tailSpeed = m.tailFreq * 1.9;
-          break;
+      // Exact 24fps walk modes (zero-slide foot contact, soft-dough squash/stretch, figure-8 tail, bird bob, growth traits!)
+      const isWalkAction =
+        effectiveAction === 'walk' ||
+        effectiveAction === 'skip' ||
+        effectiveAction === 'run' ||
+        effectiveAction === 'march' ||
+        effectiveAction === 'creep' ||
+        effectiveAction === 'shuffle' ||
+        effectiveAction === 'at_risk' ||
+        effectiveAction === 'toddle' ||
+        effectiveAction === 'carry';
+
+      if (isWalkAction) {
+        isWalkingFrame = true;
+        // Growth stage influence on Everyday stroll: Stage 1 toddles softly, Stage 2 widens stance
+        const resolvedStyle: WalkMoodStyle =
+          effectiveAction === 'walk' && rig.stage === 1
+            ? 'toddle'
+            : (effectiveAction as WalkMoodStyle);
+        activeWalkStyle = resolvedStyle;
+
+        const cycleDur = getWalkCycleDurationSec(resolvedStyle);
+        this.walkClockSec += safeDt;
+        const phase =
+          typeof walkCyclePhase === 'number'
+            ? ((walkCyclePhase % 1) + 1) % 1
+            : (this.walkClockSec / cycleDur) % 1;
+
+        const isHopper = rig.species === 'frog' || rig.species === 'axolotl' || rig.species === 'dolphin';
+        const isQuadrupedLike = !rig.spec.isBird && !isHopper;
+        const ws = sampleWalkCycle(phase, resolvedStyle, { isQuadrupedLike, isHopper });
+
+        // Growth quirks: Stage 2 baby widens stance slightly; Stage 5 adds nostalgic baby wobble occasionally
+        const babyWobble = rig.stage === 2 ? 1.16 : rig.stage === 5 && Math.sin(this.time * 0.45) > 0.82 ? 1.14 : 1.0;
+        targetBodyY = baseGroundY + ws.bodyY;
+        targetScaleX = ws.scaleX;
+        targetScaleY = ws.scaleY;
+        targetBodyRotZ = ws.leanZ * babyWobble;
+        targetBodyRotX = ws.leanX;
+        walkLeanStream = resolvedStyle === 'run' ? 0.55 : resolvedStyle === 'skip' ? 0.35 : 0.16;
+
+        // Feet: exact grounded travel + contact flatten/widen + swing toe-down -> toe-up!
+        targetFootLXPos = rig.baseFootLX * (resolvedStyle === 'toddle' ? 1.16 : 1.0);
+        targetFootRXPos = rig.baseFootRX * (resolvedStyle === 'toddle' ? 1.16 : 1.0);
+        targetFootLZ = rig.baseFootZ + ws.leftFoot.zOffset;
+        targetFootRZ = rig.baseFootZ + ws.rightFoot.zOffset;
+        targetFootLY = 0.12 + ws.leftFoot.liftY;
+        targetFootRY = 0.12 + ws.rightFoot.liftY;
+        targetFootLX = ws.leftFoot.pitchX;
+        targetFootRX = ws.rightFoot.pitchX;
+        targetFootLScale = [ws.leftFoot.scaleX, ws.leftFoot.scaleY, ws.leftFoot.scaleZ];
+        targetFootRScale = [ws.rightFoot.scaleX, ws.rightFoot.scaleY, ws.rightFoot.scaleZ];
+
+        // Arms swing opposite legs (skip flies up, toddle balances out, at_risk/carry hold items!)
+        targetArmLX = ws.armLX;
+        targetArmRX = ws.armRX;
+        targetArmLZ = ws.armLZ + (rig.stage === 2 && resolvedStyle === 'walk' ? 0.34 : 0);
+        targetArmRZ = ws.armRZ - (rig.stage === 2 && resolvedStyle === 'walk' ? 0.34 : 0);
+
+        // Lazy figure-of-eight tail
+        customTailOverride = true;
+        tailTargetYaw = ws.tailYaw;
+        tailTargetPitch = ws.tailPitch;
+        tailSpeed = m.tailFreq * (resolvedStyle === 'run' ? 3.0 : resolvedStyle === 'skip' ? 2.4 : 1.8);
+        tailAmp = m.tailAmp * (resolvedStyle === 'creep' ? 0.35 : resolvedStyle === 'shuffle' ? 0.28 : 1.25);
+
+        // Eyes glance at user occasionally and smile while walking!
+        this.userGlanceTimer -= safeDt;
+        if (this.userGlanceTimer <= 0) {
+          this.userGlanceRemaining = 0.9;
+          this.userGlanceTimer = 3.6 + Math.random() * 2.8;
         }
-        case 'run': {
-          const r = this.time * 12.2;
-          targetBodyRotX = 0.24; // eager forward lean!
-          targetBodyRotZ = Math.sin(r) * 0.11;
-          targetBodyY = baseGroundY + Math.abs(Math.sin(r)) * 0.14;
-          targetScaleY = 1 + Math.sin(r * 2) * 0.065;
-          targetArmLX = Math.sin(r) * 0.95;
-          targetArmRX = -Math.sin(r) * 0.95;
-          targetFootLX = -Math.sin(r) * 0.72;
-          targetFootRX = Math.sin(r) * 0.72;
-          targetFootLY = 0.12 + Math.max(0, Math.sin(r)) * 0.12;
-          targetFootRY = 0.12 + Math.max(0, -Math.sin(r)) * 0.12;
-          targetHeadRotX = -0.18;
+        if (this.userGlanceRemaining > 0) {
+          this.userGlanceRemaining -= safeDt;
+          targetHeadRotY = THREE.MathUtils.lerp(targetHeadRotY, 0, 0.75);
+          lowerLidL = Math.PI * 0.34;
+          lowerLidR = Math.PI * 0.34;
+        }
+
+        // Mouth hums softly on every second step
+        walkingHum = ws.humPulse;
+        if (walkingHum > 0.1) {
+          mouthScaleX = 1.0 + walkingHum * 0.08;
+          mouthScaleY = 1.0 + walkingHum * 0.18;
+        }
+
+        // Bird head bob: holds still briefly then snaps forward to catch up!
+        if (rig.spec.isBird) {
+          const stepU = (phase * 2) % 1;
+          const bob = stepU < 0.55 ? -0.1 * (stepU / 0.55) : 0.1 * ((stepU - 0.55) / 0.45);
+          targetHeadRotX += bob;
+        }
+
+        // Specific mood walk posture & prop acting
+        if (resolvedStyle === 'skip') {
+          lowerLidL = Math.PI * 0.26;
+          lowerLidR = Math.PI * 0.26;
+          browLY = 0.028;
+          browRY = 0.028;
+          mouthScaleX = 1.22;
+          mouthScaleY = 1.18;
+          earDroop = -0.16;
+        } else if (resolvedStyle === 'run') {
+          targetHeadRotX = -0.2;
+          browLY = 0.026;
+          browRY = 0.026;
+          mouthScaleX = 1.2;
+          mouthScaleY = 1.38;
+        } else if (resolvedStyle === 'march') {
+          targetHeadRotX = -0.16; // chin high!
+          browLY = 0.022;
+          browRY = 0.022;
+          lowerLidL = Math.PI * 0.34;
+          lowerLidR = Math.PI * 0.34;
+        } else if (resolvedStyle === 'creep') {
+          targetBodyY -= 0.04;
           browLY = 0.024;
           browRY = 0.024;
-          tailSpeed = m.tailFreq * 3.2;
-          tailAmp = m.tailAmp * 1.5;
-          break;
+          upperLidL = -Math.PI * 0.48;
+          upperLidR = -Math.PI * 0.48;
+          mouthScaleX = 0.78;
+        } else if (resolvedStyle === 'shuffle') {
+          upperLidL = -Math.PI * 0.1;
+          upperLidR = -Math.PI * 0.1;
+          earDroop = 0.3;
+          // Head nods and catches itself
+          const nod = Math.sin(this.time * 1.6);
+          targetHeadRotX += nod > 0.7 ? (nod - 0.7) * 0.85 : 0.14;
+        } else if (resolvedStyle === 'at_risk') {
+          // Hopeful, clutching progress token to chest & nudging toward user — never collapses or sobs!
+          targetHeadRotZ = 0.22;
+          targetHeadRotX = 0.12;
+          browLY = 0.026;
+          browRY = 0.026;
+          browLZ = -0.22;
+          browRZ = 0.22;
+          upperLidL = -Math.PI * 0.48;
+          upperLidR = -Math.PI * 0.48;
+          eyeExtraY = 0.024;
+          targetArmLX = -0.58;
+          targetArmRX = -0.58;
+          targetArmLZ = -0.35;
+          targetArmRZ = 0.35;
+          const tk = rig.progressTokens[0];
+          tk.visible = true;
+          tk.position.set(0, 0.52 + ws.bodyY * 0.5, 0.48);
+          tk.rotation.set(0, Math.sin(this.time * 2.2) * 0.2, 0);
+        } else if (resolvedStyle === 'carry') {
+          targetArmLX = -0.78;
+          targetArmRX = -0.78;
+          targetArmLZ = -0.18;
+          targetArmRZ = 0.18;
+          targetHeadRotZ = Math.sin(this.time * 2.2) * 0.16; // peeking around parcel!
+          rig.parcelGroup.visible = true;
+          rig.parcelGroup.position.set(0, 0.34 + ws.bodyY * 0.7, 0.48);
+          rig.parcelLid.rotation.x = 0;
+          (rig.parcelGlow.material as THREE.MeshBasicMaterial).opacity = 0;
         }
+      }
+
+      switch (effectiveAction) {
+        case 'walk':
+        case 'skip':
+        case 'run':
+        case 'march':
+        case 'creep':
+        case 'shuffle':
+        case 'at_risk':
+        case 'toddle':
+        case 'carry':
+          break;
         case 'jump': {
           const u = this.actionDuration > 0 ? this.actionTimer / this.actionDuration : (this.time * 1.1) % 1;
           if (u < 0.2) {
@@ -651,17 +873,471 @@ export class PetAnimationEngine {
           break;
         }
         case 'wave': {
-          targetArmRZ = -1.55 + Math.sin(this.time * 11.5) * 0.42;
-          targetArmRX = -0.35;
-          targetHeadRotZ = -0.14 + Math.sin(this.time * 3.8) * 0.05;
-          targetBodyRotZ = 0.06;
-          browLY = 0.02;
-          browRY = 0.02;
-          lowerLidL = Math.PI * 0.36;
-          lowerLidR = Math.PI * 0.36;
+          // Exact 30f timing: 4f prep -> 20f two rocks -> 6f settle
+          const u = this.actionDuration > 0 ? this.actionTimer / this.actionDuration : 0.5;
+          const raise = u < 0.13 ? u / 0.13 : u > 0.8 ? (1 - u) / 0.2 : 1;
+          const rock = u >= 0.13 && u <= 0.8 ? Math.sin(((u - 0.13) / 0.67) * Math.PI * 4) : 0;
+          targetArmRZ = (-1.55 + rock * 0.42) * raise;
+          targetArmRX = -0.35 * raise;
+          targetBodyRotZ = 0.06 * raise;
+          targetHeadRotZ = (-0.14 + rock * 0.05) * raise;
+          browLY = 0.02 * raise;
+          browRY = 0.02 * raise;
+          lowerLidL = Math.PI * (0.52 - 0.16 * raise);
+          lowerLidR = Math.PI * (0.52 - 0.16 * raise);
           mouthScaleX = 1.14;
           tailSpeed = m.tailFreq * 2.4;
           tailAmp = m.tailAmp * 1.4;
+          break;
+        }
+        case 'point': {
+          // Lean, extend arm, then eyes check the user saw!
+          const u = this.actionDuration > 0 ? this.actionTimer / this.actionDuration : 0.5;
+          const ext = u < 0.2 ? u / 0.2 : u > 0.82 ? (1 - u) / 0.18 : 1;
+          targetBodyRotZ = 0.1 * ext;
+          targetArmRZ = -1.35 * ext;
+          targetArmRX = -0.55 * ext;
+          targetHeadRotY = u < 0.52 ? 0.34 * ext : -0.1 * ext;
+          eyeExtraX = u < 0.52 ? 0.03 * ext : 0;
+          browLY = 0.024 * ext;
+          browRY = 0.01 * ext;
+          break;
+        }
+        case 'grab': {
+          // Reach, miss slightly, reach again, close both paws around token!
+          const u = this.actionDuration > 0 ? this.actionTimer / this.actionDuration : 0.5;
+          const tk = rig.progressTokens[0];
+          tk.visible = true;
+          if (u < 0.32) {
+            const p = u / 0.32;
+            targetArmLX = -0.9 * p;
+            targetArmRX = -0.4 * p;
+            targetBodyRotX = 0.14 * p;
+            tk.position.set(0.38, 0.55, 0.62);
+          } else if (u < 0.55) {
+            const p = (u - 0.32) / 0.23;
+            targetArmLX = -0.35;
+            targetArmRX = -0.95;
+            targetHeadRotX = 0.16;
+            tk.position.set(0.28 * (1 - p), 0.55 + Math.sin(p * Math.PI) * 0.06, 0.56);
+          } else {
+            const p = Math.min(1, (u - 0.55) / 0.25);
+            targetArmLX = -0.68;
+            targetArmRX = -0.68;
+            targetArmLZ = -0.32 * p;
+            targetArmRZ = 0.32 * p;
+            tk.position.set(0, 0.56, 0.48);
+            lowerLidL = Math.PI * 0.34;
+            lowerLidR = Math.PI * 0.34;
+            mouthScaleX = 1.18;
+          }
+          break;
+        }
+        case 'clap': {
+          // Paws meet with squash, bounce apart, meet faster each time!
+          const u = this.actionDuration > 0 ? this.actionTimer / this.actionDuration : 0;
+          const freq = 10 + u * 18;
+          const clap = Math.sin(u * freq);
+          const together = clap > 0.35 ? (clap - 0.35) / 0.65 : 0;
+          targetArmLX = -0.78;
+          targetArmRX = -0.78;
+          targetArmLZ = together * -0.58 + (1 - together) * 0.28;
+          targetArmRZ = together * 0.58 - (1 - together) * 0.28;
+          targetScaleY = 1 - together * 0.055;
+          targetScaleX = 1 + together * 0.04;
+          lowerLidL = Math.PI * 0.28;
+          lowerLidR = Math.PI * 0.28;
+          mouthScaleX = 1.22;
+          break;
+        }
+        case 'push': {
+          // Brace both paws, slide feet back with effort, then succeed!
+          const u = this.actionDuration > 0 ? this.actionTimer / this.actionDuration : 0;
+          if (u < 0.72) {
+            const tremble = Math.sin(this.time * 28) * 0.025;
+            targetBodyRotX = 0.28 + tremble;
+            targetBodyY = baseGroundY - 0.03;
+            targetArmLX = -1.15;
+            targetArmRX = -1.15;
+            const slide = Math.sin(u * Math.PI * 4) * 0.12;
+            targetFootLZ = rig.baseFootZ - 0.14 + slide;
+            targetFootRZ = rig.baseFootZ - 0.14 - slide;
+            browLZ = -0.14;
+            browRZ = 0.14;
+            mouthScaleX = 0.85;
+          } else {
+            const p = (u - 0.72) / 0.28;
+            targetBodyRotX = -0.08 * Math.sin(p * Math.PI);
+            targetArmLZ = 0.9 * Math.sin(p * Math.PI);
+            targetArmRZ = -0.9 * Math.sin(p * Math.PI);
+            lowerLidL = Math.PI * 0.3;
+            lowerLidR = Math.PI * 0.3;
+            mouthScaleX = 1.2;
+          }
+          break;
+        }
+        case 'trip': {
+          // Rare comic mishap: windmill arms -> gentle belly bounce -> check if anyone saw -> giggle -> shake off!
+          const u = this.actionDuration > 0 ? this.actionTimer / this.actionDuration : 0;
+          if (u < 0.22) {
+            const p = u / 0.22;
+            targetArmLZ = Math.sin(p * Math.PI * 5) * 1.4;
+            targetArmRZ = -Math.sin(p * Math.PI * 5) * 1.4;
+            targetBodyRotX = 0.38 * p;
+            targetBodyY = baseGroundY + Math.sin(p * Math.PI) * 0.1;
+            browLY = 0.032;
+            browRY = 0.032;
+          } else if (u < 0.45) {
+            const p = (u - 0.22) / 0.23;
+            const bounce = Math.abs(Math.sin(p * Math.PI * 1.5)) * (1 - p) * 0.07;
+            targetBodyRotX = 0.62;
+            targetBodyY = baseGroundY - 0.05 + bounce;
+            targetScaleX = 1.07;
+            targetScaleY = 0.9;
+            blinkAmt = 0.9;
+          } else if (u < 0.65) {
+            // Looks left/right to check if anyone saw!
+            const p = (u - 0.45) / 0.2;
+            targetBodyRotX = 0.42;
+            targetBodyY = baseGroundY - 0.04;
+            targetHeadRotY = Math.sin(p * Math.PI * 2) * 0.42;
+            eyeExtraX = Math.sin(p * Math.PI * 2) * 0.03;
+          } else if (u < 0.85) {
+            // Pushes up & giggles!
+            const p = (u - 0.65) / 0.2;
+            targetBodyRotX = 0.42 * (1 - p);
+            targetScaleY = 0.95 + Math.sin(p * Math.PI * 6) * 0.05;
+            lowerLidL = Math.PI * 0.26;
+            lowerLidR = Math.PI * 0.26;
+            mouthScaleX = 1.2;
+            this.blushBoost = Math.max(this.blushBoost, 0.8);
+          } else {
+            // Happy shake-off!
+            const p = (u - 0.85) / 0.15;
+            const shake = Math.sin(p * Math.PI * 6) * (1 - p);
+            targetHeadRotY = shake * 0.34;
+            targetBodyRotZ = shake * 0.12;
+          }
+          break;
+        }
+        case 'juggle': {
+          // Toss 1 -> 2 -> 3 progress tokens; 3rd lands on head -> freeze -> proud strike!
+          const u = this.actionDuration > 0 ? this.actionTimer / this.actionDuration : 0;
+          const t0 = rig.progressTokens[0];
+          const t1 = rig.progressTokens[1];
+          const t2 = rig.progressTokens[2];
+          t0.visible = true;
+          t1.visible = u > 0.24;
+          t2.visible = u > 0.5;
+          if (u < 0.72) {
+            const p = this.time * 4.8;
+            const a0 = Math.abs(Math.sin(p));
+            const a1 = Math.abs(Math.sin(p + 1.05));
+            const a2 = Math.abs(Math.sin(p + 2.1));
+            t0.position.set(Math.cos(p) * 0.42, 0.58 + a0 * 0.82, 0.34);
+            t1.position.set(Math.cos(p + 1.05) * 0.42, 0.58 + a1 * 0.88, 0.34);
+            t2.position.set(Math.cos(p + 2.1) * 0.42, 0.58 + a2 * 0.92, 0.34);
+            t0.rotation.z = p * 1.4;
+            t1.rotation.z = -p * 1.3;
+            t2.rotation.z = p * 1.6;
+            targetArmLX = -0.65 - Math.sin(p) * 0.32;
+            targetArmRX = -0.65 + Math.sin(p) * 0.32;
+            targetHeadRotX = -0.18;
+            eyeExtraY = 0.025;
+            eyeExtraX = Math.cos(p) * 0.028;
+          } else {
+            // 3rd token lands on head -> freeze, look up, then proud pose!
+            t0.position.set(-0.36, 0.54, 0.44);
+            t1.position.set(0.36, 0.54, 0.44);
+            t2.position.set(0, 1.54, 0.14);
+            targetHeadRotX = u < 0.84 ? -0.12 : 0;
+            eyeExtraY = u < 0.84 ? 0.04 : 0;
+            targetArmLZ = u >= 0.84 ? 0.9 : 0.1;
+            targetArmRZ = u >= 0.84 ? -0.9 : -0.1;
+            lowerLidL = Math.PI * 0.3;
+            lowerLidR = Math.PI * 0.3;
+            mouthScaleX = 1.24;
+          }
+          break;
+        }
+        case 'scarf_tie': {
+          // Chases scarf tail in a circle, wraps 3x, blinks, tugs down and beams!
+          const u = this.actionDuration > 0 ? this.actionTimer / this.actionDuration : 0;
+          if (u < 0.62) {
+            const p = u / 0.62;
+            targetBodyRotY = orbitYaw + p * Math.PI * 6;
+            targetBodyY = baseGroundY + Math.abs(Math.sin(p * Math.PI * 6)) * 0.05;
+            targetArmLX = -0.5;
+            targetArmRX = -0.5;
+            targetHeadRotY = 0.25;
+          } else if (u < 0.8) {
+            blinkAmt = 0.9;
+            targetScaleY = 0.94;
+          } else {
+            const p = (u - 0.8) / 0.2;
+            targetArmLX = -0.6 * (1 - p);
+            targetArmRX = -0.6 * (1 - p);
+            lowerLidL = Math.PI * 0.28;
+            lowerLidR = Math.PI * 0.28;
+            mouthScaleX = 1.24;
+            this.blushBoost = Math.max(this.blushBoost, 0.85);
+          }
+          break;
+        }
+        case 'parcel': {
+          // Circle parcel -> fail lift -> heave overhead -> tremble -> set down -> pat twice -> open with warm glow!
+          const u = this.actionDuration > 0 ? this.actionTimer / this.actionDuration : 0;
+          rig.parcelGroup.visible = true;
+          const glowMat = rig.parcelGlow.material as THREE.MeshBasicMaterial;
+          if (u < 0.25) {
+            const p = u / 0.25;
+            rig.parcelGroup.position.set(0, 0, 0.64);
+            rig.parcelLid.rotation.x = 0;
+            glowMat.opacity = 0;
+            targetBodyRotY = orbitYaw + Math.sin(p * Math.PI * 2) * 0.4;
+            targetHeadRotX = 0.22;
+          } else if (u < 0.55) {
+            // Heave overhead with trembling knees!
+            const p = (u - 0.25) / 0.3;
+            const tremble = Math.sin(this.time * 32) * 0.025;
+            rig.parcelGroup.position.set(0, 0.2 + p * 1.15, 0.18 + (1 - p) * 0.38);
+            targetArmLZ = 1.45;
+            targetArmRZ = -1.45;
+            targetBodyRotZ = tremble;
+            targetScaleY = 0.95;
+            targetHeadRotX = -0.1;
+          } else if (u < 0.72) {
+            // Set down & pat twice!
+            const p = (u - 0.55) / 0.17;
+            rig.parcelGroup.position.set(0, Math.max(0, 1.35 * (1 - Math.min(1, p * 2))), 0.58);
+            const pat = Math.abs(Math.sin(p * Math.PI * 4)) * 0.35;
+            targetArmLX = -0.6 - pat;
+            targetArmRX = -0.6 - pat;
+          } else {
+            // Open with golden glow spilling onto the face!
+            const p = (u - 0.72) / 0.28;
+            rig.parcelGroup.position.set(0, 0, 0.58);
+            rig.parcelLid.rotation.x = -1.5 * Math.min(1, p * 1.5);
+            glowMat.opacity = Math.sin(p * Math.PI) * 0.85;
+            targetArmLZ = 1.15 * Math.sin(p * Math.PI);
+            targetArmRZ = -1.15 * Math.sin(p * Math.PI);
+            lowerLidL = Math.PI * 0.26;
+            lowerLidR = Math.PI * 0.26;
+            mouthScaleX = 1.28;
+            this.blushBoost = Math.max(this.blushBoost, 0.95);
+          }
+          break;
+        }
+        case 'balance': {
+          // Arms out, tips left/right with counter-balancing tail & ears, 6f hold on danger pose, bow!
+          const u = this.actionDuration > 0 ? this.actionTimer / this.actionDuration : 0;
+          if (u < 0.72) {
+            const p = u / 0.72;
+            const tip = p > 0.42 && p < 0.54 ? 0.34 : Math.sin(p * Math.PI * 3) * 0.26;
+            targetBodyRotZ = tip;
+            targetHeadRotZ = -tip * 0.6;
+            targetArmLZ = 1.12;
+            targetArmRZ = -1.12;
+            customTailOverride = true;
+            tailTargetYaw = -tip * 2.1;
+            tailTargetPitch = 0.2;
+          } else {
+            const p = (u - 0.72) / 0.28;
+            targetBodyRotX = Math.sin(p * Math.PI) * 0.32;
+            targetArmLZ = 0.3;
+            targetArmRZ = -0.3;
+            lowerLidL = Math.PI * 0.3;
+            lowerLidR = Math.PI * 0.3;
+          }
+          break;
+        }
+        case 'paint': {
+          // Dip paw, paint arc mark beside body, step back, squint, dot, nod!
+          const u = this.actionDuration > 0 ? this.actionTimer / this.actionDuration : 0;
+          rig.paintMark.visible = u > 0.22;
+          const pmMat = rig.paintMark.material as THREE.MeshBasicMaterial;
+          pmMat.opacity = u > 0.22 ? Math.min(0.95, (u - 0.22) * 2.5) * (u > 0.88 ? (1 - u) / 0.12 : 1) : 0;
+          if (u < 0.25) {
+            targetArmRX = -0.7;
+            targetHeadRotX = 0.2;
+          } else if (u < 0.62) {
+            const p = (u - 0.25) / 0.37;
+            targetArmRZ = -1.1 + Math.sin(p * Math.PI * 2) * 0.42;
+            targetArmRX = -0.75;
+            targetHeadRotY = 0.28;
+          } else {
+            targetBodyX = -0.14;
+            targetHeadRotY = 0.2;
+            targetHeadRotX = Math.sin((u - 0.62) * Math.PI * 6) * 0.1;
+            upperLidL = -Math.PI * 0.24; // thoughtful squint!
+            mouthScaleX = 1.16;
+          }
+          break;
+        }
+        case 'petal': {
+          // Stalk drifting petal -> wiggle -> pounce miss -> sit sigh -> lands on nose -> cross eyes & smile!
+          const u = this.actionDuration > 0 ? this.actionTimer / this.actionDuration : 0;
+          rig.floatingPetal.visible = true;
+          if (u < 0.35) {
+            const p = u / 0.35;
+            rig.floatingPetal.position.set(0.32 + Math.sin(p * Math.PI * 3) * 0.22, 1.35 - p * 0.35, 0.52);
+            targetBodyY = baseGroundY - 0.04;
+            targetBodyRotZ = Math.sin(this.time * 22) * 0.08; // wiggle bottom!
+            targetHeadRotX = -0.18;
+          } else if (u < 0.58) {
+            const p = (u - 0.35) / 0.23;
+            targetBodyY = baseGroundY + Math.sin(p * Math.PI) * 0.22;
+            targetArmLX = -0.9;
+            targetArmRX = -0.9;
+            rig.floatingPetal.position.set(-0.22, 1.25 - p * 0.2, 0.58);
+          } else {
+            // Sits down, petal lands gently right on nose!
+            const p = (u - 0.58) / 0.42;
+            targetBodyY = baseGroundY - 0.05;
+            rig.floatingPetal.position.set(0, 1.02 + Math.max(0, (1 - p * 2.2) * 0.42), 0.58);
+            rig.floatingPetal.rotation.set(0.2, Math.sin(p * 4) * 0.2, 0.15);
+            if (p > 0.42) {
+              eyeCross = 0.26;
+              lowerLidL = Math.PI * 0.3;
+              lowerLidR = Math.PI * 0.3;
+              mouthScaleX = 1.2;
+            }
+          }
+          break;
+        }
+        case 'milestone_dance': {
+          // 1. Two bounces -> 2. Step L/R -> 3. Arms up spin (growth-aware!) -> 4. Three stamps -> 5. Big leap + 4f freeze -> 6. Final pose!
+          const u = this.actionDuration > 0 ? this.actionTimer / this.actionDuration : 0;
+          if (u < 0.18) {
+            const b = Math.abs(Math.sin((u / 0.18) * Math.PI * 2));
+            targetBodyY = baseGroundY + b * 0.08;
+            targetScaleY = 1 + (b > 0.4 ? 0.05 : -0.05);
+          } else if (u < 0.36) {
+            const s = Math.sin(((u - 0.18) / 0.18) * Math.PI * 2);
+            targetBodyX = s * 0.18;
+            targetBodyRotZ = s * 0.15;
+          } else if (u < 0.58) {
+            const p = (u - 0.36) / 0.22;
+            targetArmLZ = 1.45;
+            targetArmRZ = -1.45;
+            targetBodyRotY = orbitYaw + p * Math.PI * 2;
+            // Stage 2 falls adorably; Stage 3 wobbles; Stage 4/5 clean!
+            if (rig.stage <= 2) {
+              targetBodyRotX = Math.sin(p * Math.PI) * 0.5;
+              targetBodyY = baseGroundY - 0.04;
+            } else if (rig.stage === 3) {
+              targetBodyRotZ = Math.sin(p * Math.PI * 5) * 0.18;
+            }
+          } else if (u < 0.72) {
+            const st = Math.abs(Math.sin(((u - 0.58) / 0.14) * Math.PI * 3));
+            targetBodyY = baseGroundY + st * 0.06;
+            targetFootLY = 0.12 + st * 0.08;
+            targetFootRY = 0.12 + (1 - st) * 0.08;
+            lowerLidL = Math.PI * 0.24;
+            lowerLidR = Math.PI * 0.24;
+          } else if (u < 0.9) {
+            const p = (u - 0.72) / 0.18;
+            const arc = p > 0.42 && p < 0.58 ? 1.0 : Math.sin(p * Math.PI); // 4-frame peak freeze!
+            targetBodyY = baseGroundY + arc * 0.36;
+            targetArmLZ = 1.38 * arc;
+            targetArmRZ = -1.38 * arc;
+          } else {
+            const p = (u - 0.9) / 0.1;
+            targetScaleY = 1 - Math.sin(p * Math.PI) * 0.08;
+            targetArmLZ = 1.15;
+            targetArmRZ = -1.15;
+            mouthScaleX = 1.28;
+            mouthScaleY = 1.24;
+          }
+          break;
+        }
+        case 'peek_entrance': {
+          // Ear twitch -> duck -> tilted smile -> 6f crouch -> hop -> deep squash & 2 wobbles!
+          const u = this.actionDuration > 0 ? this.actionTimer / this.actionDuration : 0;
+          if (u < 0.38) {
+            targetHeadRotZ = -0.22;
+            targetHeadRotY = Math.sin(u * 18) * 0.24;
+            targetScaleY = 0.94;
+          } else if (u < 0.52) {
+            // 6f crouch anticipation
+            const p = (u - 0.38) / 0.14;
+            targetScaleY = 1 - 0.12 * p;
+            targetScaleX = 1 + 0.08 * p;
+            targetBodyY = baseGroundY - 0.04 * p;
+          } else if (u < 0.78) {
+            const p = (u - 0.52) / 0.26;
+            const arc = Math.sin(p * Math.PI);
+            targetBodyY = baseGroundY + arc * 0.28;
+            targetScaleY = 1 + arc * 0.08;
+            targetArmLZ = 0.9 * arc;
+            targetArmRZ = -0.9 * arc;
+          } else {
+            const p = (u - 0.78) / 0.22;
+            targetScaleY = 1 - Math.sin(p * Math.PI) * 0.09 * (1 - p);
+            targetBodyRotZ = Math.sin(p * Math.PI * 3) * 0.09 * (1 - p);
+            lowerLidL = Math.PI * 0.32;
+            lowerLidR = Math.PI * 0.32;
+            mouthScaleX = 1.2;
+          }
+          break;
+        }
+        case 'discovery': {
+          // Eyes snap -> head turns -> funny skid -> lean in -> poke -> jump back -> brave poke!
+          const u = this.actionDuration > 0 ? this.actionTimer / this.actionDuration : 0;
+          if (u < 0.25) {
+            eyeExtraX = 0.04;
+            targetHeadRotY = u > 0.1 ? 0.34 : 0;
+          } else if (u < 0.45) {
+            targetBodyRotZ = -0.14; // funny skid lean!
+            targetBodyRotX = 0.14;
+            browLY = 0.032;
+            browRY = 0.032;
+          } else if (u < 0.65) {
+            targetArmRX = -0.95;
+            targetBodyRotX = 0.2;
+          } else if (u < 0.8) {
+            const p = (u - 0.65) / 0.15;
+            targetBodyY = baseGroundY + Math.sin(p * Math.PI) * 0.14;
+            targetArmLZ = 0.7;
+            targetArmRZ = -0.7;
+          } else {
+            targetArmRX = -0.9;
+            targetBodyRotX = 0.14;
+            lowerLidL = Math.PI * 0.32;
+            lowerLidR = Math.PI * 0.32;
+          }
+          break;
+        }
+        case 'goodbye': {
+          const u = this.actionDuration > 0 ? this.actionTimer / this.actionDuration : 0;
+          targetArmRZ = -1.55 + Math.sin(this.time * 12) * 0.42;
+          targetHeadRotY = u > 0.5 ? -0.35 : 0;
+          targetHeadRotZ = -0.1;
+          lowerLidL = Math.PI * 0.34;
+          lowerLidR = Math.PI * 0.34;
+          mouthScaleX = 1.15;
+          break;
+        }
+        case 'pretend_cross': {
+          // Cute pretend cross look that melts into a warm smile!
+          const u = this.actionDuration > 0 ? this.actionTimer / this.actionDuration : 0;
+          if (u < 0.55) {
+            targetScaleY = 0.94 + Math.sin(u * Math.PI * 6) * 0.03;
+            browLZ = -0.2;
+            browRZ = 0.2;
+            targetArmLZ = -0.32;
+            targetArmRZ = 0.32;
+            mouthScaleX = 0.82;
+            mouthScaleY = 0.8;
+          } else {
+            const p = (u - 0.55) / 0.45;
+            browLZ = -0.2 * (1 - p);
+            browRZ = 0.2 * (1 - p);
+            lowerLidL = Math.PI * (0.52 - 0.2 * p);
+            lowerLidR = Math.PI * (0.52 - 0.2 * p);
+            mouthScaleX = 1 + 0.2 * p;
+            this.blushBoost = Math.max(this.blushBoost, p * 0.7);
+          }
           break;
         }
         case 'spin': {
@@ -953,35 +1629,78 @@ export class PetAnimationEngine {
       targetBodyY += 0.045 + Math.sin(this.time * 1.9) * 0.022;
     }
 
+    // Detect walk-to-stop transition for charming head overshoot & 2-wobble settle!
+    if (this.wasWalking && !isWalkingFrame) {
+      this.headOvershootX.vel += 2.6;
+      if (rig.scarfTailA) this.scarfASpring.vel += 4.2; // scarf springs forward on stop!
+    }
+    this.wasWalking = isWalkingFrame;
+
     // Apply primary body, head & limb transforms smoothly (preserving permanent stageScale!)
     const sBase = rig.stageScale || 1.0;
     const prevSquashY = Math.max(0.65, rig.bodyGroup.scale.y / Math.max(0.01, sBase));
     const nextSquashY = THREE.MathUtils.damp(prevSquashY, targetScaleY, 16, safeDt);
-    const invRoot = 1 / Math.sqrt(Math.max(0.65, nextSquashY));
-    rig.bodyGroup.position.x = THREE.MathUtils.damp(rig.bodyGroup.position.x, targetBodyX, 10, safeDt);
-    rig.bodyGroup.position.y = THREE.MathUtils.damp(rig.bodyGroup.position.y, targetBodyY, 14, safeDt);
-    rig.bodyGroup.position.z = THREE.MathUtils.damp(rig.bodyGroup.position.z, targetBodyZ, 10, safeDt);
-    rig.bodyGroup.scale.set(sBase * invRoot, sBase * nextSquashY, sBase * invRoot);
+    const derivedWidth = targetScaleX !== 1.0 ? targetScaleX : 1 / Math.sqrt(Math.max(0.65, nextSquashY));
+    const prevSquashX = Math.max(0.65, rig.bodyGroup.scale.x / Math.max(0.01, sBase));
+    const nextSquashX = THREE.MathUtils.damp(prevSquashX, derivedWidth, 16, safeDt);
+    rig.bodyGroup.position.x = THREE.MathUtils.damp(rig.bodyGroup.position.x, targetBodyX, 12, safeDt);
+    rig.bodyGroup.position.y = THREE.MathUtils.damp(rig.bodyGroup.position.y, targetBodyY, 16, safeDt);
+    rig.bodyGroup.position.z = THREE.MathUtils.damp(rig.bodyGroup.position.z, targetBodyZ, 12, safeDt);
+    rig.bodyGroup.scale.set(sBase * nextSquashX, sBase * nextSquashY, sBase * nextSquashX);
 
-    rig.root.rotation.y = THREE.MathUtils.damp(rig.root.rotation.y, targetBodyRotY, 8, safeDt);
-    rig.chestGroup.rotation.x = THREE.MathUtils.damp(rig.chestGroup.rotation.x, targetBodyRotX, 11, safeDt);
-    rig.chestGroup.rotation.z = THREE.MathUtils.damp(rig.chestGroup.rotation.z, targetBodyRotZ, 11, safeDt);
+    rig.root.rotation.y = THREE.MathUtils.damp(rig.root.rotation.y, targetBodyRotY, 8.5, safeDt);
+    rig.chestGroup.rotation.x = THREE.MathUtils.damp(rig.chestGroup.rotation.x, targetBodyRotX, 12, safeDt);
+    rig.chestGroup.rotation.z = THREE.MathUtils.damp(rig.chestGroup.rotation.z, targetBodyRotZ, 12, safeDt);
 
-    rig.headGroup.rotation.x = THREE.MathUtils.damp(rig.headGroup.rotation.x, targetHeadRotX, 9, safeDt);
-    rig.headGroup.rotation.y = THREE.MathUtils.damp(rig.headGroup.rotation.y, targetHeadRotY, 8, safeDt);
-    rig.headGroup.rotation.z = THREE.MathUtils.damp(rig.headGroup.rotation.z, targetHeadRotZ, 8, safeDt);
+    // 2-frame delayed head follow-through (arrives after body, up to 6° side tilt lag, overshoots on stop!)
+    const headLagY = this.headLagYSpring.update(-clampedVy * 0.036, 130, 12, safeDt);
+    const headLagZ = this.headLagZSpring.update(THREE.MathUtils.clamp(-targetBodyRotZ * 0.85, -0.105, 0.105), 115, 10, safeDt);
+    const headStopOvershoot = this.headOvershootX.update(0, 140, 8.5, safeDt);
+    rig.headGroup.position.y = rig.baseHeadY + headLagY;
+    rig.headGroup.rotation.x = THREE.MathUtils.damp(rig.headGroup.rotation.x, targetHeadRotX + headStopOvershoot, 9, safeDt);
+    rig.headGroup.rotation.y = THREE.MathUtils.damp(rig.headGroup.rotation.y, targetHeadRotY, 8.5, safeDt);
+    rig.headGroup.rotation.z = THREE.MathUtils.damp(rig.headGroup.rotation.z, targetHeadRotZ + headLagZ, 9, safeDt);
+
+    // Cheeks bounce 1 frame after the head!
+    const cheekBounceY = this.cheekBounceSpring.update(headLagY * 0.85, 220, 16, safeDt);
+    rig.cheekLeftMesh.position.y = -0.135 + cheekBounceY;
+    rig.cheekRightMesh.position.y = -0.135 + cheekBounceY;
 
     rig.leftArm.rotation.z = THREE.MathUtils.damp(rig.leftArm.rotation.z, targetArmLZ, 12, safeDt);
     rig.rightArm.rotation.z = THREE.MathUtils.damp(rig.rightArm.rotation.z, targetArmRZ, 12, safeDt);
     rig.leftArm.rotation.x = THREE.MathUtils.damp(rig.leftArm.rotation.x, targetArmLX, 12, safeDt);
     rig.rightArm.rotation.x = THREE.MathUtils.damp(rig.rightArm.rotation.x, targetArmRX, 12, safeDt);
 
-    rig.leftFoot.rotation.x = THREE.MathUtils.damp(rig.leftFoot.rotation.x, targetFootLX, 12, safeDt);
-    rig.rightFoot.rotation.x = THREE.MathUtils.damp(rig.rightFoot.rotation.x, targetFootRX, 12, safeDt);
-    rig.leftFoot.position.y = THREE.MathUtils.damp(rig.leftFoot.position.y, targetFootLY, 14, safeDt);
-    rig.rightFoot.position.y = THREE.MathUtils.damp(rig.rightFoot.position.y, targetFootRY, 14, safeDt);
+    // Hands drag 2 frames behind elbows for that soft wrist flick!
+    const armVelL = (rig.leftArm.rotation.x - this.prevArmLX) / Math.max(0.004, safeDt);
+    const armVelR = (rig.rightArm.rotation.x - this.prevArmRX) / Math.max(0.004, safeDt);
+    this.prevArmLX = rig.leftArm.rotation.x;
+    this.prevArmRX = rig.rightArm.rotation.x;
+    rig.leftHand.rotation.x = this.handLSpring.update(THREE.MathUtils.clamp(-armVelL * 0.08, -0.45, 0.45), 140, 12, safeDt);
+    rig.rightHand.rotation.x = this.handRSpring.update(THREE.MathUtils.clamp(-armVelR * 0.08, -0.45, 0.45), 140, 12, safeDt);
 
-    // === Facial Acting: Asymmetric Eyelids + Eye Tracking + Asymmetric Brows + Morphing Mouth ===
+    // Grounded zero-slide feet with contact flatten/widen & toe pitch
+    rig.leftFoot.rotation.x = THREE.MathUtils.damp(rig.leftFoot.rotation.x, targetFootLX, 16, safeDt);
+    rig.rightFoot.rotation.x = THREE.MathUtils.damp(rig.rightFoot.rotation.x, targetFootRX, 16, safeDt);
+    rig.leftFoot.position.x = THREE.MathUtils.damp(rig.leftFoot.position.x, targetFootLXPos, 14, safeDt);
+    rig.rightFoot.position.x = THREE.MathUtils.damp(rig.rightFoot.position.x, targetFootRXPos, 14, safeDt);
+    rig.leftFoot.position.y = THREE.MathUtils.damp(rig.leftFoot.position.y, targetFootLY, 18, safeDt);
+    rig.rightFoot.position.y = THREE.MathUtils.damp(rig.rightFoot.position.y, targetFootRY, 18, safeDt);
+    rig.leftFoot.position.z = THREE.MathUtils.damp(rig.leftFoot.position.z, targetFootLZ, 20, safeDt);
+    rig.rightFoot.position.z = THREE.MathUtils.damp(rig.rightFoot.position.z, targetFootRZ, 20, safeDt);
+    const fBaseL = rig.stage === 1 ? 0.74 : rig.stage === 2 ? 0.86 : rig.stage === 3 ? 0.95 : rig.stage === 4 ? 1.0 : 1.05;
+    rig.leftFoot.scale.set(
+      THREE.MathUtils.damp(rig.leftFoot.scale.x, fBaseL * targetFootLScale[0], 20, safeDt),
+      THREE.MathUtils.damp(rig.leftFoot.scale.y, fBaseL * targetFootLScale[1], 20, safeDt),
+      THREE.MathUtils.damp(rig.leftFoot.scale.z, fBaseL * targetFootLScale[2], 20, safeDt)
+    );
+    rig.rightFoot.scale.set(
+      THREE.MathUtils.damp(rig.rightFoot.scale.x, fBaseL * targetFootRScale[0], 20, safeDt),
+      THREE.MathUtils.damp(rig.rightFoot.scale.y, fBaseL * targetFootRScale[1], 20, safeDt),
+      THREE.MathUtils.damp(rig.rightFoot.scale.z, fBaseL * targetFootRScale[2], 20, safeDt)
+    );
+
+    // === Facial Acting: Eyes lead every decision! + Highlights jiggle on landing ===
     const blinkLidAngle = 0.045;
     const eyeMoveX = THREE.MathUtils.clamp((lookX * 0.3 + this.saccadeX) * 0.042 + eyeExtraX, -0.052, 0.052);
     const eyeMoveY = THREE.MathUtils.clamp((-lookY * 0.25 + this.saccadeY) * 0.036 + eyeExtraY, -0.042, 0.042);
@@ -989,36 +1708,42 @@ export class PetAnimationEngine {
     rig.eyeLeft.upperLid.rotation.x = THREE.MathUtils.damp(
       rig.eyeLeft.upperLid.rotation.x,
       THREE.MathUtils.lerp(upperLidL, blinkLidAngle, blinkAmt),
-      26,
+      28,
       safeDt
     );
     rig.eyeRight.upperLid.rotation.x = THREE.MathUtils.damp(
       rig.eyeRight.upperLid.rotation.x,
       THREE.MathUtils.lerp(upperLidR, blinkLidAngle, blinkAmt),
-      26,
+      28,
       safeDt
     );
     rig.eyeLeft.lowerLid.rotation.x = THREE.MathUtils.damp(
       rig.eyeLeft.lowerLid.rotation.x,
       THREE.MathUtils.lerp(lowerLidL, Math.PI * 0.48, blinkAmt * 0.35),
-      20,
+      22,
       safeDt
     );
     rig.eyeRight.lowerLid.rotation.x = THREE.MathUtils.damp(
       rig.eyeRight.lowerLid.rotation.x,
       THREE.MathUtils.lerp(lowerLidR, Math.PI * 0.48, blinkAmt * 0.35),
-      20,
+      22,
       safeDt
     );
 
-    // Smooth natural eyeball socket rotation (zero sliding flat sticker, zero cross-eyes!)
     const gazeYaw = THREE.MathUtils.clamp((lookX * 0.28 + this.saccadeX * 0.55) * 0.32 + eyeExtraX * 2.5, -0.16, 0.16);
     const gazePitch = THREE.MathUtils.clamp((lookY * 0.24 - this.saccadeY * 0.45) * 0.26 - eyeExtraY * 2.2, -0.13, 0.13);
 
-    rig.eyeLeft.pupilGroup.rotation.y = THREE.MathUtils.damp(rig.eyeLeft.pupilGroup.rotation.y, gazeYaw, m.saccadeSpeed, safeDt);
-    rig.eyeRight.pupilGroup.rotation.y = THREE.MathUtils.damp(rig.eyeRight.pupilGroup.rotation.y, gazeYaw, m.saccadeSpeed, safeDt);
-    rig.eyeLeft.pupilGroup.rotation.x = THREE.MathUtils.damp(rig.eyeLeft.pupilGroup.rotation.x, gazePitch, m.saccadeSpeed, safeDt);
-    rig.eyeRight.pupilGroup.rotation.x = THREE.MathUtils.damp(rig.eyeRight.pupilGroup.rotation.x, gazePitch, m.saccadeSpeed, safeDt);
+    rig.eyeLeft.pupilGroup.rotation.y = THREE.MathUtils.damp(rig.eyeLeft.pupilGroup.rotation.y, gazeYaw + eyeCross, m.saccadeSpeed * 1.15, safeDt);
+    rig.eyeRight.pupilGroup.rotation.y = THREE.MathUtils.damp(rig.eyeRight.pupilGroup.rotation.y, gazeYaw - eyeCross, m.saccadeSpeed * 1.15, safeDt);
+    rig.eyeLeft.pupilGroup.rotation.x = THREE.MathUtils.damp(rig.eyeLeft.pupilGroup.rotation.x, gazePitch, m.saccadeSpeed * 1.15, safeDt);
+    rig.eyeRight.pupilGroup.rotation.x = THREE.MathUtils.damp(rig.eyeRight.pupilGroup.rotation.x, gazePitch, m.saccadeSpeed * 1.15, safeDt);
+
+    // Subtle iris/catchlight jiggle on landing & wide pupils for curious creep / discovery
+    const landingJiggle = 1 + Math.min(0.08, Math.abs(clampedVy) * 0.025);
+    const pupilGrow = activeWalkStyle === 'creep' || effectiveAction === 'discovery' || effectiveAction === 'at_risk' ? 1.1 : 1.0;
+    const pScale = landingJiggle * pupilGrow;
+    rig.eyeLeft.pupilMesh.scale.setScalar(THREE.MathUtils.damp(rig.eyeLeft.pupilMesh.scale.x, pScale, 14, safeDt));
+    rig.eyeRight.pupilMesh.scale.setScalar(THREE.MathUtils.damp(rig.eyeRight.pupilMesh.scale.x, pScale, 14, safeDt));
 
     const browBaseY = rig.spec.eyeStyle.yOffset + rig.spec.eyeStyle.radius * 1.11 + 0.042;
     rig.leftBrow.position.y = THREE.MathUtils.damp(rig.leftBrow.position.y, browBaseY + browLY, 12, safeDt);
@@ -1032,61 +1757,64 @@ export class PetAnimationEngine {
       rig.mouthArc.rotation.z = THREE.MathUtils.damp(rig.mouthArc.rotation.z, mouthRotZ, 12, safeDt);
     }
 
-    const targetBlush = Math.min(0.76, 0.44 + this.blushBoost * 0.24 + (effectiveAction === 'celebrate' ? 0.16 : 0));
+    const targetBlush = Math.min(0.76, 0.44 + this.blushBoost * 0.24 + (effectiveAction === 'celebrate' ? 0.16 : 0) + walkingHum * 0.05);
     rig.cheekLeftMat.opacity = THREE.MathUtils.damp(rig.cheekLeftMat.opacity, targetBlush, 8, safeDt);
     rig.cheekRightMat.opacity = rig.cheekLeftMat.opacity;
 
-    // === Secondary Overlapping Physics (Ears, Scarf, Tail, Trunk, Wings, Yuzu Leaf) ===
+    // === Secondary Overlapping Physics (Ears flop down on rise / lift on drop, figure-8 tail, scarf drag) ===
     const earFlickL = this.beatType === 'earFlickL' ? Math.sin(this.beatElapsed * 16) * 0.28 : 0;
     const earFlickR = this.beatType === 'earFlickR' ? Math.sin(this.beatElapsed * 16) * 0.28 : 0;
-    const earLagTarget = reduceMotion ? 0 : clampedVy * -0.14 + smoothedDragTilt * 0.45 + earDroop;
+    const earLagTarget = reduceMotion ? 0 : clampedVy * -0.18 + smoothedDragTilt * 0.45 + earDroop + walkLeanStream * 0.42;
     const earLVal = this.earLSpring.update(earLagTarget + earFlickL, m.earStiffness, m.earDamping, safeDt);
     const earRVal = this.earRSpring.update(earLagTarget + earFlickR, m.earStiffness, m.earDamping, safeDt);
 
     if (rig.leftEar) {
-      rig.leftEar.rotation.x = earLVal * 0.75 + (reduceMotion ? 0 : Math.sin(this.time * 1.9) * 0.035);
+      rig.leftEar.rotation.x = earLVal * 0.78 + (reduceMotion ? 0 : Math.sin(this.time * 1.9) * 0.035);
       if (rig.spec.earStyle === 'elephant') {
         rig.leftEar.rotation.y = Math.sin(this.time * 1.7) * 0.14 + earLVal * 0.35;
       }
     }
     if (rig.rightEar) {
-      rig.rightEar.rotation.x = earRVal * 0.75 - (reduceMotion ? 0 : Math.sin(this.time * 1.9 + 0.6) * 0.035);
+      rig.rightEar.rotation.x = earRVal * 0.78 - (reduceMotion ? 0 : Math.sin(this.time * 1.9 + 0.6) * 0.035);
       if (rig.spec.earStyle === 'elephant') {
         rig.rightEar.rotation.y = -Math.sin(this.time * 1.7) * 0.14 - earRVal * 0.35;
       }
     }
     if (rig.leftEarTip) {
-      const tipL = this.earTipLSpring.update(earLVal * 1.45, m.earStiffness * 0.6, m.earDamping * 0.75, safeDt);
+      const tipL = this.earTipLSpring.update(earLVal * 1.55, m.earStiffness * 0.55, m.earDamping * 0.72, safeDt);
       rig.leftEarTip.rotation.x = tipL;
-      rig.leftEarTip.rotation.z = rig.spec.earStyle === 'floppy' ? 0.35 + tipL * 0.35 : 0;
+      rig.leftEarTip.rotation.z = rig.spec.earStyle === 'floppy' ? 0.35 + tipL * 0.38 : 0;
     }
     if (rig.rightEarTip) {
-      const tipR = this.earTipRSpring.update(earRVal * 1.45, m.earStiffness * 0.6, m.earDamping * 0.75, safeDt);
+      const tipR = this.earTipRSpring.update(earRVal * 1.55, m.earStiffness * 0.55, m.earDamping * 0.72, safeDt);
       rig.rightEarTip.rotation.x = tipR;
-      rig.rightEarTip.rotation.z = rig.spec.earStyle === 'floppy' ? -0.35 - tipR * 0.35 : 0;
+      rig.rightEarTip.rotation.z = rig.spec.earStyle === 'floppy' ? -0.35 - tipR * 0.38 : 0;
     }
 
     if (rig.tailBase && !reduceMotion) {
-      const baseWag = Math.sin(this.time * tailSpeed) * tailAmp;
+      const baseWag = customTailOverride ? tailTargetYaw : Math.sin(this.time * tailSpeed) * tailAmp;
+      const basePitch = customTailOverride ? tailTargetPitch : Math.sin(this.time * tailSpeed * 2) * tailAmp * 0.32 - clampedVy * 0.09 + walkLeanStream * 0.3;
       rig.tailBase.rotation.y = THREE.MathUtils.damp(rig.tailBase.rotation.y, baseWag, 14, safeDt);
-      rig.tailBase.rotation.x = THREE.MathUtils.damp(rig.tailBase.rotation.x, -clampedVy * 0.09, 10, safeDt);
+      rig.tailBase.rotation.x = THREE.MathUtils.damp(rig.tailBase.rotation.x, basePitch, 10, safeDt);
       if (rig.tailTip) {
-        const delayedTarget = Math.sin(this.time * tailSpeed - 0.85) * tailAmp * 1.25;
-        rig.tailTip.rotation.y = this.tailTipSpring.update(delayedTarget, 120, 8.5, safeDt) * 0.65;
+        const delayedTarget = customTailOverride
+          ? tailTargetYaw * 1.35
+          : Math.sin(this.time * tailSpeed - 0.85) * tailAmp * 1.25;
+        rig.tailTip.rotation.y = this.tailTipSpring.update(delayedTarget, 110, 8.0, safeDt) * 0.68;
       }
     }
 
     if (rig.scarfTailA) {
       const sA = this.scarfASpring.update(
-        smoothedDragTilt * 1.15 - clampedVy * 0.14 + Math.sin(this.time * 2.1) * 0.06,
-        95,
-        7.5,
+        smoothedDragTilt * 1.15 - clampedVy * 0.14 - walkLeanStream * 0.75 + Math.sin(this.time * 2.1) * 0.06,
+        90,
+        7.0,
         safeDt
       );
       rig.scarfTailA.rotation.z = sA;
-      rig.scarfTailA.rotation.x = Math.abs(clampedVy) * 0.12 + 0.06;
+      rig.scarfTailA.rotation.x = Math.abs(clampedVy) * 0.12 + 0.06 + walkLeanStream * 0.4;
       if (rig.scarfTailB) {
-        rig.scarfTailB.rotation.z = this.scarfBSpring.update(sA * 1.35 + Math.sin(this.time * 2.1 - 0.7) * 0.08, 70, 6.2, safeDt);
+        rig.scarfTailB.rotation.z = this.scarfBSpring.update(sA * 1.35 + Math.sin(this.time * 2.1 - 0.7) * 0.08, 66, 5.8, safeDt);
       }
     }
 

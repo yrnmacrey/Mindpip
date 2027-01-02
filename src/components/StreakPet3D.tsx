@@ -17,6 +17,22 @@ export type Pet3DPose =
   | 'bounce'
   | 'celebrate'
   | 'wave'
+  | 'point'
+  | 'grab'
+  | 'clap'
+  | 'push'
+  | 'trip'
+  | 'juggle'
+  | 'scarf_tie'
+  | 'parcel'
+  | 'balance'
+  | 'paint'
+  | 'petal'
+  | 'milestone_dance'
+  | 'peek_entrance'
+  | 'discovery'
+  | 'goodbye'
+  | 'pretend_cross'
   | 'sleep'
   | 'peek'
   | 'curious'
@@ -24,7 +40,14 @@ export type Pet3DPose =
   | 'boop'
   | 'jump'
   | 'walk'
+  | 'skip'
   | 'run'
+  | 'march'
+  | 'creep'
+  | 'shuffle'
+  | 'at_risk'
+  | 'toddle'
+  | 'carry'
   | 'sit'
   | 'dance'
   | 'play'
@@ -58,6 +81,7 @@ export interface StreakPet3DProps {
   dragVelocityX?: number;
   actionSeq?: number;
   actionName?: ActingAction;
+  walkCyclePhase?: number;
   showCushion?: boolean;
   showEnvironment?: boolean;
   homeEnv?: PetHomeEnv;
@@ -90,12 +114,13 @@ function mapPoseToAction(pose: Pet3DPose): ActingAction {
   return pose;
 }
 
-function mapPoseTo2D(pose: Pet3DPose): 'idle' | 'bounce' | 'celebrate' | 'wave' | 'nap' | 'peek' {
-  if (pose === 'sleep') return 'nap';
-  if (pose === 'milestone') return 'celebrate';
-  if (pose === 'welcome_back') return 'wave';
-  if (pose === 'jump' || pose === 'spin' || pose === 'boop' || pose === 'giggle' || pose === 'dizzy' || pose === 'walk' || pose === 'run' || pose === 'dance' || pose === 'play' || pose === 'wakeup' || pose === 'surprised') return 'bounce';
-  if (pose === 'curious' || pose === 'confused' || pose === 'mischievous' || pose === 'pleading' || pose === 'shy') return 'peek';
+function mapPoseTo2D(pose: Pet3DPose): 'idle' | 'walk' | 'bounce' | 'celebrate' | 'wave' | 'nap' | 'peek' {
+  if (pose === 'sleep' || pose === 'shuffle') return 'nap';
+  if (pose === 'milestone' || pose === 'milestone_dance' || pose === 'parcel' || pose === 'juggle' || pose === 'clap') return 'celebrate';
+  if (pose === 'welcome_back' || pose === 'goodbye' || pose === 'point') return 'wave';
+  if (pose === 'walk' || pose === 'skip' || pose === 'run' || pose === 'march' || pose === 'creep' || pose === 'at_risk' || pose === 'toddle' || pose === 'carry') return 'walk';
+  if (pose === 'jump' || pose === 'spin' || pose === 'boop' || pose === 'giggle' || pose === 'dizzy' || pose === 'dance' || pose === 'play' || pose === 'wakeup' || pose === 'surprised' || pose === 'trip' || pose === 'scarf_tie' || pose === 'peek_entrance') return 'bounce';
+  if (pose === 'curious' || pose === 'confused' || pose === 'mischievous' || pose === 'pleading' || pose === 'shy' || pose === 'discovery' || pose === 'petal' || pose === 'paint' || pose === 'balance' || pose === 'grab' || pose === 'push' || pose === 'pretend_cross') return 'peek';
   if (pose === 'sit' || pose === 'concerned' || pose === 'sad' || pose === 'encouraging' || pose === 'proud') return 'idle';
   return pose;
 }
@@ -117,6 +142,7 @@ export function StreakPet3D({
   dragVelocityX = 0,
   actionSeq,
   actionName,
+  walkCyclePhase,
   showCushion = false,
   showEnvironment = false,
   homeEnv = 'studio',
@@ -138,6 +164,7 @@ export function StreakPet3D({
     dragVelocityX,
     actionSeq,
     actionName,
+    walkCyclePhase,
     autonomousEnabled,
     reduceMotion,
   });
@@ -151,6 +178,7 @@ export function StreakPet3D({
     dragVelocityX,
     actionSeq,
     actionName,
+    walkCyclePhase,
     autonomousEnabled,
     reduceMotion,
   };
@@ -347,6 +375,7 @@ export function StreakPet3D({
         autonomousEnabled: cur.autonomousEnabled,
         actionSeq: cur.actionSeq,
         actionName: cur.actionName,
+        walkCyclePhase: cur.walkCyclePhase,
       });
 
       if (env && !cur.reduceMotion) {

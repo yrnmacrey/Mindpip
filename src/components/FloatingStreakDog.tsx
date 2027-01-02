@@ -59,6 +59,7 @@ interface MotionRenderState {
   opacity: number;
   facingYaw: number;
   tiltZ: number;
+  walkCyclePhase?: number;
 }
 
 function buildLayoutContext(
@@ -241,6 +242,7 @@ export function FloatingStreakDog({
         opacity: sample.opacity,
         facingYaw: sample.facingYaw,
         tiltZ: sample.tiltZ * intensityScale,
+        walkCyclePhase: sample.walkCyclePhase,
       });
 
       if (sample.done) {
@@ -288,42 +290,55 @@ export function FloatingStreakDog({
       lastMoveAtRef.current = Date.now();
       setCurrentZoneId(target.zone.id);
 
+      const walkLike =
+        mode === 'walk' ||
+        mode === 'skip' ||
+        mode === 'run' ||
+        mode === 'march' ||
+        mode === 'creep' ||
+        mode === 'shuffle' ||
+        mode === 'at_risk' ||
+        mode === 'toddle' ||
+        mode === 'carry';
+
       const moveState: PetBehaviourState =
-        mode === 'walk'
-          ? 'WALKING'
-          : mode === 'hop'
-            ? 'HOPPING'
-            : mode === 'run'
-              ? 'RUNNING'
-              : mode === 'teleport'
-                ? 'TELEPORTING'
+        mode === 'hop'
+          ? 'HOPPING'
+          : mode === 'run'
+            ? 'RUNNING'
+            : mode === 'teleport'
+              ? 'TELEPORTING'
+              : walkLike
+                ? 'WALKING'
                 : 'RESTING';
 
       machineRef.current.setState(moveState);
-      setPose(
-        mode === 'walk'
-          ? 'walk'
-          : mode === 'run'
-            ? 'run'
-            : mode === 'hop'
-              ? 'jump'
-              : mode === 'teleport'
-                ? 'spin'
-                : 'idle'
-      );
-      setActionName(
-        mode === 'walk'
-          ? 'walk'
-          : mode === 'run'
-            ? 'run'
-            : mode === 'hop'
-              ? 'jump'
-              : mode === 'teleport'
-                ? 'spin'
-                : 'boop'
-      );
+      const nextPose: Pet3DPose =
+        mode === 'hop'
+          ? 'jump'
+          : mode === 'teleport'
+            ? 'spin'
+            : mode === 'snap'
+              ? 'pretend_cross'
+              : mode;
+      setPose(nextPose);
+      setActionName(nextPose);
       setActionSeq((s) => s + 1);
-      setMood(mode === 'run' ? 'excited' : mode === 'teleport' ? 'mischievous' : 'curious');
+      setMood(
+        mode === 'run' || mode === 'skip'
+          ? 'excited'
+          : mode === 'march'
+            ? 'proud'
+            : mode === 'shuffle'
+              ? 'sleepy'
+              : mode === 'at_risk'
+                ? 'pleading'
+                : mode === 'teleport'
+                  ? 'mischievous'
+                  : mode === 'snap'
+                    ? 'happy'
+                    : 'curious'
+      );
 
       if (mode === 'hop') playPetSound('hop');
       else if (mode === 'teleport') {
@@ -339,6 +354,7 @@ export function FloatingStreakDog({
         fromY: from.y,
         toX: target.x,
         toY: target.y,
+        petSizePx: size,
         targetYaw: target.yaw,
         onMidpoint: () => {
           if (mode === 'teleport') {
@@ -349,14 +365,20 @@ export function FloatingStreakDog({
           updatePrefs({
             savedZoneByPage: { ...prefs.savedZoneByPage, [activeNav]: target.zone.id },
           });
-          setPose('curious');
-          setMood('happy');
-          machineRef.current.setState('LOOKING_AROUND');
+          if (mode === 'snap') {
+            setPose('pretend_cross');
+            setMood('happy');
+            machineRef.current.setState('INTERACTING');
+          } else {
+            setPose('curious');
+            setMood('happy');
+            machineRef.current.setState('LOOKING_AROUND');
+          }
           if (settleTimerRef.current) window.clearTimeout(settleTimerRef.current);
           settleTimerRef.current = window.setTimeout(() => {
             setPose('idle');
             machineRef.current.setState('IDLE');
-          }, 1200);
+          }, mode === 'snap' ? 1800 : 1200);
         },
       });
       ensureMoveLoop();
@@ -452,8 +474,114 @@ export function FloatingStreakDog({
     const onCommand = (e: Event) => {
       const cmd = (e as CustomEvent<PetRemoteCommand>).detail;
       if (!cmd) return;
-      if (cmd === 'home') returnHome('walk');
-      else relocateNow(cmd);
+      if (cmd === 'home') {
+        returnHome('walk');
+      } else if (cmd === 'crossing') {
+        // Complete story-driven crossing along the bottom walking lane (shorter on phones!)
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const size = getPetSizeForViewport(vw);
+        const laneY = Math.max(80, vh - size - 22);
+        const isPhone = vw < 640;
+        const startX = isPhone ? 18 : 24;
+        const midX = isPhone ? vw * 0.42 : vw * 0.36;
+        const endX = Math.max(startX + 120, vw - size - (isPhone ? 24 : 56));
+        moverRef.current.cancel();
+        setRenderPos({
+          x: startX,
+          y: laneY,
+          arcOffsetY: 0,
+          scaleX: 1,
+          scaleY: 1,
+          opacity: 1,
+          facingYaw: 0.4,
+          tiltZ: 0,
+        });
+        runAction('peek_entrance', 'curious', 'GREETING', 2200, `Here comes ${pet.petName}!`);
+        window.setTimeout(() => {
+          moverRef.current.startMove({
+            mode: current.stage === 1 ? 'toddle' : 'walk',
+            fromX: startX,
+            fromY: laneY,
+            toX: midX,
+            toY: laneY,
+            petSizePx: size,
+            targetYaw: 0.92,
+            onArrive: () => {
+              runAction('discovery', 'curious', 'EXPLORING', 2400, 'Ooh, what is that?');
+              window.setTimeout(() => {
+                moverRef.current.startMove({
+                  mode: isPhone ? 'skip' : 'walk',
+                  fromX: midX,
+                  fromY: laneY,
+                  toX: endX,
+                  toY: laneY,
+                  petSizePx: size,
+                  targetYaw: 0,
+                  onArrive: () => {
+                    runAction('wave', 'happy', 'CELEBRATING', 2000, `${streak}-day streak!`, true);
+                  },
+                });
+                setPose(isPhone ? 'skip' : 'walk');
+                setActionName(isPhone ? 'skip' : 'walk');
+                setActionSeq((s) => s + 1);
+                ensureMoveLoop();
+              }, 2400);
+            },
+          });
+          setPose(current.stage === 1 ? 'toddle' : 'walk');
+          setActionName(current.stage === 1 ? 'toddle' : 'walk');
+          setActionSeq((s) => s + 1);
+          ensureMoveLoop();
+        }, 2200);
+      } else if (
+        cmd === 'walk' ||
+        cmd === 'skip' ||
+        cmd === 'hop' ||
+        cmd === 'run' ||
+        cmd === 'march' ||
+        cmd === 'creep' ||
+        cmd === 'shuffle' ||
+        cmd === 'at_risk' ||
+        cmd === 'toddle' ||
+        cmd === 'teleport'
+      ) {
+        relocateNow(cmd);
+      } else {
+        // Dexterity routines & gestures
+        const moodMap: Partial<Record<PetRemoteCommand, PetMood>> = {
+          juggle: 'excited',
+          parcel: 'proud',
+          petal: 'curious',
+          balance: 'proud',
+          paint: 'curious',
+          scarf_tie: 'happy',
+          milestone_dance: 'celebrating',
+          trip: 'surprised',
+          clap: 'excited',
+          wave: 'happy',
+        };
+        const durMap: Partial<Record<PetRemoteCommand, number>> = {
+          juggle: 4400,
+          parcel: 5200,
+          petal: 4000,
+          balance: 4200,
+          paint: 3600,
+          scarf_tie: 3800,
+          milestone_dance: 4600,
+          trip: 2600,
+          clap: 1800,
+          wave: 1400,
+        };
+        runAction(
+          cmd as Pet3DPose,
+          moodMap[cmd] || 'happy',
+          cmd === 'milestone_dance' ? 'CELEBRATING' : 'PLAYING',
+          durMap[cmd] || 2800,
+          undefined,
+          cmd === 'milestone_dance'
+        );
+      }
     };
 
     window.addEventListener('trademind-pet-updated', onPetUpdate);
@@ -466,7 +594,7 @@ export function FloatingStreakDog({
       window.removeEventListener('trademind-pet-prefs-updated', onPrefsUpdated);
       window.removeEventListener('trademind-pet-command', onCommand);
     };
-  }, [runAction, relocateNow, returnHome]);
+  }, [runAction, relocateNow, returnHome, current.stage, ensureMoveLoop, pet.petName, streak]);
 
   // Page changes & sidebar collapse/expand -> smooth responsive reposition
   useEffect(() => {
@@ -571,6 +699,7 @@ export function FloatingStreakDog({
 
       const decision = machineRef.current.pickNext({
         page: activeNav,
+        stage: current.stage,
         isFocusWriting: isWriting,
         isTabHidden,
         hasOpenModal: hasModal,
@@ -672,6 +801,8 @@ export function FloatingStreakDog({
 
     if (!start.moved && Math.hypot(dx, dy) > 6) {
       start.moved = true;
+      setPose('giggle'); // dangling with paddling feet while dragged!
+      setMood('surprised');
     }
     if (start.moved) {
       const vw = window.innerWidth;
@@ -870,6 +1001,7 @@ export function FloatingStreakDog({
               dragVelocityX={dragVelX}
               actionSeq={actionSeq}
               actionName={actionName}
+              walkCyclePhase={renderPos.walkCyclePhase}
               autonomousEnabled={prefs.autonomousEnabled && pet.autonomousEnabled && !isWriting}
               reduceMotion={reducedMotion}
               use3D={pet.threeDEnabled}

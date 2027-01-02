@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Download, Upload, Sun, Moon } from 'lucide-react';
+import { Download, Upload, Sun, Moon, RefreshCw, ShieldCheck } from 'lucide-react';
 import { useApp } from '../contexts/AppContext';
 import type { AccountType } from '../types/mindpip';
 import { downloadTextFile, entriesToCsv, formatMoney, netRealised, todayISO } from '../lib/format';
@@ -124,7 +124,19 @@ export function ReportsView() {
 }
 
 export function SettingsView() {
-  const { theme, setTheme, preferences, savePreferences, user } = useApp();
+  const {
+    theme,
+    setTheme,
+    preferences,
+    savePreferences,
+    user,
+    syncState,
+    pendingSyncCount,
+    isOnline,
+    lastError,
+    flushPendingSync,
+    runCloudSyncDiagnostic,
+  } = useApp();
   const [defaultAcct, setDefaultAcct] = useState<AccountType>(preferences?.defaultAccountType || 'Demo');
   const [currency, setCurrency] = useState(preferences?.currency || 'USD');
   const [timezone, setTimezone] = useState(preferences?.timezone || 'Africa/Nairobi');
@@ -132,6 +144,44 @@ export function SettingsView() {
   const [audioConsent, setAudioConsent] = useState(Boolean(preferences?.aiAudioConsentDefault));
   const [savedNotice, setSavedNotice] = useState(false);
   const [petPrefs, setPetPrefs] = useState<PetAccessibilityPrefs>(() => loadPetAccessibilityPrefs(user?.uid));
+  const [syncing, setSyncing] = useState(false);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const [testingSync, setTestingSync] = useState(false);
+  const [diagResult, setDiagResult] = useState<{ ok: boolean; summary: string; details: string[] } | null>(null);
+
+  const handleSyncNow = async () => {
+    setSyncing(true);
+    setSyncNotice(null);
+    try {
+      const count = await flushPendingSync();
+      if (count > 0) {
+        setSyncNotice(`Synced ${count} ${count === 1 ? 'change' : 'changes'} to the cloud.`);
+      } else if (pendingSyncCount === 0) {
+        setSyncNotice('Everything is already up to date.');
+      } else {
+        setSyncNotice('Some changes are still waiting. Try Test cloud sync for details.');
+      }
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const handleTestSync = async () => {
+    setTestingSync(true);
+    setDiagResult(null);
+    try {
+      const res = await runCloudSyncDiagnostic();
+      setDiagResult(res);
+    } catch (err) {
+      setDiagResult({
+        ok: false,
+        summary: 'Could not complete the cloud sync check.',
+        details: [err instanceof Error ? err.message : 'Unexpected error.'],
+      });
+    } finally {
+      setTestingSync(false);
+    }
+  };
 
   const updatePetPrefs = (patch: Partial<PetAccessibilityPrefs>) => {
     setPetPrefs((prev) => {
@@ -283,17 +333,90 @@ export function SettingsView() {
           </div>
 
           {!petPrefs.hidden && (
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              {(['walk', 'hop', 'run', 'teleport', 'home'] as const).map((cmd) => (
-                <button
-                  key={cmd}
-                  type="button"
-                  onClick={() => dispatchPetCommand(cmd)}
-                  className="px-3 py-1.5 rounded-lg border mp-border mp-input mp-text hover:mp-green capitalize cursor-pointer"
-                >
-                  {cmd === 'home' ? 'Return home' : cmd}
-                </button>
-              ))}
+            <div className="space-y-2 pt-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(['crossing', 'walk', 'skip', 'run', 'march', 'creep', 'shuffle', 'at_risk', 'toddle', 'hop', 'teleport', 'home'] as const).map((cmd) => (
+                  <button
+                    key={cmd}
+                    type="button"
+                    onClick={() => dispatchPetCommand(cmd)}
+                    className="px-2.5 py-1 rounded-lg border mp-border mp-input mp-text hover:mp-green capitalize cursor-pointer"
+                  >
+                    {cmd === 'home' ? 'Return home' : cmd === 'at_risk' ? 'At risk' : cmd === 'crossing' ? 'Story walk' : cmd}
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(['juggle', 'parcel', 'petal', 'balance', 'paint', 'scarf_tie', 'milestone_dance', 'trip', 'clap', 'wave'] as const).map((cmd) => (
+                  <button
+                    key={cmd}
+                    type="button"
+                    onClick={() => dispatchPetCommand(cmd)}
+                    className="px-2.5 py-1 rounded-lg border mp-border mp-surface-2 mp-muted hover:mp-text capitalize cursor-pointer"
+                  >
+                    {cmd.replace('_', ' ')}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+
+        <section className="mp-surface border mp-border rounded-2xl p-6 mp-shadow-sm space-y-4 text-xs">
+          <div className="space-y-1">
+            <h2 className="text-sm font-semibold">Cloud sync</h2>
+            <p className="mp-muted">
+              {!isOnline
+                ? 'Offline — changes are saved on this device and will sync when you reconnect.'
+                : pendingSyncCount > 0
+                  ? `${pendingSyncCount} journal ${pendingSyncCount === 1 ? 'change' : 'changes'} waiting to sync to the cloud.`
+                  : syncState === 'saving'
+                    ? 'Syncing changes to the cloud...'
+                    : 'All journal changes are synced to the cloud.'}
+            </p>
+            {lastError && <p className="text-amber-500">{lastError}</p>}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={handleSyncNow}
+              disabled={syncing || !isOnline}
+              className="inline-flex items-center gap-2 px-4 py-2 font-medium rounded-xl mp-surface-2 hover:opacity-85 disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
+              <span>{syncing ? 'Syncing...' : 'Sync now'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleTestSync}
+              disabled={testingSync || !isOnline}
+              className="inline-flex items-center gap-2 px-4 py-2 font-medium rounded-xl border mp-border mp-input hover:opacity-85 disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>{testingSync ? 'Testing...' : 'Test cloud sync'}</span>
+            </button>
+            {syncNotice && <span className="mp-muted">{syncNotice}</span>}
+          </div>
+
+          {diagResult && (
+            <div
+              className={`rounded-xl border p-3.5 space-y-1.5 ${
+                diagResult.ok
+                  ? 'border-emerald-500/30 bg-emerald-500/10'
+                  : 'border-amber-500/30 bg-amber-500/10'
+              }`}
+            >
+              <p className={`font-semibold ${diagResult.ok ? 'mp-green' : 'text-amber-500'}`}>
+                {diagResult.summary}
+              </p>
+              {diagResult.details.length > 0 && (
+                <ul className="space-y-1 mp-muted">
+                  {diagResult.details.map((line, i) => (
+                    <li key={i}>{line}</li>
+                  ))}
+                </ul>
+              )}
             </div>
           )}
         </section>

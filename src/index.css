@@ -679,10 +679,14 @@ textarea {
 
 /* ── Signature Plush Streak Pet Living Animations (compositor-only) ── */
 @keyframes mp-pet-waddle {
-  0%, 100% { transform: translateY(0) rotate(0deg); }
-  25% { transform: translateY(-4px) rotate(-4deg); }
-  50% { transform: translateY(0) rotate(0deg); }
-  75% { transform: translateY(-4px) rotate(4deg); }
+  0%, 100% { transform: translateY(0) rotate(0deg) scale(1, 1); }
+  12.5% { transform: translateY(3px) rotate(5deg) scale(1.04, 0.95); }
+  25% { transform: translateY(-2px) rotate(7deg) scale(1.0, 1.0); }
+  37.5% { transform: translateY(-6px) rotate(3deg) scale(0.97, 1.05); }
+  50% { transform: translateY(0) rotate(0deg) scale(1, 1); }
+  62.5% { transform: translateY(3px) rotate(-5deg) scale(1.04, 0.95); }
+  75% { transform: translateY(-2px) rotate(-7deg) scale(1.0, 1.0); }
+  87.5% { transform: translateY(-6px) rotate(-3deg) scale(0.97, 1.05); }
 }
 
 @keyframes mp-pet-wave-paw {
@@ -722,7 +726,8 @@ textarea {
 }
 
 .mp-pet-waddle {
-  animation: mp-pet-waddle 560ms ease-in-out infinite;
+  transform-origin: center bottom;
+  animation: mp-pet-waddle 1000ms ease-in-out infinite;
 }
 
 .mp-pet-wave-paw {

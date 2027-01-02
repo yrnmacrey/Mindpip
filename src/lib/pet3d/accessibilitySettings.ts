@@ -21,10 +21,10 @@ export interface PetAccessibilityPrefs {
 const PREFS_PREFIX = 'trademind_pet_motion_prefs_v2_';
 
 export const DEFAULT_BEHAVIOUR_WEIGHTS = {
-  idle: 65,
-  express: 15,
-  move: 10,
-  play: 7,
+  idle: 55,
+  express: 0,
+  move: 30,
+  play: 12,
   special: 3,
 };
 
@@ -99,7 +99,29 @@ export function savePetAccessibilityPrefs(uid: string | null | undefined, prefs:
   }
 }
 
-export type PetRemoteCommand = 'walk' | 'hop' | 'run' | 'teleport' | 'home';
+export type PetRemoteCommand =
+  | 'walk'
+  | 'skip'
+  | 'hop'
+  | 'run'
+  | 'march'
+  | 'creep'
+  | 'shuffle'
+  | 'at_risk'
+  | 'toddle'
+  | 'teleport'
+  | 'home'
+  | 'crossing'
+  | 'juggle'
+  | 'parcel'
+  | 'petal'
+  | 'balance'
+  | 'paint'
+  | 'scarf_tie'
+  | 'milestone_dance'
+  | 'trip'
+  | 'clap'
+  | 'wave';
 
 export function dispatchPetCommand(command: PetRemoteCommand): void {
   if (typeof window !== 'undefined') {

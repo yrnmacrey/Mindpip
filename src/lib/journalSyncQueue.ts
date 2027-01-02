@@ -117,8 +117,30 @@ export function diffJournalEntries(
   return diff as Partial<JournalEntry>;
 }
 
+/** Clamps a string so its UTF-8 byte length never exceeds maxBytes (prevents Firestore Rules string.size() rejections). */
+export function clampUtf8(val: string | undefined | null, maxBytes: number): string {
+  if (!val) return '';
+  const s = String(val);
+  if (s.length * 3 <= maxBytes) return s;
+  try {
+    const encoder = new TextEncoder();
+    if (encoder.encode(s).length <= maxBytes) return s;
+    let out = '';
+    let bytes = 0;
+    for (const ch of s) {
+      const chBytes = encoder.encode(ch).length;
+      if (bytes + chBytes > maxBytes) break;
+      out += ch;
+      bytes += chBytes;
+    }
+    return out;
+  } catch {
+    return s.slice(0, maxBytes);
+  }
+}
+
 /** Strips any unexpected oversized strings (e.g. accidental data URLs) from attachment/voice metadata lists. */
-export function sanitizeMetaArray(val: unknown, maxItems = 20): Record<string, unknown>[] {
+export function sanitizeMetaArray(val: unknown, maxItems = 30): Record<string, unknown>[] {
   if (!Array.isArray(val)) return [];
   return val
     .slice(0, maxItems)
@@ -130,7 +152,7 @@ export function sanitizeMetaArray(val: unknown, maxItems = 20): Record<string, u
         // Never allow inline base64/data URLs inside Firestore journal metadata docs
         if (typeof v === 'string' && v.startsWith('data:') && v.length > 500) continue;
         if (typeof v === 'string') {
-          clean[k] = k === 'transcript' ? v.slice(0, 8000) : v.slice(0, 500);
+          clean[k] = k === 'transcript' ? clampUtf8(v, 8000) : clampUtf8(v, 500);
         } else if (typeof v === 'number') {
           clean[k] = Number.isFinite(v) ? v : null;
         } else if (typeof v === 'boolean' || v === null) {

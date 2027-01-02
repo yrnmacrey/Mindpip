@@ -30,13 +30,14 @@ export interface BehaviourDecision {
   action: ActingAction;
   durationMs: number;
   shouldRelocate?: boolean;
-  travelMode?: 'walk' | 'hop' | 'run' | 'teleport';
+  travelMode?: 'walk' | 'skip' | 'hop' | 'run' | 'march' | 'creep' | 'shuffle' | 'toddle' | 'teleport';
   /** Optional subtle personality whisper */
   bubble?: string;
 }
 
 export interface BehaviourContext {
   page: NavSection;
+  stage?: number;
   isFocusWriting: boolean;
   isTabHidden: boolean;
   hasOpenModal: boolean;
@@ -186,49 +187,87 @@ export class PetBehaviourMachine {
     }
 
     if (bucket === 'move') {
-      const travel = weightedPick<'walk' | 'hop' | 'run' | 'teleport'>([
-        { value: 'walk', weight: 46 },
-        { value: 'hop', weight: 28 },
-        { value: 'teleport', weight: 18 },
+      const stage = ctx.stage || 1;
+      const travel = weightedPick<'walk' | 'skip' | 'hop' | 'run' | 'march' | 'creep' | 'shuffle' | 'toddle' | 'teleport'>([
+        { value: stage === 1 ? 'toddle' : 'walk', weight: 40 },
+        { value: 'skip', weight: stage >= 3 ? 16 : 6 },
+        { value: 'march', weight: stage >= 2 ? 10 : 4 },
+        { value: 'creep', weight: 8 },
+        { value: 'shuffle', weight: ctx.page === 'journal' ? 12 : 5 },
+        { value: 'hop', weight: 14 },
+        { value: 'teleport', weight: 6 },
         { value: 'run', weight: onSpecialCooldown ? 0 : 8 },
       ]);
       const state: PetBehaviourState =
-        travel === 'walk'
-          ? 'WALKING'
-          : travel === 'hop'
-            ? 'HOPPING'
-            : travel === 'run'
-              ? 'RUNNING'
-              : 'TELEPORTING';
+        travel === 'hop'
+          ? 'HOPPING'
+          : travel === 'run'
+            ? 'RUNNING'
+            : travel === 'teleport'
+              ? 'TELEPORTING'
+              : 'WALKING';
       this.setState(state);
       return {
         state,
-        mood: travel === 'run' ? 'excited' : travel === 'teleport' ? 'mischievous' : 'curious',
-        action: travel === 'walk' ? 'walk' : travel === 'hop' ? 'jump' : travel === 'run' ? 'run' : 'spin',
-        durationMs: travel === 'run' ? 1400 : travel === 'walk' ? 2200 : travel === 'hop' ? 1100 : 1200,
+        mood:
+          travel === 'run' || travel === 'skip'
+            ? 'excited'
+            : travel === 'march'
+              ? 'proud'
+              : travel === 'shuffle'
+                ? 'sleepy'
+                : travel === 'teleport'
+                  ? 'mischievous'
+                  : 'curious',
+        action:
+          travel === 'hop'
+            ? 'jump'
+            : travel === 'teleport'
+              ? 'spin'
+              : travel,
+        durationMs: travel === 'run' ? 1400 : travel === 'hop' ? 1100 : travel === 'teleport' ? 1200 : 2800,
         shouldRelocate: true,
         travelMode: travel,
       };
     }
 
     if (bucket === 'play') {
-      const choice = weightedPick<PetBehaviourState>([
-        { value: 'PLAYING', weight: 55 * this.historyPenalty('PLAYING') },
-        { value: 'EXPLORING', weight: 45 * this.historyPenalty('EXPLORING') },
-      ]);
-      this.setState(choice);
-      if (choice === 'PLAYING') {
-        return { state: 'PLAYING', mood: 'excited', action: 'play', durationMs: 3200 };
-      }
-      return { state: 'EXPLORING', mood: 'curious', action: 'curious', durationMs: 2600 };
+      const stage = ctx.stage || 1;
+      const routines: { value: ActingAction; weight: number; mood: PetMood; ms: number }[] = [
+        { value: 'juggle', weight: stage >= 2 ? 18 : 8, mood: 'excited', ms: 4400 },
+        { value: 'petal', weight: 18, mood: 'curious', ms: 4000 },
+        { value: 'balance', weight: stage >= 2 ? 14 : 6, mood: 'proud', ms: 4200 },
+        { value: 'paint', weight: 12, mood: 'curious', ms: 3600 },
+        { value: 'clap', weight: 12, mood: 'happy', ms: 1800 },
+        { value: 'wave', weight: 12, mood: 'happy', ms: 1400 },
+        { value: 'point', weight: 10, mood: 'curious', ms: 1850 },
+        { value: 'grab', weight: 10, mood: 'curious', ms: 2100 },
+        { value: 'play', weight: 12, mood: 'excited', ms: 3200 },
+        ...(stage >= 3 ? [{ value: 'scarf_tie' as ActingAction, weight: 14, mood: 'happy' as PetMood, ms: 3800 }] : []),
+      ];
+      const pick = weightedPick(routines.map((r) => ({ value: r, weight: r.weight })));
+      this.setState('PLAYING');
+      return {
+        state: 'PLAYING',
+        mood: pick.mood,
+        action: pick.value,
+        durationMs: pick.ms,
+      };
     }
 
-    // Special delightful moment (3%)
-    this.setState('INTERACTING');
-    const specialRoll = Math.random();
-    if (specialRoll < 0.5) {
-      return { state: 'INTERACTING', mood: 'mischievous', action: 'mischievous', durationMs: 2600 };
-    }
-    return { state: 'CELEBRATING', mood: 'proud', action: 'wave', durationMs: 2400 };
+    // Rare delightful mishap or special milestone moment (3% — never repeated twice in a row!)
+    const specialChoices: { value: ActingAction; weight: number; mood: PetMood; state: PetBehaviourState; ms: number }[] = [
+      { value: 'trip', weight: 40, mood: 'surprised', state: 'INTERACTING', ms: 2600 },
+      { value: 'discovery', weight: 30, mood: 'curious', state: 'EXPLORING', ms: 3400 },
+      { value: 'mischievous', weight: 30, mood: 'mischievous', state: 'INTERACTING', ms: 2400 },
+    ];
+    const pickedSpecial = weightedPick(specialChoices.map((s) => ({ value: s, weight: s.weight })));
+    this.setState(pickedSpecial.state);
+    return {
+      state: pickedSpecial.state,
+      mood: pickedSpecial.mood,
+      action: pickedSpecial.value,
+      durationMs: pickedSpecial.ms,
+    };
   }
 }

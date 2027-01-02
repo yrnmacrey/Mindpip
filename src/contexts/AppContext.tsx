@@ -38,6 +38,7 @@ import {
 import { clampStr, todayISO } from '../lib/format';
 import {
   applyPendingJournalOps,
+  clampUtf8,
   dequeuePendingJournalOp,
   loadPendingJournalOps,
   markPendingJournalOpFailure,
@@ -117,6 +118,7 @@ interface AppContextValue {
   lastError: string | null;
   clearLastError: () => void;
   flushPendingSync: () => Promise<number>;
+  runCloudSyncDiagnostic: () => Promise<{ ok: boolean; summary: string; details: string[] }>;
   accountFilter: AccountFilter;
   setAccountFilter: (f: AccountFilter) => void;
   preferences: UserPreferences | null;
@@ -191,10 +193,13 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return proto === Object.prototype || proto === null;
 }
 
-/** Recursively removes `undefined` keys and converts NaN/Infinity to null so Firestore never rejects writes. */
+/** Recursively removes `undefined` keys, converts Date to ISO, drops FieldValue sentinels, and converts NaN/Infinity to null. */
 function sanitizeForFirestore<T>(value: T): T {
   if (typeof value === 'number') {
     return (Number.isFinite(value) ? value : null) as unknown as T;
+  }
+  if (value instanceof Date) {
+    return value.toISOString() as unknown as T;
   }
   if (Array.isArray(value)) {
     return value
@@ -205,6 +210,7 @@ function sanitizeForFirestore<T>(value: T): T {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value)) {
       if (v === undefined) continue;
+      if (typeof v === 'object' && v !== null && '_methodName' in v) continue;
       out[k] = sanitizeForFirestore(v);
     }
     return out as T;
@@ -313,10 +319,10 @@ async function diagnoseEntryUpdateFailure(
     if (extra.length > 0) reasons.push(`extra:${extra.join(',')}`);
     if (!isValidFirestoreId(merged.notebookId)) reasons.push(`notebookId=${String(merged.notebookId)}`);
     if (!isValidFirestoreId(merged.sectionId)) reasons.push(`sectionId=${String(merged.sectionId)}`);
-    if (typeof merged.title !== 'string' || merged.title.length < 1 || merged.title.length > 200) {
+    if (typeof merged.title !== 'string' || merged.title.length < 1 || merged.title.length > 300) {
       reasons.push(`title.len=${typeof merged.title === 'string' ? merged.title.length : typeof merged.title}`);
     }
-    if (typeof merged.date !== 'string' || merged.date.length > 20) reasons.push(`date=${String(merged.date)}`);
+    if (typeof merged.date !== 'string' || merged.date.length > 24) reasons.push(`date=${String(merged.date)}`);
     if (!['trade', 'reflection', 'voice', 'note'].includes(String(merged.entryType))) reasons.push(`entryType=${String(merged.entryType)}`);
     if (!['Live', 'Demo', 'Backtest'].includes(String(merged.accountType))) reasons.push(`accountType=${String(merged.accountType)}`);
     if ('direction' in merged && merged.direction != null && !['Long', 'Short', 'N/A'].includes(String(merged.direction))) reasons.push(`direction=${String(merged.direction)}`);
@@ -324,9 +330,9 @@ async function diagnoseEntryUpdateFailure(
     if ('executionQuality' in merged && merged.executionQuality != null && !['A', 'B', 'C', 'D', 'Unrated'].includes(String(merged.executionQuality))) reasons.push(`executionQuality=${String(merged.executionQuality)}`);
     if ('ruleAdherence' in merged && merged.ruleAdherence != null && !['Followed', 'Minor Deviation', 'Rule Break', 'Unrated'].includes(String(merged.ruleAdherence))) reasons.push(`ruleAdherence=${String(merged.ruleAdherence)}`);
     const optStrChecks: Array<[string, number]> = [
-      ['parentPageId', 128], ['time', 16], ['instrument', 32],
-      ['backtestFromDate', 40], ['backtestToDate', 40], ['backtestTimeframe', 40],
-      ['strategyName', 100], ['sessionId', 128], ['coverColor', 80], ['reflection', 20000],
+      ['parentPageId', 128], ['time', 20], ['instrument', 60],
+      ['backtestFromDate', 60], ['backtestToDate', 60], ['backtestTimeframe', 60],
+      ['strategyName', 160], ['sessionId', 128], ['coverColor', 128], ['reflection', 100000],
     ];
     for (const [k, maxLen] of optStrChecks) {
       if (k in merged && merged[k] != null && (typeof merged[k] !== 'string' || (merged[k] as string).length > maxLen)) {
@@ -345,21 +351,21 @@ async function diagnoseEntryUpdateFailure(
       }
     }
     for (const mk of ['beforeTrade', 'duringTrade', 'afterTrade'] as const) {
-      if (mk in merged && merged[mk] != null && (!isPlainObject(merged[mk]) || Object.keys(merged[mk] as object).length > 20)) {
+      if (mk in merged && merged[mk] != null && (!isPlainObject(merged[mk]) || Object.keys(merged[mk] as object).length > 30)) {
         reasons.push(`${mk}-invalid`);
       }
     }
-    if ('checklistSnapshot' in merged && merged.checklistSnapshot != null && (!isPlainObject(merged.checklistSnapshot) || Object.keys(merged.checklistSnapshot as object).length > 10)) {
+    if ('checklistSnapshot' in merged && merged.checklistSnapshot != null && (!isPlainObject(merged.checklistSnapshot) || Object.keys(merged.checklistSnapshot as object).length > 20)) {
       reasons.push('checklistSnapshot-invalid');
     }
     if ('tags' in merged && merged.tags != null) {
-      if (!Array.isArray(merged.tags) || merged.tags.length > 20) reasons.push('tags-size');
+      if (!Array.isArray(merged.tags) || merged.tags.length > 30) reasons.push('tags-size');
       else if (merged.tags.length > 0 && typeof merged.tags[0] !== 'string') reasons.push('tags[0]-type');
     }
-    if ('voiceNotesMeta' in merged && merged.voiceNotesMeta != null && (!Array.isArray(merged.voiceNotesMeta) || merged.voiceNotesMeta.length > 20)) {
+    if ('voiceNotesMeta' in merged && merged.voiceNotesMeta != null && (!Array.isArray(merged.voiceNotesMeta) || merged.voiceNotesMeta.length > 30)) {
       reasons.push('voiceNotesMeta-invalid');
     }
-    if ('attachmentsMeta' in merged && merged.attachmentsMeta != null && (!Array.isArray(merged.attachmentsMeta) || merged.attachmentsMeta.length > 20)) {
+    if ('attachmentsMeta' in merged && merged.attachmentsMeta != null && (!Array.isArray(merged.attachmentsMeta) || merged.attachmentsMeta.length > 30)) {
       reasons.push('attachmentsMeta-invalid');
     }
     if (reasons.length === 0) {
@@ -1141,17 +1147,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       entryType: ['trade', 'reflection', 'voice', 'note'].includes(String(data.entryType || ''))
         ? data.entryType
         : 'trade',
-      title: clampStr((data.title || '').trim() || 'Untitled Entry', 200),
-      date: clampStr(data.date || todayISO(), 20),
-      time: clampStr(data.time || '', 16),
-      instrument: clampStr(data.instrument || '', 32),
+      title: clampUtf8((data.title || '').trim() || 'Untitled Entry', 300),
+      date: clampUtf8(data.date || todayISO(), 24),
+      time: clampUtf8(data.time || '', 20),
+      instrument: clampUtf8(data.instrument || '', 60),
       direction: ['Long', 'Short', 'N/A'].includes(String(data.direction || '')) ? data.direction : 'N/A',
       accountType: ['Live', 'Demo', 'Backtest'].includes(String(data.accountType || ''))
         ? data.accountType
         : 'Demo',
-      strategyName: clampStr(data.strategyName || '', 100),
+      strategyName: clampUtf8(data.strategyName || '', 160),
       sessionId: isValidFirestoreId(data.sessionId) ? data.sessionId : '',
-      tags: Array.isArray(data.tags) ? data.tags.slice(0, 20).map((t) => clampStr(String(t ?? ''), 40)) : [],
+      tags: Array.isArray(data.tags) ? data.tags.slice(0, 30).map((t) => clampUtf8(String(t ?? ''), 60)) : [],
       outcome: ['Win', 'Loss', 'Breakeven', 'Open', 'No Trade', 'N/A'].includes(String(data.outcome || ''))
         ? data.outcome
         : data.entryType === 'trade'
@@ -1170,21 +1176,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ? data.ruleAdherence
         : 'Unrated',
       confidence: sanitizeNum(data.confidence),
-      beforeTrade: sanitizeMap(data.beforeTrade, 20),
-      duringTrade: sanitizeMap(data.duringTrade, 20),
-      afterTrade: sanitizeMap(data.afterTrade, 20),
-      reflection: clampStr(data.reflection || '', 20000),
-      voiceNotesMeta: sanitizeMetaArray(data.voiceNotesMeta, 20),
-      attachmentsMeta: sanitizeMetaArray(data.attachmentsMeta, 20),
+      beforeTrade: sanitizeMap(data.beforeTrade, 30),
+      duringTrade: sanitizeMap(data.duringTrade, 30),
+      afterTrade: sanitizeMap(data.afterTrade, 30),
+      reflection: clampUtf8(data.reflection || '', 100000),
+      voiceNotesMeta: sanitizeMetaArray(data.voiceNotesMeta, 30),
+      attachmentsMeta: sanitizeMetaArray(data.attachmentsMeta, 30),
       isFavorite: Boolean(data.isFavorite),
       isArchived: Boolean(data.isArchived),
     };
-    if (data.coverColor) cleanData.coverColor = clampStr(data.coverColor, 80);
+    if (data.coverColor) cleanData.coverColor = clampUtf8(data.coverColor, 128);
     if (data.parentPageId && isValidFirestoreId(data.parentPageId)) cleanData.parentPageId = data.parentPageId;
-    if (isPlainObject(data.checklistSnapshot)) cleanData.checklistSnapshot = sanitizeMap(data.checklistSnapshot, 10);
-    if (data.backtestFromDate) cleanData.backtestFromDate = clampStr(data.backtestFromDate, 40);
-    if (data.backtestToDate) cleanData.backtestToDate = clampStr(data.backtestToDate, 40);
-    if (data.backtestTimeframe) cleanData.backtestTimeframe = clampStr(data.backtestTimeframe, 40);
+    if (isPlainObject(data.checklistSnapshot)) cleanData.checklistSnapshot = sanitizeMap(data.checklistSnapshot, 20);
+    if (data.backtestFromDate) cleanData.backtestFromDate = clampUtf8(data.backtestFromDate, 60);
+    if (data.backtestToDate) cleanData.backtestToDate = clampUtf8(data.backtestToDate, 60);
+    if (data.backtestTimeframe) cleanData.backtestTimeframe = clampUtf8(data.backtestTimeframe, 60);
     return sanitizeForFirestore(cleanData);
   }, []);
 
@@ -1202,18 +1208,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     ];
     for (const k of allowedKeys) {
       if (k in patch && patch[k] !== undefined) {
-        if (k === 'title') update[k] = clampStr(String(patch[k]).trim() || 'Untitled Entry', 200);
-        else if (k === 'date') update[k] = clampStr(String(patch[k] || todayISO()), 20);
-        else if (k === 'time') update[k] = clampStr(String(patch[k] || ''), 16);
-        else if (k === 'backtestFromDate') update[k] = clampStr(String(patch[k] || ''), 40);
-        else if (k === 'backtestToDate') update[k] = clampStr(String(patch[k] || ''), 40);
-        else if (k === 'backtestTimeframe') update[k] = clampStr(String(patch[k] || ''), 40);
-        else if (k === 'reflection') update[k] = clampStr(String(patch[k] || ''), 20000);
-        else if (k === 'instrument') update[k] = clampStr(String(patch[k] || ''), 32);
-        else if (k === 'strategyName') update[k] = clampStr(String(patch[k] || ''), 100);
-        else if (k === 'sessionId') update[k] = clampStr(String(patch[k] || ''), 128);
-        else if (k === 'parentPageId') update[k] = clampStr(String(patch[k] || ''), 128);
-        else if (k === 'coverColor') update[k] = clampStr(String(patch[k] || ''), 80);
+        if (k === 'title') update[k] = clampUtf8(String(patch[k]).trim() || 'Untitled Entry', 300);
+        else if (k === 'date') update[k] = clampUtf8(String(patch[k] || todayISO()), 24);
+        else if (k === 'time') update[k] = clampUtf8(String(patch[k] || ''), 20);
+        else if (k === 'backtestFromDate') update[k] = clampUtf8(String(patch[k] || ''), 60);
+        else if (k === 'backtestToDate') update[k] = clampUtf8(String(patch[k] || ''), 60);
+        else if (k === 'backtestTimeframe') update[k] = clampUtf8(String(patch[k] || ''), 60);
+        else if (k === 'reflection') update[k] = clampUtf8(String(patch[k] || ''), 100000);
+        else if (k === 'instrument') update[k] = clampUtf8(String(patch[k] || ''), 60);
+        else if (k === 'strategyName') update[k] = clampUtf8(String(patch[k] || ''), 160);
+        else if (k === 'sessionId') update[k] = clampUtf8(String(patch[k] || ''), 128);
+        else if (k === 'parentPageId') update[k] = clampUtf8(String(patch[k] || ''), 128);
+        else if (k === 'coverColor') update[k] = clampUtf8(String(patch[k] || ''), 128);
         else if (k === 'notebookId' || k === 'sectionId') {
           const val = String(patch[k] || '').trim();
           if (isValidFirestoreId(val)) update[k] = val;
@@ -1246,21 +1252,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ) {
           update[k] = sanitizeNum(patch[k]);
         } else if (k === 'beforeTrade' || k === 'duringTrade' || k === 'afterTrade') {
-          update[k] = sanitizeMap(patch[k], 20);
+          update[k] = sanitizeMap(patch[k], 30);
         } else if (k === 'checklistSnapshot') {
           if (isPlainObject(patch[k])) {
-            update[k] = sanitizeMap(patch[k], 10);
+            update[k] = sanitizeMap(patch[k], 20);
           }
         } else if (k === 'isFavorite' || k === 'isArchived') {
           update[k] = Boolean(patch[k]);
         } else if (k === 'tags') {
           update[k] = Array.isArray(patch[k])
-            ? (patch[k] as unknown[]).slice(0, 20).map((t) => clampStr(String(t ?? ''), 40))
+            ? (patch[k] as unknown[]).slice(0, 30).map((t) => clampUtf8(String(t ?? ''), 60))
             : [];
         } else if (k === 'voiceNotesMeta') {
-          update[k] = sanitizeMetaArray(patch[k], 20);
+          update[k] = sanitizeMetaArray(patch[k], 30);
         } else if (k === 'attachmentsMeta') {
-          update[k] = sanitizeMetaArray(patch[k], 20);
+          update[k] = sanitizeMetaArray(patch[k], 30);
         } else {
           update[k] = patch[k];
         }
@@ -1326,10 +1332,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return true;
       }
 
-      if (diag.existing && diag.existing.ownerId === uid) {
+      if (diag.existing) {
         const canonical = buildMergedCanonical(diag.existing, cleanPatch);
-        // Path 1: Canonical full replace preserving immutable ownerId & createdAt (when valid Timestamp)
-        if (isTimestampLike(diag.existing.createdAt)) {
+        const ownerMatches = diag.existing.ownerId === uid;
+        const hasValidCreatedAt = isTimestampLike(diag.existing.createdAt);
+        const hasLegacyExtraKeys = Object.keys(diag.existing).some(
+          (k) => !(ENTRY_ALLOWED_KEYS as readonly string[]).includes(k)
+        );
+
+        // Path 1: Safe non-destructive canonical full replace preserving immutable ownerId & createdAt
+        if (ownerMatches && hasValidCreatedAt) {
           try {
             await retryOnPermissionDenied(() =>
               setDoc(entryRef, {
@@ -1342,22 +1354,26 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             await flushAudits();
             return true;
           } catch (replaceErr) {
-            console.warn('Entry in-place repair denied, attempting clean recreate:', op.id, diag.reasons.join('; '), replaceErr);
+            console.warn('Entry in-place repair denied:', op.id, diag.reasons.join('; '), replaceErr);
           }
         }
-        // Path 2: Legacy doc has extra unknown field (fails affectedKeys().hasOnly) or non-Timestamp createdAt.
-        // Because the full merged entry is safely stored in localStorage first, delete + recreate cleanly heals it permanently.
-        await retryOnPermissionDenied(() => deleteDoc(entryRef));
-        await retryOnPermissionDenied(() =>
-          setDoc(entryRef, {
-            ...canonical,
-            ownerId: uid,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          })
-        );
-        await flushAudits();
-        return true;
+
+        // Path 2: ONLY delete+recreate when doc actually has unpatchable legacy schema defects
+        // (extra unknown keys, missing/wrong ownerId under current user path, or non-Timestamp createdAt).
+        // Never delete a healthy cloud doc when a write fails for a different reason.
+        if (!ownerMatches || !hasValidCreatedAt || hasLegacyExtraKeys) {
+          await retryOnPermissionDenied(() => deleteDoc(entryRef));
+          await retryOnPermissionDenied(() =>
+            setDoc(entryRef, {
+              ...canonical,
+              ownerId: uid,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            })
+          );
+          await flushAudits();
+          return true;
+        }
       }
 
       console.warn('Journal cloud sync deferred:', op.id, diag.reasons.join('; '));
@@ -1365,7 +1381,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
 
     try {
-      await ensureFreshVerifiedToken();
+      const tokenVerified = await ensureFreshVerifiedToken();
+      if (!tokenVerified) {
+        return {
+          ok: false,
+          errorMsg: 'Saved on this device — please verify your email or sign in again to sync.',
+        };
+      }
 
       if (op.kind === 'delete') {
         try {
@@ -1413,8 +1435,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return { ok: true };
       } catch (updErr) {
         const lower = (updErr instanceof Error ? updErr.message : String(updErr ?? '')).toLowerCase();
+        const code =
+          typeof updErr === 'object' && updErr !== null && 'code' in updErr
+            ? String((updErr as { code?: unknown }).code).toLowerCase()
+            : '';
         if (
           isPermissionDeniedError(updErr) ||
+          code === 'not-found' ||
+          code === 'invalid-argument' ||
+          code === 'failed-precondition' ||
           lower.includes('not-found') ||
           lower.includes('no document to update')
         ) {
@@ -1424,8 +1453,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         throw updErr;
       }
     } catch (err) {
-      const lower = (err instanceof Error ? err.message : String(err ?? '')).toLowerCase();
-      const quotaHit = lower.includes('quota exceeded') || lower.includes('resource-exhausted');
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code).toLowerCase()
+          : '';
+      const rawMsg = err instanceof Error ? err.message : String(err ?? '');
+      const lower = rawMsg.toLowerCase();
+      console.error('Journal cloud sync error:', {
+        id: op.id,
+        kind: op.kind,
+        code: code || 'unknown',
+        message: rawMsg,
+        patchKeys: Object.keys(op.patch || {}),
+      });
+      const quotaHit = code === 'resource-exhausted' || lower.includes('quota exceeded') || lower.includes('resource-exhausted');
       if (quotaHit) {
         quotaPausedRef.current = true;
         return {
@@ -1434,7 +1475,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           errorMsg: 'Saved on this device — daily cloud limit reached. Will sync tomorrow.',
         };
       }
-      console.warn('Journal cloud sync waiting to retry:', op.id, err);
+      if (code === 'unauthenticated' || lower.includes('unauthenticated')) {
+        return {
+          ok: false,
+          errorMsg: 'Saved on this device — your session expired. Please sign in again to sync.',
+        };
+      }
+      if (code === 'unavailable' || lower.includes('client is offline') || lower.includes('network')) {
+        return {
+          ok: false,
+          errorMsg: 'Saved on this device — offline. Will sync automatically when back online.',
+        };
+      }
+      if (lower.includes('exceeds the maximum') || lower.includes('too large')) {
+        return {
+          ok: false,
+          errorMsg: 'Saved on this device — this entry is too large for the cloud.',
+        };
+      }
       return {
         ok: false,
         errorMsg: 'Saved on this device — waiting to sync to the cloud.',
@@ -1530,6 +1588,81 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     flushPendingSyncRef.current = flushPendingSync;
   }, [flushPendingSync]);
+
+  const runCloudSyncDiagnostic = useCallback(async (): Promise<{ ok: boolean; summary: string; details: string[] }> => {
+    const details: string[] = [];
+    const u = auth.currentUser;
+    if (!u) {
+      return { ok: false, summary: 'Not signed in.', details: ['Please sign in first to test cloud sync.'] };
+    }
+    try {
+      await u.reload().catch(() => {});
+      const tokenRes = await u.getIdTokenResult(true);
+      const verified = tokenRes.claims?.email_verified === true;
+      details.push(`Account verified: ${verified ? 'Yes' : 'No'} (${u.email || u.uid})`);
+      if (!verified) {
+        return { ok: false, summary: 'Your email verification is not active in your sign-in token.', details };
+      }
+
+      const probeRef = doc(db, 'users', u.uid, 'entries', 'ent_sync_probe_0001');
+      const probeBase = buildEntryCreatePayload(u.uid, {
+        notebookId: notebooksRef.current[0]?.id || 'nb_default',
+        sectionId: sectionsRef.current[0]?.id || 'sec_default',
+        entryType: 'note',
+        title: 'Sync check',
+        date: todayISO(),
+        accountType: 'Demo',
+      });
+
+      await setDoc(probeRef, {
+        ...probeBase,
+        ownerId: u.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      details.push('Create test: OK');
+
+      const snap = await getDoc(probeRef);
+      details.push(`Read test: ${snap.exists() ? 'OK' : 'Missing'}`);
+
+      await updateDoc(probeRef, {
+        title: 'Sync check updated',
+        updatedAt: serverTimestamp(),
+      });
+      details.push('Update test: OK');
+
+      await deleteDoc(probeRef);
+      details.push('Cleanup test: OK');
+
+      const queued = loadPendingJournalOps(u.uid);
+      if (queued.length > 0) {
+        details.push(`Pending items waiting: ${queued.length}`);
+        for (const q of queued.slice(0, 5)) {
+          const d = await diagnoseEntryUpdateFailure(u.uid, q.id, { ...buildEntryUpdatePayload(q.patch as Partial<JournalEntry>), updatedAt: serverTimestamp() });
+          details.push(`Item ${q.id} (${q.kind}): ${d.reasons.join('; ')}`);
+        }
+        const synced = await flushPendingSync();
+        details.push(`Synced now: ${synced}`);
+      } else {
+        details.push('Pending items waiting: 0');
+      }
+
+      const remaining = loadPendingJournalOps(u.uid).length;
+      return {
+        ok: remaining === 0,
+        summary: remaining === 0 ? 'Cloud sync is working properly.' : `Cloud connection works, but ${remaining} item(s) still need attention.`,
+        details,
+      };
+    } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code)
+          : 'error';
+      const msg = err instanceof Error ? err.message : String(err ?? 'Unknown error');
+      details.push(`Failed step error (${code}): ${msg}`);
+      return { ok: false, summary: `Cloud sync test failed (${code}).`, details };
+    }
+  }, [buildEntryCreatePayload, buildEntryUpdatePayload, flushPendingSync]);
 
   // Automatic reconnect / focus / exponential backoff sync loop (zero traffic when queue is empty)
   useEffect(() => {
@@ -2527,7 +2660,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     theme, toggleTheme, setTheme,
     systemStatus, changelog, systemLogs, dataLoading, syncState,
     pendingSyncCount, pendingSyncIds, isOnline,
-    lastError, clearLastError, flushPendingSync,
+    lastError, clearLastError, flushPendingSync, runCloudSyncDiagnostic,
     accountFilter, setAccountFilter,
     preferences, notebooks, sections, entries, checklists, pageTemplates,
     checkIns, aiReviews, growthSnapshots, sessions, weeklyPlans, strategies,
@@ -2556,7 +2689,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     theme, toggleTheme, setTheme,
     systemStatus, changelog, systemLogs, dataLoading, syncState,
     pendingSyncCount, pendingSyncIds, isOnline,
-    lastError, clearLastError, flushPendingSync,
+    lastError, clearLastError, flushPendingSync, runCloudSyncDiagnostic,
     accountFilter, preferences, notebooks, sections, entries, checklists,
     pageTemplates, checkIns, aiReviews, growthSnapshots, sessions, weeklyPlans,
     strategies, calendarDays, auditLogs,
