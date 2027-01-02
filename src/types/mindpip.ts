@@ -80,6 +80,7 @@ export interface UserPreferences {
   maxDailyLossPct?: number;
   maxConsecutiveLosses?: number;
   maxTradesPerDay?: number;
+  defaultChecklistId?: string;
   starterSeeded?: boolean;
   updatedAt?: unknown;
 }
@@ -107,11 +108,15 @@ export interface Section {
   updatedAt?: unknown;
 }
 
+export type ChecklistCategory = 'Market Context' | 'Setup & Trigger' | 'Risk & Size' | 'Mindset';
+
 export interface ChecklistItemDef {
   id: string;
   label: string;
   mandatory: boolean;
   order: number;
+  category?: ChecklistCategory;
+  detail?: string;
 }
 
 export interface ChecklistTemplate {
@@ -132,6 +137,8 @@ export interface ChecklistSnapshotItem {
   mandatory: boolean;
   checked: boolean;
   note?: string;
+  category?: ChecklistCategory;
+  detail?: string;
 }
 
 export interface ChecklistSnapshot {

@@ -1,24 +1,46 @@
-import { useState } from 'react';
-import { CheckSquare, Square, Trash2, ArrowUp, ArrowDown, Pencil, Check, BookmarkPlus } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import {
+  ArrowDown,
+  ArrowUp,
+  BookmarkPlus,
+  Check,
+  CheckSquare,
+  Pencil,
+  RefreshCw,
+  Settings2,
+  Square,
+  Trash2,
+} from 'lucide-react';
 import type { ChecklistSnapshot, ChecklistTemplate } from '../types/mindpip';
 import { makeId } from '../lib/firebase';
+import {
+  buildSnapshotFromTemplate,
+  hasTemplateDiverged,
+  matchReasonLabel,
+  resolvePreEntryChecklist,
+  syncSnapshotWithTemplate,
+} from '../lib/checklistHelpers';
 
 interface BookChecklistEditorProps {
   snapshot: ChecklistSnapshot | undefined;
   templates: ChecklistTemplate[];
+  defaultChecklistId?: string;
   strategyName?: string;
   instrument?: string;
   onChange: (next: ChecklistSnapshot, immediate?: boolean) => void;
   onSaveAsTemplate: (name: string, items: ChecklistSnapshot['items']) => Promise<void>;
+  onOpenChecklists?: () => void;
 }
 
 export function BookChecklistEditor({
   snapshot,
   templates,
+  defaultChecklistId,
   strategyName,
   instrument,
   onChange,
   onSaveAsTemplate,
+  onOpenChecklists,
 }: BookChecklistEditorProps) {
   const [newText, setNewText] = useState('');
   const [newMandatory, setNewMandatory] = useState(true);
@@ -34,9 +56,50 @@ export function BookChecklistEditor({
   const mandChecked = mand.filter((i) => i.checked).length;
   const pct = items.length > 0 ? Math.round((checked / items.length) * 100) : 0;
 
+  // Match against the user's configured Checklist tab templates
+  const linkedTemplate = useMemo(() => {
+    if (snapshot?.templateId) {
+      return templates.find((t) => t.id === snapshot.templateId);
+    }
+    return undefined;
+  }, [snapshot?.templateId, templates]);
+
+  const resolved = useMemo(
+    () => resolvePreEntryChecklist(templates, { defaultChecklistId, strategyName, instrument }),
+    [defaultChecklistId, instrument, strategyName, templates]
+  );
+
+  // Detect if the source checklist template was updated in the Checklists tab
+  const templateToSync = linkedTemplate || (!snapshot?.templateId ? resolved?.template : undefined);
+  const isOutOfSync = useMemo(
+    () => Boolean(templateToSync && (!snapshot || hasTemplateDiverged(snapshot, templateToSync))),
+    [snapshot, templateToSync]
+  );
+
+  // Also show subtle hint when a different pair/strategy checklist matches better
+  const betterMatch = useMemo(() => {
+    if (!resolved) return null;
+    if (resolved.reason !== 'pair_strategy' && resolved.reason !== 'strategy' && resolved.reason !== 'instrument') {
+      return null;
+    }
+    if (snapshot?.templateId === resolved.template.id) return null;
+    return resolved;
+  }, [resolved, snapshot?.templateId]);
+
+  const activeReason = useMemo(() => {
+    if (!snapshot?.templateId) return null;
+    if (resolved && resolved.template.id === snapshot.templateId) {
+      return matchReasonLabel(resolved.reason);
+    }
+    if (snapshot.templateId === defaultChecklistId) {
+      return 'Default pre-entry checklist';
+    }
+    return null;
+  }, [defaultChecklistId, resolved, snapshot?.templateId]);
+
   const ensureSnapshot = (nextItems: ChecklistSnapshot['items']): ChecklistSnapshot => ({
     ...(snapshot?.templateId ? { templateId: snapshot.templateId } : {}),
-    templateName: snapshot?.templateName || 'Entry Confirmations',
+    templateName: snapshot?.templateName || 'Pre-Entry Checklist',
     capturedAt: snapshot?.capturedAt || new Date().toISOString(),
     items: nextItems,
   });
@@ -44,18 +107,13 @@ export function BookChecklistEditor({
   const applyTemplate = (templateId: string) => {
     const tpl = templates.find((t) => t.id === templateId);
     if (!tpl) return;
-    onChange(
-      {
-        templateId: tpl.id,
-        templateName: tpl.name,
-        capturedAt: new Date().toISOString(),
-        items: tpl.items
-          .slice()
-          .sort((a, b) => a.order - b.order)
-          .map((i) => ({ id: i.id, label: i.label, mandatory: i.mandatory, checked: false })),
-      },
-      true
-    );
+    onChange(buildSnapshotFromTemplate(tpl), true);
+  };
+
+  const handleSyncWithTemplate = (tpl: ChecklistTemplate) => {
+    onChange(syncSnapshotWithTemplate(snapshot, tpl), true);
+    setTplNotice(`Updated from "${tpl.name}"`);
+    window.setTimeout(() => setTplNotice(null), 2600);
   };
 
   const handleAdd = () => {
@@ -117,7 +175,7 @@ export function BookChecklistEditor({
       await onSaveAsTemplate(name, items);
       setTplName('');
       setSavingTpl(false);
-      setTplNotice(`Saved template "${name}"`);
+      setTplNotice(`Saved checklist "${name}"`);
       window.setTimeout(() => setTplNotice(null), 2600);
     } catch {
       setSavingTpl(false);
@@ -129,13 +187,18 @@ export function BookChecklistEditor({
       {/* Header + Progress Bar */}
       <div className="px-5 py-4 border-b mp-border-subtle space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="space-y-0.5">
-            <p className="text-sm font-semibold mp-text">
-              {snapshot?.templateName || 'Trading Checklist'}
-            </p>
+          <div className="space-y-0.5 min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-sm font-semibold mp-text truncate">
+                {snapshot?.templateName || 'Pre-Entry Checklist'}
+              </p>
+              {activeReason && (
+                <span className="text-[10px] font-mono mp-green">{activeReason}</span>
+              )}
+            </div>
             <p className="text-[11px] font-mono tabular-nums mp-faint">
-              {checked}/{items.length} completed
-              {mand.length > 0 ? ` · ${mandChecked}/${mand.length} mandatory` : ''}
+              {checked}/{items.length} checked
+              {mand.length > 0 ? ` · ${mandChecked}/${mand.length} required` : ''}
               {items.length > 0 ? ` · ${pct}%` : ''}
             </p>
           </div>
@@ -147,19 +210,63 @@ export function BookChecklistEditor({
                   e.target.value = '';
                 }}
                 defaultValue=""
-                aria-label="Load checklist template"
+                aria-label="Load checklist from Checklists tab"
                 className="text-xs px-3 py-1.5 rounded-lg border border-transparent mp-surface-2 mp-text"
               >
-                <option value="">Load template…</option>
+                <option value="">Switch checklist…</option>
                 {templates.map((t) => (
                   <option key={t.id} value={t.id}>
-                    {t.name}
+                    {t.name}{t.id === defaultChecklistId ? ' (Default)' : ''}
                   </option>
                 ))}
               </select>
             )}
+            {onOpenChecklists && (
+              <button
+                type="button"
+                onClick={onOpenChecklists}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-medium rounded-lg border mp-border mp-surface hover:mp-surface-2 mp-muted hover:mp-text cursor-pointer transition-colors"
+                title="Customize your pre-entry checklists in the Checklists tab"
+              >
+                <Settings2 className="w-3 h-3" />
+                <span>Manage checklists</span>
+              </button>
+            )}
           </div>
         </div>
+
+        {/* Sync notice when checklist template changed or a pair/strategy match exists */}
+        {betterMatch && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl mp-surface-2/70 border mp-border-subtle text-[11px]">
+            <span className="mp-muted">
+              Found <strong className="mp-text">{betterMatch.template.name}</strong> ({matchReasonLabel(betterMatch.reason)?.toLowerCase()}).
+            </span>
+            <button
+              type="button"
+              onClick={() => handleSyncWithTemplate(betterMatch.template)}
+              className="inline-flex items-center gap-1 font-medium mp-green hover:underline underline-offset-2 cursor-pointer"
+            >
+              <RefreshCw className="w-3 h-3" />
+              <span>Use this checklist</span>
+            </button>
+          </div>
+        )}
+
+        {!betterMatch && isOutOfSync && templateToSync && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl mp-surface-2/70 border mp-border-subtle text-[11px]">
+            <span className="mp-muted">
+              <strong className="mp-text">{templateToSync.name}</strong> was updated in your Checklists tab.
+            </span>
+            <button
+              type="button"
+              onClick={() => handleSyncWithTemplate(templateToSync)}
+              className="inline-flex items-center gap-1 font-medium mp-green hover:underline underline-offset-2 cursor-pointer"
+            >
+              <RefreshCw className="w-3 h-3" />
+              <span>Pull latest checks</span>
+            </button>
+          </div>
+        )}
 
         {/* Satisfying thin progress bar */}
         <div className="h-1.5 w-full rounded-full mp-surface-2 overflow-hidden">
@@ -173,15 +280,26 @@ export function BookChecklistEditor({
         </div>
         {items.length > 0 && checked === items.length && (
           <p className="text-xs mp-green font-medium">
-            All checklist confirmations complete — disciplined preparation locked in.
+            All pre-entry checks complete — disciplined preparation locked in.
           </p>
         )}
       </div>
 
       {/* Checklist Rows */}
       {items.length === 0 ? (
-        <div className="p-6 text-xs mp-faint">
-          No checklist items yet. Add your confirmations below or load a saved template.
+        <div className="p-6 flex flex-wrap items-center justify-between gap-3 text-xs mp-faint">
+          <span>
+            No pre-entry items yet. Add confirmations below or set up your default list in the Checklists tab.
+          </span>
+          {resolved && (
+            <button
+              type="button"
+              onClick={() => applyTemplate(resolved.template.id)}
+              className="px-3 py-1.5 text-xs font-medium rounded-lg border mp-border mp-surface mp-text hover:mp-surface-2 cursor-pointer"
+            >
+              Load “{resolved.template.name}”
+            </button>
+          )}
         </div>
       ) : (
         <div className="divide-y mp-border-subtle">
@@ -226,11 +344,25 @@ export function BookChecklistEditor({
                   <button
                     type="button"
                     onClick={() => handleToggle(idx)}
-                    className={`flex-1 text-left text-sm leading-snug cursor-pointer ${
-                      item.checked ? 'mp-text font-medium line-through decoration-[var(--mp-green)]/40' : 'mp-muted'
-                    }`}
+                    className={`flex-1 min-w-0 text-left space-y-0.5 cursor-pointer`}
                   >
-                    <span>{item.label}</span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`text-sm leading-snug ${
+                          item.checked
+                            ? 'mp-text font-medium line-through decoration-[var(--mp-green)]/40'
+                            : 'mp-text'
+                        }`}
+                      >
+                        {item.label}
+                      </span>
+                      {item.category && (
+                        <span className="text-[10px] font-mono mp-faint">{item.category}</span>
+                      )}
+                    </div>
+                    {item.detail && (
+                      <p className="text-xs mp-muted leading-relaxed">{item.detail}</p>
+                    )}
                   </button>
                 )}
 
@@ -241,7 +373,7 @@ export function BookChecklistEditor({
                     className={`px-2 py-0.5 text-[10px] font-mono rounded-md cursor-pointer transition-colors ${
                       item.mandatory ? 'mp-green-bg' : 'mp-faint hover:mp-surface-2'
                     }`}
-                    title="Toggle mandatory or optional"
+                    title="Toggle required or optional"
                   >
                     {item.mandatory ? 'Required' : 'Optional'}
                   </button>
@@ -316,7 +448,7 @@ export function BookChecklistEditor({
                 handleAdd();
               }
             }}
-            placeholder="Add checklist item (e.g. Structure break on M15)…"
+            placeholder="Add a one-off pre-entry check for this trade…"
             className="flex-1 min-w-[200px] px-3.5 py-2 text-xs rounded-xl border border-transparent mp-surface mp-text"
           />
           <label className="inline-flex items-center gap-1.5 text-xs mp-muted cursor-pointer select-none px-1">
@@ -344,7 +476,7 @@ export function BookChecklistEditor({
               <input
                 value={tplName}
                 onChange={(e) => setTplName(e.target.value)}
-                placeholder={`Save as template (e.g. ${strategyName || 'Breakout Setup'})`}
+                placeholder={`Save to Checklists tab (e.g. ${strategyName || 'Breakout Setup'})`}
                 className="flex-1 min-w-[160px] max-w-xs px-2.5 py-1 text-[11px] rounded-lg border border-transparent mp-surface mp-text"
               />
               <button

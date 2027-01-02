@@ -77,6 +77,7 @@
         "maxDailyLossPct": { "type": "number" },
         "maxConsecutiveLosses": { "type": "number" },
         "maxTradesPerDay": { "type": "number" },
+        "defaultChecklistId": { "type": "string", "maxLength": 128 },
         "starterSeeded": { "type": "boolean" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

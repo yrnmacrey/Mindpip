@@ -49,6 +49,11 @@ import { BookCoverFace } from './BookCoverFace';
 import { InstrumentSelector } from './InstrumentSelector';
 import { NotebookSidebar, type ShelfScope } from './NotebookSidebar';
 import { BookChecklistEditor } from './BookChecklistEditor';
+import {
+  CORE_PRE_ENTRY_ITEMS,
+  buildSnapshotFromTemplate,
+  resolvePreEntryChecklist,
+} from '../lib/checklistHelpers';
 import { PublishJournalModal } from './community/PublishJournalModal';
 import { getDailyQuote, getQuoteForBook } from '../lib/quotes';
 import {
@@ -82,6 +87,7 @@ type ChapterKey = 'before' | 'checklist' | 'during' | 'after' | 'voice' | 'stick
 interface JournalWorkspaceProps {
   initialEntryId?: string | null;
   onEntryOpened?: () => void;
+  onOpenChecklists?: () => void;
 }
 
 const RECENT_STORAGE_KEY = 'mindpip_recent_pages';
@@ -275,7 +281,7 @@ function computeCompletion(entry: JournalEntry): { done: number; total: number; 
   return { done, total: 5, pct: Math.round((done / 5) * 100), chapters };
 }
 
-export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorkspaceProps) {
+export function JournalWorkspace({ initialEntryId, onEntryOpened, onOpenChecklists }: JournalWorkspaceProps) {
   const {
     user,
     notebooks,
@@ -753,27 +759,24 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
       const defaultAcct: EntryAccountType =
         explicitAccountType ||
         (filterAccount !== 'All' ? filterAccount : nb?.defaultAccountType || preferences?.defaultAccountType || 'Demo');
-      const defaultChecklist = checklists[0];
+      const resolvedChecklist = resolvePreEntryChecklist(checklists, {
+        defaultChecklistId: preferences?.defaultChecklistId,
+      });
       const snapshot: ChecklistSnapshot | undefined =
-        entryType === 'trade' && defaultChecklist
-          ? {
-              templateId: defaultChecklist.id,
-              templateName: defaultChecklist.name,
-              capturedAt: new Date().toISOString(),
-              items: defaultChecklist.items
-                .slice()
-                .sort((a, b) => a.order - b.order)
-                .map((i) => ({ id: i.id, label: i.label, mandatory: i.mandatory, checked: false })),
-            }
+        entryType === 'trade' && resolvedChecklist
+          ? buildSnapshotFromTemplate(resolvedChecklist.template)
           : entryType === 'trade'
             ? {
-                templateName: 'Entry Confirmations',
+                templateName: 'Pre-Entry Checklist',
                 capturedAt: new Date().toISOString(),
-                items: [
-                  { id: makeId('ci'), label: 'Higher-timeframe bias & area of interest confirmed', mandatory: true, checked: false },
-                  { id: makeId('ci'), label: 'Entry trigger formed cleanly inside plan', mandatory: true, checked: false },
-                  { id: makeId('ci'), label: 'Risk sized within plan & stop-loss placed', mandatory: true, checked: false },
-                ],
+                items: CORE_PRE_ENTRY_ITEMS.map((ci) => ({
+                  id: makeId('ci'),
+                  label: ci.label,
+                  mandatory: ci.mandatory,
+                  checked: false,
+                  category: ci.category,
+                  detail: ci.detail,
+                })),
               }
             : undefined;
 
@@ -966,6 +969,8 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
         label: item.label,
         mandatory: item.mandatory,
         order: idx,
+        ...(item.category ? { category: item.category } : {}),
+        ...(item.detail ? { detail: item.detail } : {}),
       })),
     });
   };
@@ -976,6 +981,22 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
     // Auto-polish default "New Trade" title to save typing
     if (draft.title.endsWith('— New Trade')) {
       nextPatch.title = `${formatShortDate(draft.date)} — ${sym} ${draft.direction === 'Short' ? 'Short' : 'Long'}`;
+    }
+    // If this trade entry has no checked boxes yet, auto-switch to a matching pair/strategy checklist
+    const hasChecked = Boolean(draft.checklistSnapshot?.items?.some((i) => i.checked));
+    if (draft.entryType === 'trade' && !hasChecked) {
+      const matched = resolvePreEntryChecklist(checklists, {
+        defaultChecklistId: preferences?.defaultChecklistId,
+        strategyName: draft.strategyName,
+        instrument: sym,
+      });
+      if (
+        matched &&
+        (matched.reason === 'pair_strategy' || matched.reason === 'instrument') &&
+        matched.template.id !== draft.checklistSnapshot?.templateId
+      ) {
+        nextPatch.checklistSnapshot = buildSnapshotFromTemplate(matched.template);
+      }
     }
     patchDraft(nextPatch, true);
   };
@@ -2652,19 +2673,20 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
                           )}
                         </section>
 
-                        {/* ── 02. Trading Checklist (Inside the Entry!) ── */}
+                        {/* ── 02. Pre-Entry Checklist (Inside the Entry!) ── */}
                         <section ref={(el) => { chapterRefs.current.checklist = el; }} className="space-y-4 scroll-mt-4">
                           {renderChapterHeader(
                             'checklist',
                             '02',
-                            'Trading Checklist',
-                            'Saved as a permanent snapshot for this trade.',
+                            'Pre-Entry Checklist',
+                            'What you need to see before entering — saved as a snapshot for this trade.',
                             `${(draft.checklistSnapshot?.items || []).filter((i) => i.checked).length}/${(draft.checklistSnapshot?.items || []).length} checked`
                           )}
                           {openChapters.checklist && (
                             <BookChecklistEditor
                               snapshot={draft.checklistSnapshot}
                               templates={checklists}
+                              defaultChecklistId={preferences?.defaultChecklistId}
                               strategyName={draft.strategyName}
                               instrument={draft.instrument}
                               onChange={(next, immediate) => {
@@ -2676,6 +2698,7 @@ export function JournalWorkspace({ initialEntryId, onEntryOpened }: JournalWorks
                                 }
                               }}
                               onSaveAsTemplate={handleSaveChecklistAsTemplate}
+                              onOpenChecklists={onOpenChecklists}
                             />
                           )}
                         </section>

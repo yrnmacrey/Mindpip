@@ -682,6 +682,7 @@ function WorkspaceShell({ splashDone }: { splashDone: boolean }) {
           <JournalWorkspace
             initialEntryId={deepLinkEntryId}
             onEntryOpened={() => setDeepLinkEntryId(null)}
+            onOpenChecklists={() => navigate('checklists')}
           />
         );
       case 'backtest':
@@ -711,7 +712,7 @@ function WorkspaceShell({ splashDone }: { splashDone: boolean }) {
       case 'coach':
         return <AiCoachView />;
       case 'checklists':
-        return <ChecklistsView />;
+        return <ChecklistsView onOpenJournal={() => navigate('journal')} />;
       case 'sessions':
         return <SessionsView />;
       case 'weekly':

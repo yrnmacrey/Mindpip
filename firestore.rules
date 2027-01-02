@@ -122,7 +122,7 @@ service cloud.firestore {
           'aiReviewConsentDefault', 'aiAudioConsentDefault',
           'sundayPrepTime', 'saturdayEvalTime',
           'maxRiskPerTradePct', 'maxDailyLossPct', 'maxConsecutiveLosses', 'maxTradesPerDay',
-          'starterSeeded', 'updatedAt'
+          'defaultChecklistId', 'starterSeeded', 'updatedAt'
         ])
         && data.ownerId is string && data.ownerId == userId && isValidId(data.ownerId)
         && data.theme in ['dark', 'light']
@@ -137,6 +137,7 @@ service cloud.firestore {
         && optNum(data, 'maxDailyLossPct')
         && optNum(data, 'maxConsecutiveLosses')
         && optNum(data, 'maxTradesPerDay')
+        && optStr(data, 'defaultChecklistId', 128)
         && optBool(data, 'starterSeeded')
         && data.updatedAt is timestamp;
     }
@@ -470,7 +471,7 @@ service cloud.firestore {
           'aiReviewConsentDefault', 'aiAudioConsentDefault',
           'sundayPrepTime', 'saturdayEvalTime',
           'maxRiskPerTradePct', 'maxDailyLossPct', 'maxConsecutiveLosses', 'maxTradesPerDay',
-          'starterSeeded', 'updatedAt'
+          'defaultChecklistId', 'starterSeeded', 'updatedAt'
         ]);
       allow delete: if isAdmin() && isValidId(userId) && isValidId(docId);
     }

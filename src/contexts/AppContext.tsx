@@ -946,6 +946,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       maxDailyLossPct: sanitizeNum(rawMerged.maxDailyLossPct) ?? DEFAULT_PREFS.maxDailyLossPct,
       maxConsecutiveLosses: sanitizeNum(rawMerged.maxConsecutiveLosses) ?? DEFAULT_PREFS.maxConsecutiveLosses,
       maxTradesPerDay: sanitizeNum(rawMerged.maxTradesPerDay) ?? DEFAULT_PREFS.maxTradesPerDay,
+      defaultChecklistId: clampStr(rawMerged.defaultChecklistId || '', 128),
       starterSeeded: Boolean(rawMerged.starterSeeded),
     };
     try {
@@ -1857,6 +1858,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const isUpdate = Boolean(item.id);
     const id = item.id || makeId('chk');
     const path = `users/${uid}/checklists/${id}`;
+    const validCategories = new Set(['Market Context', 'Setup & Trigger', 'Risk & Size', 'Mindset']);
+    const cleanItems = item.items.slice(0, 50).map((ci, idx) => {
+      const cleaned: ChecklistTemplate['items'][number] = {
+        id: clampStr(ci.id || makeId('ci'), 80),
+        label: clampStr(ci.label || '', 180),
+        mandatory: Boolean(ci.mandatory),
+        order: typeof ci.order === 'number' && Number.isFinite(ci.order) ? ci.order : idx,
+      };
+      if (ci.category && validCategories.has(ci.category)) cleaned.category = ci.category;
+      const det = clampStr(ci.detail || '', 240);
+      if (det) cleaned.detail = det;
+      return cleaned;
+    }).filter((ci) => ci.label.length > 0);
     try {
       if (isUpdate) {
         const upd = {
@@ -1864,7 +1878,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           description: clampStr(item.description || '', 400),
           strategyName: clampStr(item.strategyName || '', 100),
           instrument: clampStr(item.instrument || '', 32),
-          items: item.items.slice(0, 50),
+          items: cleanItems,
           updatedAt: serverTimestamp(),
         };
         await updateDoc(doc(db, 'users', uid, 'checklists', id), upd);
@@ -1876,7 +1890,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           description: clampStr(item.description || '', 400),
           strategyName: clampStr(item.strategyName || '', 100),
           instrument: clampStr(item.instrument || '', 32),
-          items: item.items.slice(0, 50),
+          items: cleanItems,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         };
@@ -1898,11 +1912,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     try {
       await deleteDoc(doc(db, 'users', uid, 'checklists', id));
       setChecklists((prev) => prev.filter((c) => c.id !== id));
+      if (preferences?.defaultChecklistId === id) {
+        await savePreferences({ defaultChecklistId: '' });
+      }
       markSaved();
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, `users/${uid}/checklists/${id}`);
     }
-  }, [writeBlockedByReadOnly]);
+  }, [preferences?.defaultChecklistId, savePreferences, writeBlockedByReadOnly]);
 
   // ─── Page Templates ───────────────────────────────────────────────────────
   const savePageTemplate = useCallback(async (tpl: Partial<PageTemplate> & { name: string; entryType: PageTemplate['entryType'] }) => {
